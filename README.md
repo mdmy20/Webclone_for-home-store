@@ -1,26 +1,20 @@
-# MDYProperty — Architectural Home & Property Store
+# MDYProperty — Architectural Home & Property Exchange
 
-**MDYProperty** adalah platform e-commerce penjualan rumah & properti hunian modern yang dibangun mengikuti spesifikasi desain editorial **MDYProperty (`DESIGN.md`)**.
+**MDYProperty** adalah platform e-commerce jual-beli rumah arsitektural modern yang dibangun mengikuti spesifikasi desain editorial **MDYProperty (`DESIGN.md`)** dengan fitur-fitur interaktif yang belum pernah ada di situs properti konvensional.
 
-## Identitas Visual & Desain
-- **Primary (`#2563EB`)**: Biru tegas untuk identitas brand, aksi utama (*Booking Unit* / *Checkout*), dan status aktif.
-- **Secondary (`#5B3825`)**: Cokelat hangat untuk aksen premium, *chip/badge* kategori properti, dan tombol sekunder.
-- **Surface & Contrast (`#FFFFFF`, `#E5E7EB`, `#111827`, `#000000`)**: Komposisi poster editorial yang bersih, garis batas tegas (`1px solid`), kontras tinggi tanpa *drop shadow* lembut atau gradasi.
-- **Radius Geometri Ketat**: `4px` (`rounded.sm`) untuk tombol & input, `8px` (`rounded.md`) untuk kartu properti, dan `9999px` (`rounded.full`) untuk *chip* label.
+## Fitur Unggulan & Inovasi Interaktif
 
-## Fitur Utama
-1. **Header & Navigasi Editorial**:
-   - Logo **MDYPROPERTY**, pencarian instan (nama hunian, kawasan, tipe rumah), masuk akun (*Sign In*), dan Keranjang Booking dengan penghitung unit.
-   - Navigasi kategori ke **Shop (Katalog Rumah)**, **New Arrivals (Properti Baru)**, **Best Sellers (Paling Diminati)**, dan **Contact**.
-2. **Hero Poster Arsitektural**:
-   - Tipografi *oversized* bergaya poster dengan susunan kartu montase hunian yang saling bertumpuk (*overlapping planes*) dan CTA **Shop Now**.
-3. **Katalog Rumah & Filter Kategori**:
-   - Kategori hunian: *Modern Minimalist*, *Luxury Villa*, *Tropical Townhouse*, dan *Smart Compact*.
-   - Setiap kartu menampilkan foto arsitektur, harga normal & harga promo, status ketersediaan, spesifikasi (LT/LB, Kamar Tidur, Kamar Mandi, SHM), tombol **Detail**, dan **Add to Cart (Booking)**.
-4. **Halaman/Modal Detail Properti**:
-   - Galeri foto multi-sudut (eksterior & interior), deskripsi lengkap, pilihan skema pembayaran (*Cash Keras*, *Cash Bertahap 12x*, *KPR Bank Partner*), pilihan paket interior (*Unfurnished*, *Semi-Furnished*, *Full Custom Interior*), pemilih jumlah unit, dan tombol **Add to Cart**.
-5. **Keranjang & Demo Checkout / Pemesanan Unit**:
-   - Menampilkan subtotal nilai properti, rincian Booking Fee komitmen, estimasi biaya legalitas/SHM & pajak, serta alur **Demo Checkout / Pengajuan Jadwal Survei & Pemesanan** yang transparan.
-
-## Cara Menjalankan
-Buka file `index.html` langsung di browser modern atau publikasikan melalui **GitHub Pages**.
+1. **Interactive Sun-Path & SVG Architectural Floorplan Studio**:
+   - Geser slider **Simulasi Jam Matahari (06:00 – 21:00 WIB)** untuk melihat pergerakan sudut sinar matahari (Timur, Zenit Siang, *Golden Hour* Barat, hingga *Smart Night Lighting*) di atas denah rumah.
+   - Klik langsung setiap ruangan pada denah SVG (*Grand Living*, *Courtyard & Plunge Pool*, *Chef Kitchen*, *Master Suite*, *EV Smart Garage*) untuk menginspeksi dimensi ruang, tinggi plafon, material lantai, tingkat cahaya (`LUX`), dan foto interior ruangan.
+2. **Blueprint CAD X-Ray Mode & Live HUD Coordinates**:
+   - Tombol **`[AKTIFKAN BLUEPRINT CAD MODE]`** mengubah tampilan seluruh website menjadi meja gambar cetak biru arsitek (*CAD Blueprint*) lengkap dengan pelacak koordinat kursor *real-time* (`CAD X / Y | SCALE 1:100`).
+3. **Smart KPR & 10-Year Investment ROI Simulator**:
+   - Kalkulator KPR interaktif dengan pilihan program bunga bank rekanan (BCA, Mandiri, BNI, BSI), persentase DP, dan tenor hingga 25 tahun.
+   - Menampilkan grafik batang proyeksi kenaikan nilai pasar properti (*Capital Gain* Tahun Ini, Tahun ke-3, Tahun ke-5, dan Tahun ke-10) serta estimasi hasil sewa tahunan (*Rental Yield*).
+4. **Side-by-Side Architectural Comparison Matrix (Bandingkan 3 Rumah)**:
+   - Pilih hingga 3 rumah dengan tombol **`+ Compare`** untuk membuka tabel matriks perbandingan spesifikasi, harga per $\text{m}^2$ bangunan, proyeksi ROI, dan estimasi cicilan KPR.
+5. **Instant Property Valuation & Portal Titip Jual Rumah (Sell Your Home)**:
+   - Pemilik rumah dapat menghitung taksiran harga pasar wajar (*Fair Market Value*) secara instan berdasarkan kawasan dan luas tanah/bangunan, lalu **menayangkan langsung rumah mereka ke katalog MDYProperty secara *real-time***.
+6. **Reservation Cart & Generator Surat Pemesanan Rumah (SPR)**:
+   - Dilengkapi kustomisasi skema pembayaran, paket interior/panel surya/EV charger, dan penerbitan nomor referensi SPR resmi pada alur *Demo Checkout*.
