@@ -1,5 +1,5 @@
 :root {
-  /* MDYProperty Design Tokens from DESIGN.md */
+  /* MDYProperty Design System (DESIGN.md) */
   --color-primary: #2563EB;
   --color-secondary: #5B3825;
   --color-tertiary: #FFFFFF;
@@ -9,11 +9,9 @@
   --color-black: #000000;
   --color-error: #D92D20;
 
-  /* Typography Families */
   --font-display: 'Anton', Impact, 'Arial Black', sans-serif;
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
-  /* Rounded Scale */
   --rounded-none: 0px;
   --rounded-sm: 4px;
   --rounded-md: 8px;
@@ -21,12 +19,46 @@
   --rounded-xl: 24px;
   --rounded-full: 9999px;
 
-  /* Spacing Scale */
   --space-xs: 6px;
   --space-sm: 20px;
   --space-md: 60px;
   --space-lg: 80px;
   --space-xl: 190px;
+}
+
+/* Blueprint CAD Mode Override */
+body.blueprint-mode {
+  --color-surface: #0A192F;
+  --color-on-surface: #E5E7EB;
+  --color-neutral: #1E3A8A;
+  background-image:
+    linear-gradient(to right, rgba(37, 99, 235, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(37, 99, 235, 0.16) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+body.blueprint-mode .site-header,
+body.blueprint-mode .hero-section,
+body.blueprint-mode .card,
+body.blueprint-mode .property-card,
+body.blueprint-mode .catalog-controls,
+body.blueprint-mode .modal-panel,
+body.blueprint-mode .cart-drawer {
+  background-color: #0D213F;
+  color: #FFFFFF;
+  border-color: #2563EB;
+}
+
+body.blueprint-mode .hero-display-title,
+body.blueprint-mode .section-title,
+body.blueprint-mode .property-name,
+body.blueprint-mode .nav-link,
+body.blueprint-mode .brand-logo {
+  color: #FFFFFF;
+}
+
+body.blueprint-mode img {
+  filter: contrast(1.15) saturate(0.85);
 }
 
 * {
@@ -47,6 +79,7 @@ body {
   line-height: 24px;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 img {
@@ -62,22 +95,22 @@ a {
 
 .container {
   width: 100%;
-  max-width: 1400px;
+  max-width: 1420px;
   margin: 0 auto;
   padding: 0 var(--space-sm);
 }
 
-/* Typography Helpers matching DESIGN.md */
+/* Typography Scale */
 .overline-text {
   font-size: 12px;
   line-height: 14px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .body-lg-text {
-  font-size: clamp(20px, 2vw, 26px);
+  font-size: clamp(19px, 2vw, 26px);
   line-height: 1.5;
   letter-spacing: -0.78px;
 }
@@ -96,12 +129,53 @@ a {
   color: var(--color-primary);
 }
 
-/* Top Utility Bar */
+.text-secondary {
+  color: var(--color-secondary);
+}
+
+/* Keyframe Animations — Editorial & Crisp */
+@keyframes marqueeScroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+@keyframes floatPosterBack {
+  0%, 100% { transform: rotate(-2.5deg) translateY(0px); }
+  50% { transform: rotate(-1.5deg) translateY(-8px); }
+}
+
+@keyframes floatPosterFront {
+  0%, 100% { transform: rotate(1.5deg) translateY(0px); }
+  50% { transform: rotate(2.2deg) translateY(6px); }
+}
+
+@keyframes pulseBadge {
+  0%, 100% { transform: rotate(4deg) scale(1); }
+  50% { transform: rotate(4deg) scale(1.04); }
+}
+
+@keyframes revealUp {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.reveal-item {
+  animation: revealUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Top Architectural HUD & Utility Bar */
 .utility-bar {
   background-color: var(--color-black);
   color: var(--color-tertiary);
   border-bottom: 1px solid var(--color-on-surface);
   padding: 8px 0;
+  font-size: 12px;
 }
 
 .utility-inner {
@@ -112,12 +186,21 @@ a {
   flex-wrap: wrap;
 }
 
+.hud-coords {
+  font-family: monospace;
+  color: var(--color-tertiary);
+  background-color: var(--color-primary);
+  padding: 2px 8px;
+  border-radius: var(--rounded-sm);
+  font-weight: 700;
+}
+
 .utility-links {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 12px;
   letter-spacing: 0.06em;
+  flex-wrap: wrap;
 }
 
 .divider {
@@ -128,13 +211,36 @@ a {
   color: var(--color-tertiary);
   text-decoration: underline;
   font-weight: 600;
+  background: none;
+  border: none;
+  cursor: pointer;
 }
 
-/* Header & Navigation */
+/* Kinetic Editorial Ticker */
+.editorial-ticker {
+  background-color: var(--color-primary);
+  color: var(--color-tertiary);
+  border-bottom: 2px solid var(--color-black);
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 8px 0;
+}
+
+.ticker-track {
+  display: inline-flex;
+  gap: 36px;
+  animation: marqueeScroll 28s linear infinite;
+  font-family: var(--font-display);
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Sticky Header */
 .site-header {
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: 50;
   background-color: var(--color-surface);
   border-bottom: 2px solid var(--color-black);
 }
@@ -143,10 +249,10 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-sm);
+  gap: 16px;
   min-height: 76px;
-  padding-top: 12px;
-  padding-bottom: 12px;
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
 .brand-group {
@@ -175,12 +281,12 @@ a {
 .main-nav {
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: 20px;
 }
 
 .nav-link {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
   color: var(--color-black);
   padding: 4px 0;
   border-bottom: 2px solid transparent;
@@ -196,10 +302,10 @@ a {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
-/* Components: Buttons, Inputs, Chips, Cards */
+/* Buttons, Inputs, Chips, Cards */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -208,14 +314,18 @@ a {
   height: 40px;
   padding: 8px 16px;
   font-family: var(--font-sans);
-  font-size: 16px;
+  font-size: 15px;
   line-height: 24px;
-  font-weight: 600;
+  font-weight: 700;
   border-radius: var(--rounded-sm);
   cursor: pointer;
   white-space: nowrap;
   border: 1px solid transparent;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: transform 0.12s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn:active {
+  transform: translateY(1px);
 }
 
 .btn-primary {
@@ -241,6 +351,17 @@ a {
   color: var(--color-tertiary);
 }
 
+.btn-dark {
+  background-color: var(--color-black);
+  color: var(--color-tertiary);
+  border-color: var(--color-black);
+}
+
+.btn-dark:hover {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
 .btn-on-dark {
   background-color: var(--color-tertiary);
   color: var(--color-secondary);
@@ -250,9 +371,9 @@ a {
 .btn-link {
   background: transparent;
   color: var(--color-secondary);
-  font-size: 16px;
+  font-size: 15px;
   line-height: 24px;
-  font-weight: 600;
+  font-weight: 700;
   padding: 0;
   border: none;
   border-radius: var(--rounded-none);
@@ -271,6 +392,7 @@ a {
 .btn-hero {
   height: 48px;
   padding: 10px 24px;
+  font-size: 16px;
 }
 
 .input-control {
@@ -298,7 +420,7 @@ a {
   padding: 4px 10px;
   font-size: 12px;
   line-height: 16px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -313,12 +435,17 @@ a {
   color: var(--color-tertiary);
 }
 
+.chip-black {
+  background-color: var(--color-black);
+  color: var(--color-tertiary);
+}
+
 .card {
   background-color: var(--color-surface);
   color: var(--color-on-surface);
   border-radius: var(--rounded-md);
   padding: 16px;
-  border: 1px solid var(--color-black);
+  border: 2px solid var(--color-black);
 }
 
 .card-dark {
@@ -345,7 +472,7 @@ a {
   padding-top: var(--space-md);
   padding-bottom: var(--space-lg);
   border-bottom: 2px solid var(--color-black);
-  background-color: var(--color-surface);
+  position: relative;
 }
 
 .hero-overline-row {
@@ -359,28 +486,54 @@ a {
 
 .hero-poster-grid {
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
+  grid-template-columns: 1.12fr 0.88fr;
   gap: var(--space-md);
   align-items: start;
 }
 
 .hero-display-title {
   font-family: var(--font-display);
-  font-size: clamp(72px, 11vw, 163px);
-  line-height: 0.94;
+  font-size: clamp(68px, 10.5vw, 158px);
+  line-height: 0.93;
   letter-spacing: 0px;
   text-transform: uppercase;
   color: var(--color-black);
   margin-bottom: var(--space-sm);
 }
 
+.hero-title-stroke {
+  color: var(--color-secondary);
+}
+
 .hero-lead {
-  font-size: clamp(18px, 2vw, 26px);
+  font-size: clamp(18px, 2vw, 25px);
   line-height: 1.45;
   letter-spacing: -0.78px;
-  color: var(--color-on-surface);
   max-width: 620px;
+  margin-bottom: 24px;
+}
+
+.hero-quick-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  max-width: 580px;
   margin-bottom: 28px;
+}
+
+.stat-pill {
+  border: 2px solid var(--color-black);
+  border-radius: var(--rounded-md);
+  padding: 12px;
+  background-color: var(--color-surface);
+}
+
+.stat-pill strong {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.1;
+  display: block;
+  color: var(--color-primary);
 }
 
 .hero-cta-group {
@@ -389,10 +542,10 @@ a {
   gap: 12px;
 }
 
-/* Central Montage with Flat Layering, Rotation & Hard Edges */
+/* Interactive Montage with Overlapping Planes */
 .hero-montage {
   position: relative;
-  min-height: 540px;
+  min-height: 550px;
   padding-top: 20px;
 }
 
@@ -400,13 +553,14 @@ a {
   border-radius: var(--rounded-md);
   padding: 16px;
   border: 2px solid var(--color-black);
+  transition: transform 0.25s ease;
 }
 
 .montage-card-back {
   background-color: var(--color-black);
   color: var(--color-tertiary);
-  transform: rotate(-2.5deg);
   width: 88%;
+  animation: floatPosterBack 6s ease-in-out infinite;
 }
 
 .montage-card-front {
@@ -414,10 +568,15 @@ a {
   color: var(--color-on-surface);
   width: 88%;
   margin-left: auto;
-  margin-top: -150px;
-  transform: rotate(1.5deg);
+  margin-top: -145px;
   position: relative;
   z-index: 2;
+  animation: floatPosterFront 6s ease-in-out infinite;
+}
+
+.montage-card:hover {
+  z-index: 5;
+  transform: rotate(0deg) scale(1.02) !important;
 }
 
 .montage-badge-row {
@@ -434,7 +593,7 @@ a {
 
 .montage-img {
   width: 100%;
-  height: 220px;
+  height: 225px;
   object-fit: cover;
   border-radius: var(--rounded-sm);
   border: 1px solid var(--color-neutral);
@@ -464,7 +623,7 @@ a {
   position: absolute;
   top: 0;
   right: 0;
-  z-index: 3;
+  z-index: 4;
   background-color: var(--color-secondary);
   color: var(--color-tertiary);
   border: 2px solid var(--color-black);
@@ -473,18 +632,13 @@ a {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  transform: rotate(4deg);
+  animation: pulseBadge 4s ease-in-out infinite;
 }
 
 .montage-sticker strong {
   font-family: var(--font-display);
   font-size: 28px;
   line-height: 1.1;
-}
-
-.montage-sticker span:last-child {
-  font-size: 11px;
-  line-height: 14px;
 }
 
 .hero-utility-band {
@@ -504,14 +658,10 @@ a {
   margin-top: 4px;
 }
 
-.band-action {
-  text-align: right;
-}
-
-/* Section Layout & Spacing Rhythm */
+/* Section Rhythm */
 .section-block {
   padding: var(--space-lg) 0;
-  border-bottom: 1px solid var(--color-neutral);
+  border-bottom: 2px solid var(--color-black);
 }
 
 .section-header {
@@ -525,21 +675,121 @@ a {
 
 .section-title {
   font-family: var(--font-display);
-  font-size: clamp(40px, 6vw, 88px);
-  line-height: 1.05;
+  font-size: clamp(42px, 6vw, 88px);
+  line-height: 1.02;
   text-transform: uppercase;
   color: var(--color-black);
   margin-top: 6px;
 }
 
 .section-subtitle {
-  max-width: 440px;
+  max-width: 460px;
   font-size: 16px;
   line-height: 24px;
+}
+
+/* Interactive Architectural Floorplan & Sun-Path Studio */
+.studio-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 0.75fr;
+  gap: var(--space-sm);
+  align-items: stretch;
+}
+
+.floorplan-stage {
+  border: 2px solid var(--color-black);
+  border-radius: var(--rounded-md);
+  padding: 20px;
+  position: relative;
+  transition: background-color 0.35s ease, color 0.35s ease;
+  background-color: #FFFFFF;
+}
+
+.floorplan-top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-neutral);
+}
+
+.sun-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--color-black);
+  border-radius: var(--rounded-sm);
+  background-color: var(--color-surface);
   color: var(--color-on-surface);
 }
 
-/* Featured Categories Grid */
+.sun-range {
+  flex: 1;
+  min-width: 180px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.floorplan-svg-wrapper {
+  width: 100%;
+  border: 2px solid var(--color-black);
+  border-radius: var(--rounded-sm);
+  overflow: hidden;
+  background-color: #F9FAFB;
+}
+
+.floorplan-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.fp-room {
+  cursor: pointer;
+  transition: fill 0.2s ease, stroke-width 0.2s ease;
+}
+
+.fp-room:hover,
+.fp-room.active {
+  fill: rgba(37, 99, 235, 0.22) !important;
+  stroke: #2563EB;
+  stroke-width: 4px;
+}
+
+.room-inspector-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.room-metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.metric-box {
+  border: 1px solid var(--color-neutral);
+  border-radius: var(--rounded-sm);
+  padding: 10px;
+}
+
+.metric-box strong {
+  display: block;
+  font-size: 18px;
+  margin-top: 2px;
+  color: var(--color-primary);
+}
+
+/* Categories Grid */
 .category-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -551,6 +801,11 @@ a {
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;
+  transition: transform 0.2s ease;
+}
+
+.category-card:hover {
+  transform: translateY(-6px);
 }
 
 .category-top {
@@ -561,7 +816,7 @@ a {
 
 .category-img {
   width: 100%;
-  height: 210px;
+  height: 205px;
   object-fit: cover;
   border-radius: var(--rounded-sm);
   border: 1px solid var(--color-neutral);
@@ -577,17 +832,9 @@ a {
   font-size: 14px;
   line-height: 20px;
   margin-bottom: 16px;
-  opacity: 0.9;
 }
 
-/* Catalog Section & Product Cards */
-.catalog-header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
-}
-
+/* Catalog Controls & Property Cards */
 .catalog-controls {
   display: flex;
   justify-content: space-between;
@@ -595,9 +842,10 @@ a {
   gap: var(--space-sm);
   flex-wrap: wrap;
   padding: 16px;
-  border: 1px solid var(--color-black);
+  border: 2px solid var(--color-black);
   border-radius: var(--rounded-md);
   background-color: var(--color-surface);
+  margin: 20px 0;
 }
 
 .filter-pills {
@@ -617,6 +865,8 @@ a {
   justify-content: space-between;
   align-items: center;
   margin-bottom: var(--space-sm);
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .property-grid {
@@ -633,6 +883,12 @@ a {
   border-radius: var(--rounded-md);
   padding: 16px;
   background-color: var(--color-surface);
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.property-card:hover {
+  transform: translateY(-6px);
+  border-color: var(--color-primary);
 }
 
 .property-card-header {
@@ -643,17 +899,46 @@ a {
   margin-bottom: 12px;
 }
 
+.card-utility-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.icon-pill-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--rounded-full);
+  border: 1px solid var(--color-black);
+  background-color: var(--color-surface);
+  color: var(--color-on-surface);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.icon-pill-btn.active {
+  background-color: var(--color-primary);
+  color: var(--color-tertiary);
+  border-color: var(--color-primary);
+}
+
 .property-img-wrap {
   position: relative;
   margin-bottom: 14px;
+  overflow: hidden;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--color-black);
 }
 
 .property-img {
   width: 100%;
-  height: 240px;
+  height: 235px;
   object-fit: cover;
-  border-radius: var(--rounded-sm);
-  border: 1px solid var(--color-black);
+  transition: transform 0.35s ease;
+}
+
+.property-card:hover .property-img {
+  transform: scale(1.04);
 }
 
 .availability-tag {
@@ -666,7 +951,19 @@ a {
   border-radius: var(--rounded-full);
   font-size: 11px;
   line-height: 14px;
-  font-weight: 600;
+  font-weight: 700;
+}
+
+.roi-tag {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background-color: var(--color-secondary);
+  color: var(--color-tertiary);
+  padding: 4px 10px;
+  border-radius: var(--rounded-full);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .property-location {
@@ -675,55 +972,160 @@ a {
 }
 
 .property-name {
-  font-size: 20px;
+  font-size: 21px;
   line-height: 26px;
   font-weight: 700;
-  color: var(--color-on-surface);
   margin-bottom: 8px;
 }
 
 .property-specs {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   padding: 10px 0;
   border-top: 1px solid var(--color-neutral);
   border-bottom: 1px solid var(--color-neutral);
   font-size: 13px;
-  line-height: 18px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.property-lifestyle-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-bottom: 14px;
 }
 
+.lifestyle-mini {
+  font-size: 11px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-neutral);
+  border-radius: var(--rounded-sm);
+}
+
 .property-price-block {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .property-price {
   font-size: 22px;
   line-height: 28px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--color-primary);
 }
 
 .property-old-price {
-  font-size: 14px;
+  font-size: 13px;
   color: #6B7280;
   text-decoration: line-through;
   margin-left: 8px;
 }
 
+.property-est-kpr {
+  display: block;
+  font-size: 12px;
+  color: var(--color-secondary);
+  font-weight: 600;
+  margin-top: 2px;
+}
+
 .property-card-actions {
   display: grid;
-  grid-template-columns: 1fr 1.35fr;
+  grid-template-columns: 1fr 1.3fr;
   gap: 8px;
 }
 
-/* Campaign Editorial Banner */
+/* KPR & Investment ROI Simulator Section */
+.kpr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+  align-items: stretch;
+}
+
+.kpr-slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.slider-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.kpr-result-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.kpr-monthly-display {
+  font-family: var(--font-display);
+  font-size: clamp(38px, 5vw, 64px);
+  line-height: 1;
+  color: var(--color-primary);
+  margin: 8px 0;
+}
+
+.roi-bars-container {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  align-items: end;
+  height: 150px;
+  padding: 16px;
+  border: 1px solid #374151;
+  border-radius: var(--rounded-sm);
+  margin-top: 10px;
+}
+
+.roi-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.roi-bar {
+  width: 100%;
+  background-color: var(--color-primary);
+  border-radius: var(--rounded-sm) var(--rounded-sm) 0 0;
+  transition: height 0.35s ease;
+}
+
+.roi-bar.secondary {
+  background-color: var(--color-secondary);
+}
+
+/* Sell Your Property / Instant Valuation Section */
+.sell-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+  align-items: start;
+}
+
+.valuation-result-box {
+  margin-top: 20px;
+  padding: 20px;
+  border: 2px solid var(--color-primary);
+  border-radius: var(--rounded-md);
+  background-color: var(--color-black);
+  color: var(--color-tertiary);
+}
+
+/* Campaign Spotlight */
 .campaign-banner {
   background-color: var(--color-black);
   color: var(--color-tertiary);
-  border-top: 2px solid var(--color-black);
-  border-bottom: 2px solid var(--color-black);
 }
 
 .campaign-grid {
@@ -735,7 +1137,7 @@ a {
 
 .campaign-headline {
   font-family: var(--font-display);
-  font-size: clamp(54px, 8vw, 120px);
+  font-size: clamp(54px, 8vw, 116px);
   line-height: 0.95;
   margin: 16px 0 20px;
   color: var(--color-tertiary);
@@ -751,22 +1153,15 @@ a {
   border-bottom: 1px solid #374151;
 }
 
-.campaign-specs strong {
-  display: block;
-  font-size: 18px;
-  margin-top: 4px;
-  color: var(--color-tertiary);
-}
-
 .campaign-img {
   width: 100%;
-  height: 460px;
+  height: 450px;
   object-fit: cover;
   border-radius: var(--rounded-md);
   border: 2px solid var(--color-tertiary);
 }
 
-/* Trust Grid */
+/* Trust & Contact Grids */
 .trust-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -778,20 +1173,8 @@ a {
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
-  border-width: 2px;
 }
 
-.trust-card h3 {
-  font-size: 20px;
-  line-height: 26px;
-}
-
-.trust-card p {
-  font-size: 14px;
-  line-height: 20px;
-}
-
-/* Contact Section */
 .contact-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -803,16 +1186,15 @@ a {
   margin-top: 28px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
   padding-top: 20px;
   border-top: 2px solid var(--color-black);
 }
 
 .contact-form {
-  border-width: 2px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .form-group {
@@ -823,7 +1205,7 @@ a {
 
 .form-group label {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .form-row {
@@ -838,53 +1220,36 @@ a {
   background-color: var(--color-primary);
   color: var(--color-tertiary);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
-/* Footer */
-.site-footer {
+/* Floating Comparison Dock */
+.compare-dock {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
   background-color: var(--color-black);
   color: var(--color-tertiary);
-  padding: var(--space-lg) 0 var(--space-md);
-}
-
-.footer-logo {
-  color: var(--color-tertiary);
-  margin-bottom: 12px;
-}
-
-.footer-top {
-  display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr 1fr;
-  gap: var(--space-sm);
-  padding-bottom: var(--space-md);
-  border-bottom: 1px solid #374151;
-}
-
-.footer-col {
+  border: 2px solid var(--color-primary);
+  border-radius: var(--rounded-md);
+  padding: 12px 20px;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.footer-link {
-  font-size: 14px;
-  color: var(--color-neutral);
-}
-
-.footer-link:hover {
-  color: var(--color-primary);
-}
-
-.footer-bottom {
-  padding-top: 24px;
-  display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 16px;
+  max-width: 92vw;
   flex-wrap: wrap;
-  gap: 12px;
-  font-size: 12px;
-  color: var(--color-neutral);
+}
+
+.compare-dock[hidden] {
+  display: none !important;
+}
+
+.compare-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 /* Modals & Drawers */
@@ -892,7 +1257,7 @@ a {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background-color: rgba(0, 0, 0, 0.78);
+  background-color: rgba(0, 0, 0, 0.8);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -915,6 +1280,10 @@ a {
 }
 
 .detail-modal-panel {
+  max-width: 1080px;
+}
+
+.compare-modal-panel {
   max-width: 1040px;
 }
 
@@ -976,10 +1345,10 @@ a {
 
 .detail-title {
   font-family: var(--font-display);
-  font-size: 42px;
+  font-size: 40px;
   line-height: 1.05;
   text-transform: uppercase;
-  margin: 6px 0 16px;
+  margin: 6px 0 14px;
 }
 
 .detail-price-box {
@@ -1010,10 +1379,10 @@ a {
   gap: 10px;
   margin: 16px 0;
   padding: 12px;
-  background-color: var(--color-neutral);
+  border: 1px solid var(--color-black);
   border-radius: var(--rounded-sm);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .detail-options {
@@ -1031,6 +1400,25 @@ a {
 
 .qty-input {
   width: 80px;
+}
+
+/* Comparison Table */
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.compare-table th,
+.compare-table td {
+  border: 1px solid var(--color-black);
+  padding: 12px;
+  text-align: left;
+  font-size: 14px;
+}
+
+.compare-table th {
+  background-color: var(--color-black);
+  color: var(--color-tertiary);
 }
 
 /* Cart Drawer */
@@ -1061,7 +1449,7 @@ a {
 }
 
 .cart-item {
-  border: 1px solid var(--color-black);
+  border: 2px solid var(--color-black);
   border-radius: var(--rounded-md);
   padding: 12px;
   display: flex;
@@ -1076,7 +1464,6 @@ a {
 
 .cart-item-meta {
   font-size: 12px;
-  color: #4B5563;
   margin: 4px 0;
 }
 
@@ -1123,12 +1510,60 @@ a {
   padding: 16px;
   border: 2px solid var(--color-primary);
   border-radius: var(--rounded-md);
-  background-color: var(--color-surface);
+}
+
+/* Footer */
+.site-footer {
+  background-color: var(--color-black);
+  color: var(--color-tertiary);
+  padding: var(--space-lg) 0 var(--space-md);
+}
+
+.footer-logo {
+  color: var(--color-tertiary);
+  margin-bottom: 12px;
+}
+
+.footer-top {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid #374151;
+}
+
+.footer-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.footer-link {
+  font-size: 14px;
+  color: var(--color-neutral);
+}
+
+.footer-link:hover {
+  color: var(--color-primary);
+}
+
+.footer-bottom {
+  padding-top: 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--color-neutral);
 }
 
 /* Responsive Breakpoints */
 @media (max-width: 1080px) {
   .hero-poster-grid,
+  .studio-grid,
+  .kpr-grid,
+  .sell-grid,
   .campaign-grid,
   .contact-grid,
   .detail-grid {
@@ -1136,14 +1571,8 @@ a {
   }
 
   .category-grid,
-  .trust-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .property-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
+  .trust-grid,
+  .property-grid,
   .hero-utility-band,
   .footer-top {
     grid-template-columns: repeat(2, 1fr);
@@ -1186,6 +1615,7 @@ a {
   .property-grid,
   .trust-grid,
   .hero-utility-band,
+  .hero-quick-stats,
   .footer-top,
   .form-row,
   .campaign-specs {
