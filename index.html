@@ -3,58 +3,53 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MDYProperty — Architectural Residences in One Nexus</title>
+  <title>Nuvio — Cinema, Live Sports &amp; Official Plugin Connectory</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Minimal Floating Top Header (Follow.Art Inspired) -->
+  <!-- Minimal Floating Editorial Header -->
   <header class="site-header" id="top">
     <div class="container header-inner">
       <div class="brand-group">
-        <a href="#top" class="brand-logo" aria-label="MDYProperty Home">
-          MDYProperty<span class="brand-dot">.</span>
+        <a href="#top" class="brand-logo" aria-label="Nuvio Home">
+          Nuvio<span class="brand-dot">.</span>
         </a>
-        <span class="chip chip-secondary">Nexus 26</span>
+        <span class="chip chip-chocolate">OS 4.2</span>
       </div>
 
       <nav class="main-nav" id="mainNav" aria-label="Primary Navigation">
-        <a href="#connectory" class="nav-link active" data-filter-trigger="all">Shop</a>
-        <a href="#connectory" class="nav-link" data-filter-trigger="new">New Arrivals</a>
-        <a href="#connectory" class="nav-link" data-filter-trigger="bestseller">Best Sellers</a>
-        <a href="#sun-studio" class="nav-link">Sun &amp; Plan</a>
-        <a href="#kpr-atelier" class="nav-link">Financials</a>
-        <a href="#sell-portal" class="nav-link">Sell Home</a>
-        <a href="#contact" class="nav-link">Contact</a>
+        <a href="#theater" class="nav-link active">Live Theater</a>
+        <a href="#sports-arena" class="nav-link">Live Sports</a>
+        <a href="#cinema-vault" class="nav-link">Movies &amp; Series</a>
+        <a href="#plugin-connectory" class="nav-link">Plugins (11)</a>
+        <a href="#stremio-addons" class="nav-link">Stremio Addons</a>
+        <a href="#cloudstream-hub" class="nav-link">CloudStream</a>
       </nav>
 
       <div class="header-actions">
         <div class="search-pill-wrap">
           <input
             type="search"
-            id="searchInput"
+            id="globalSearchInput"
             class="input-control"
-            placeholder="Search residence, area..."
-            aria-label="Cari rumah"
+            placeholder="Search movies, sports, plugins..."
+            aria-label="Search Nuvio"
           />
         </div>
 
-        <button type="button" class="btn btn-secondary" id="wishlistFilterBtn" title="Saved Residences">
-          Saved (<span id="wishlistCount">1</span>)
+        <button type="button" class="btn btn-ghost" id="openCustomManifestBtn">
+          + Add Manifest
         </button>
 
-        <button type="button" class="btn btn-secondary" id="accountBtn">
-          Sign In
+        <button type="button" class="btn btn-chocolate" id="openHubDrawerBtn">
+          <span>My Nuvio</span>
+          <span id="installedCountBadge" style="background:#09090B; color:#FFFFFF; padding:1px 7px; border-radius:999px; font-size:11px;">11</span>
         </button>
 
-        <button type="button" class="btn btn-chocolate" id="cartToggleBtn">
-          <span>Cart</span>
-          <span class="cart-badge" id="cartCount">0</span>
-        </button>
-
-        <button type="button" class="btn btn-secondary mobile-menu-btn" id="mobileMenuBtn">
+        <button type="button" class="btn btn-ghost mobile-menu-btn" id="mobileMenuBtn">
           Menu
         </button>
       </div>
@@ -62,86 +57,86 @@
   </header>
 
   <main>
-    <!-- CHAPTER 01: Full-Viewport Cobalt Poster Stage with Fanned Nexus Cards -->
+    <!-- CHAPTER 01: Follow.Art Inspired Full-Screen Hero Stage with Fanned Nexus Cards -->
     <section class="hero-stage">
       <div class="container hero-top-meta">
         <div class="hero-meta-block">
-          <span class="overline-text" style="opacity:1;">CURATED ARCHITECTURAL EXCHANGE</span>
+          <span class="overline-text">NUVIO STREAMING &amp; PLUGIN ECOSYSTEM</span>
           <p style="margin-top:6px;">
-            Algorithm-free discovery for architectural homes, private villas, and modern urban residences across Indonesia.
+            Unified front-end cinema &amp; live sports arena powered by 11 official community plugin manifests and Stremio addons.
           </p>
         </div>
 
         <div class="hero-meta-block" style="text-align:right;">
-          <span class="overline-text" style="opacity:1;">JAKARTA • BSD • BANDUNG • BALI</span>
+          <span class="overline-text">4K DOLBY VISION • 60FPS LIVE SPORTS</span>
           <p style="margin-top:6px;">
-            Verified SHM Certificates • Direct Architect &amp; Owner Connect
+            Native Nuvio Scrapers • Real-Debrid Ready • Multi-Language Subtitles
           </p>
         </div>
       </div>
 
-      <!-- Oversized Title-Case Stacked Headline + Central Fanned Cards -->
+      <!-- Giant Title-Case Stacked Headline + 3 Fanned Nexus Cards -->
       <div class="container hero-centerpiece">
         <h1 class="hero-giant-title">
-          Architectural Homes
-          <span class="line-indent">in One Nexus</span>
+          Cinema, Live Sports
+          <span class="line-accent">&amp; Open Plugins</span>
         </h1>
 
         <div class="nexus-card-fan">
-          <!-- Left Fanned Card (Warm Chocolate) -->
-          <article class="nexus-hero-card card-left" data-quick-view="prop-2">
+          <!-- Left Card: Warm Light Chocolate (Live Sport) -->
+          <article class="nexus-hero-card card-left" data-play-id="sport-1">
             <div class="nexus-card-top">
-              <span>Nexus No. 02</span>
-              <span class="chip chip-primary">Kemang</span>
+              <span>Live Sport • 67'</span>
+              <span class="chip chip-live"><span class="live-dot"></span> LIVE 4K60</span>
             </div>
             <img
-              src="https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=900&q=85"
-              alt="Terrazza House 09"
+              src="https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=900&q=85"
+              alt="Champions League Live"
               class="nexus-arch-img"
             />
-            <h2 class="nexus-card-title">Terrazza House 09</h2>
-            <p class="nexus-card-sub">LT 220m² • LB 340m² • Private Plunge Pool</p>
+            <h2 class="nexus-card-title">Real Madrid vs Arsenal</h2>
+            <p class="nexus-card-sub">UEFA Champions League • Score: 2 – 1 • Multi-Cam</p>
             <div class="nexus-card-foot">
-              <span>Rp 3,95 Miliar</span>
-              <span>Inspect →</span>
+              <span>Source: Yoru / Vixsrc M3U8</span>
+              <span>Watch Live →</span>
             </div>
           </article>
 
-          <!-- Center Fanned Card (Matte Black) -->
-          <article class="nexus-hero-card card-center" data-quick-view="prop-1">
+          <!-- Center Card: Cobalt Blue (Featured 4K Cinema) -->
+          <article class="nexus-hero-card card-center" data-play-id="mov-1">
             <div class="nexus-card-top">
-              <span>Nexus No. 01</span>
-              <span class="chip chip-secondary">Architect's Pick</span>
+              <span>Featured IMAX 4K</span>
+              <span class="chip chip-chocolate">IMDB 8.9</span>
             </div>
             <img
-              src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=900&q=85"
-              alt="Monolith Concrete House"
+              src="https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=900&q=85"
+              alt="DuneArrakis Odyssey"
               class="nexus-arch-img"
             />
-            <h2 class="nexus-card-title">Monolith Concrete House</h2>
-            <p class="nexus-card-sub">BSD Green District • LT 240m² • Void 6.4m</p>
+            <h2 class="nexus-card-title">Dune: Arrakis Odyssey</h2>
+            <p class="nexus-card-sub">2160p HDR10+ • Sub Indo / Eng • 2h 46m</p>
             <div class="nexus-card-foot">
-              <span>Rp 3,45 Miliar</span>
-              <span>Inspect →</span>
+              <span>Source: 4KHDHub &amp; Idlix</span>
+              <span>Play Now →</span>
             </div>
           </article>
 
-          <!-- Right Fanned Card (Clean Gallery White) -->
-          <article class="nexus-hero-card card-right" data-quick-view="prop-7">
+          <!-- Right Card: Crisp White (F1 Telemetry Broadcast) -->
+          <article class="nexus-hero-card card-right" data-play-id="sport-2">
             <div class="nexus-card-top">
-              <span>Nexus No. 07</span>
-              <span class="chip chip-secondary">Uluwatu Bali</span>
+              <span>Motorsport • Lap 52/78</span>
+              <span class="chip chip-blue">60FPS HDR</span>
             </div>
             <img
-              src="https://images.unsplash.com/photo-1613977257363-707ba9348227?auto=format&fit=crop&w=900&q=85"
-              alt="Clifftop Glass Sanctuary"
+              src="https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&w=900&q=85"
+              alt="Formula 1 Monaco GP"
               class="nexus-arch-img"
             />
-            <h2 class="nexus-card-title">Clifftop Glass Sanctuary</h2>
-            <p class="nexus-card-sub">LT 340m² • Ocean Sunset • Yield 14.6%/yr</p>
+            <h2 class="nexus-card-title">F1 Monaco Grand Prix</h2>
+            <p class="nexus-card-sub">Main Feed + Cockpit Onboard + Team Radio</p>
             <div class="nexus-card-foot">
-              <span>Rp 5,65 Miliar</span>
-              <span>Inspect →</span>
+              <span>Source: Plavio HD &amp; Pengu</span>
+              <span>Stream Race →</span>
             </div>
           </article>
         </div>
@@ -151,299 +146,112 @@
       <div class="container hero-bottom-band">
         <div class="hero-band-stats">
           <div class="hero-stat-item">
-            <span>Curated Portfolio</span>
-            <strong>08 Signature Residences</strong>
+            <span>Official Repositories</span>
+            <strong id="heroTotalPlugins">11 Nuvio Plugins</strong>
           </div>
           <div class="hero-stat-item">
-            <span>Average Capital Yield</span>
-            <strong>+12.1% Annually</strong>
+            <span>Active Scrapers</span>
+            <strong id="heroTotalSources">162+ Direct Sources</strong>
           </div>
           <div class="hero-stat-item">
-            <span>Legal Guarantee</span>
-            <strong>100% Refundable Booking</strong>
+            <span>Stremio Compatibility</span>
+            <strong>Pengu • Torrentio • Plavio • AIO</strong>
           </div>
         </div>
 
         <div style="display:flex; gap:12px; flex-wrap:wrap;">
-          <a href="#connectory" class="btn btn-white">Shop Now — Explore Connectory</a>
-          <a href="#sell-portal" class="btn btn-ghost-light">Publish Your Property</a>
+          <a href="#theater" class="btn btn-chocolate">Launch Nuvio Theater</a>
+          <a href="#plugin-connectory" class="btn btn-ghost">Explore All 11 Plugins →</a>
         </div>
       </div>
     </section>
 
-    <!-- CHAPTER 02: Asymmetric Architectural Typology Mosaic -->
-    <section class="editorial-section" id="categories">
+    <!-- CHAPTER 02: Interactive Nuvio Cinema & Live Sports Broadcast Deck -->
+    <section class="editorial-section-dark" id="theater">
       <div class="container">
-        <div class="section-head-split">
+        <div class="section-head-split" style="margin-bottom:40px;">
           <div>
-            <span class="overline-text">01 / CURATED TYPOLOGIES</span>
-            <h2 class="display-headline">Built for Distinct<br />Ways of Living</h2>
+            <span class="overline-text">01 / NUVIO STREAMING ENGINE</span>
+            <h2 class="display-headline">Multi-Scraper<br />Theater Deck</h2>
           </div>
           <p class="editorial-lead">
-            Every residence on MDYProperty is documented in a single structured Nexus Card—combining architectural provenance, natural daylight metrics, and transparent SHM pricing.
+            Select any movie or live sporting event below to test Nuvio's real-time scraper switching—pulling streams simultaneously from <strong>Yoru</strong>, <strong>D3adlyRocket</strong>, <strong>Michat88 (Idlix)</strong>, <strong>Pengu</strong>, and <strong>Torrentio</strong>.
           </p>
         </div>
 
-        <div class="typology-mosaic">
-          <article class="typology-panel panel-black" data-category-select="Minimalist House">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span class="chip chip-secondary">Series A</span>
-              <span class="overline-text">02 Residences</span>
-            </div>
+        <div class="theater-deck">
+          <!-- Left: Video & Live Broadcast Viewport -->
+          <div class="player-viewport" id="playerViewport">
             <img
-              src="https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=800&q=80"
-              alt="Modern Minimalist"
-              class="typology-img-arch curved"
+              src="https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1400&q=85"
+              alt="Active Stream Backdrop"
+              class="player-backdrop-img"
+              id="playerBackdropImg"
             />
-            <div>
-              <h3 class="typology-title">Modern Minimalist</h3>
-              <p class="body-sm-text" style="opacity:0.8; margin-bottom:16px;">
-                Monolithic concrete geometry, double-height voids, and seamless indoor-outdoor courtyards.
-              </p>
-              <span class="btn btn-primary btn-full">Explore Minimalist</span>
-            </div>
-          </article>
 
-          <article class="typology-panel" data-category-select="Luxury Villa">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span class="chip chip-secondary">Series B</span>
-              <span class="overline-text">03 Residences</span>
-            </div>
-            <img
-              src="https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=800&q=80"
-              alt="Luxury Villa"
-              class="typology-img-arch"
-            />
-            <div>
-              <h3 class="typology-title">Resort Villas</h3>
-              <p class="body-sm-text" style="margin-bottom:16px;">
-                Sanctuary residences featuring private lap pools, Carrara marble islands, and lush tropical gardens.
-              </p>
-              <span class="btn btn-secondary btn-full">Explore Villas</span>
-            </div>
-          </article>
-
-          <article class="typology-panel" data-category-select="Tropical Townhouse">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span class="chip chip-secondary">Series C</span>
-              <span class="overline-text">02 Residences</span>
-            </div>
-            <img
-              src="https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80"
-              alt="Tropical Townhouse"
-              class="typology-img-arch curved"
-            />
-            <div>
-              <h3 class="typology-title">Urban Townhouse</h3>
-              <p class="body-sm-text" style="margin-bottom:16px;">
-                Multi-level vertical homes in prime city corridors with cross-ventilation and rooftop terraces.
-              </p>
-              <span class="btn btn-secondary btn-full">Explore Townhouses</span>
-            </div>
-          </article>
-
-          <article class="typology-panel panel-chocolate" data-category-select="Smart Compact">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span class="chip chip-primary">Series D</span>
-              <span class="overline-text">01 Residence</span>
-            </div>
-            <img
-              src="https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=800&q=80"
-              alt="Smart Compact"
-              class="typology-img-arch"
-            />
-            <div>
-              <h3 class="typology-title">Solar Smart Home</h3>
-              <p class="body-sm-text" style="opacity:0.88; margin-bottom:16px;">
-                Automated compact architecture integrated with rooftop solar arrays and EV fast charging.
-              </p>
-              <span class="btn btn-white btn-full">Explore Smart Homes</span>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- CHAPTER 03: The Residence Connectory (Nexus Card Grid + Interactive Directory View) -->
-    <section class="editorial-section" id="connectory">
-      <div class="container">
-        <div class="section-head-split" style="margin-bottom:32px;">
-          <div>
-            <span class="overline-text">02 / THE RESIDENCE CONNECTORY</span>
-            <h2 class="display-headline">Curated Homes<br />Directory</h2>
-          </div>
-          <div>
-            <p class="editorial-lead" style="margin-bottom:16px;">
-              Browse by architectural typology, switch between <strong>Nexus Cards</strong> and <strong>Index View</strong>, or select up to 3 homes to compare side by side.
-            </p>
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span id="catalogResultCount" class="overline-text" style="opacity:1;">Showing all 8 residences</span>
-              <button type="button" class="btn-link" id="resetFilterBtn" hidden>Reset Filter ×</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Connectory Filter & View Switcher Toolbar -->
-        <div class="connectory-toolbar">
-          <div class="filter-pills" id="filterPills" role="tablist">
-            <button type="button" class="btn btn-primary filter-btn active" data-filter="all">All Homes</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="bestseller">Best Sellers</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="new">New Arrivals</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="Minimalist House">Minimalist</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="Luxury Villa">Luxury Villa</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="Tropical Townhouse">Townhouse</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="Smart Compact">Smart Home</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="wishlist">Saved</button>
-          </div>
-
-          <div class="toolbar-right">
-            <div class="view-switcher" role="group" aria-label="View Mode">
-              <button type="button" class="view-btn active" id="gridViewBtn">Nexus Cards</button>
-              <button type="button" class="view-btn" id="listViewBtn">Index List</button>
-            </div>
-
-            <select id="sortSelect" class="input-control" style="width:auto;">
-              <option value="featured">Sort: Curated Order</option>
-              <option value="price-asc">Price: Low to High</option>
-              <option value="price-desc">Price: High to Low</option>
-              <option value="area-desc">Building Area: Largest</option>
-              <option value="roi-desc">Highest Annual Yield</option>
-            </select>
-          </div>
-        </div>
-
-        <!-- Dynamic Connectory Container -->
-        <div id="propertyContainer" aria-live="polite"></div>
-      </div>
-    </section>
-
-    <!-- CHAPTER 04: Interactive Daylight & Spatial Blueprint Studio -->
-    <section class="editorial-section" id="sun-studio">
-      <div class="container">
-        <div class="section-head-split">
-          <div>
-            <span class="overline-text">03 / SPATIAL &amp; DAYLIGHT VERIFICATION</span>
-            <h2 class="display-headline">Interactive Sun<br />&amp; Spatial Plan</h2>
-          </div>
-          <p class="editorial-lead">
-            Test how natural tropical sunlight moves across the residence from 06:00 sunrise to 21:00 evening, and click any room on the architectural plan to inspect materials and dimensions.
-          </p>
-        </div>
-
-        <div class="studio-split">
-          <div class="blueprint-canvas-card">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-              <div>
-                <span class="overline-text">LEVEL 01 PLAN — MONOLITH CONCRETE HOUSE</span>
-                <h3 id="sunConditionTitle" style="font-size:18px; margin-top:4px;">
-                  09:00 WIB — Morning East Light (Optimal for Living Void &amp; Courtyard)
-                </h3>
+            <div class="player-overlay-top">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span class="chip chip-chocolate" id="playerTypeBadge">IMAX 4K MOVIE</span>
+                <span class="chip chip-blue" id="playerActivePluginBadge">PROVIDER: YORU • 4KHDHUB</span>
               </div>
-              <span class="chip chip-secondary" id="sunAzimuthBadge">SOLAR ELEVATION: 42° EAST</span>
-            </div>
-
-            <div class="sun-control-bar">
-              <label for="sunTimeSlider" class="overline-text" style="opacity:1;">SOLAR TIME SLIDER:</label>
-              <input
-                type="range"
-                id="sunTimeSlider"
-                class="sun-range"
-                min="6"
-                max="21"
-                step="1"
-                value="9"
-              />
-              <strong id="sunTimeLabel" style="min-width:85px; text-align:right;">09:00 WIB</strong>
-            </div>
-
-            <svg viewBox="0 0 800 430" class="floorplan-svg" id="floorplanSvg" aria-label="Interactive Floorplan">
-              <rect x="0" y="0" width="800" height="430" fill="#F8FAFC" id="svgBgRect" />
-              <line x1="0" y1="215" x2="800" y2="215" stroke="#E5E7EB" stroke-dasharray="4 4" />
-              <line x1="400" y1="0" x2="400" y2="430" stroke="#E5E7EB" stroke-dasharray="4 4" />
-
-              <circle id="svgSunOrb" cx="140" cy="85" r="36" fill="rgba(37, 99, 235, 0.18)" stroke="#2563EB" stroke-width="2" />
-
-              <g class="fp-room active" data-room="living">
-                <rect x="36" y="36" width="324" height="204" fill="#FFFFFF" stroke="#111827" stroke-width="2" rx="4" />
-                <text x="56" y="76" font-family="Plus Jakarta Sans" font-weight="700" font-size="15" fill="#111827">01. Grand Living &amp; Dining Void</text>
-                <text x="56" y="98" font-family="Plus Jakarta Sans" font-size="12" fill="#5B3825">8.0m × 6.5m (52 m²) • Ceiling 6.4m</text>
-                <text x="56" y="216" font-family="Plus Jakarta Sans" font-weight="600" font-size="11" fill="#2563EB">Click to inspect room →</text>
-              </g>
-
-              <g class="fp-room" data-room="courtyard">
-                <rect x="368" y="36" width="212" height="204" fill="#EFF6FF" stroke="#111827" stroke-width="2" rx="4" />
-                <text x="386" y="76" font-family="Plus Jakarta Sans" font-weight="700" font-size="15" fill="#111827">02. Courtyard Pool</text>
-                <text x="386" y="98" font-family="Plus Jakarta Sans" font-size="12" fill="#2563EB">5.5m × 6.5m (36 m²)</text>
-                <rect x="388" y="122" width="172" height="94" fill="#2563EB" opacity="0.16" stroke="#2563EB" stroke-width="1.5" rx="4" />
-                <text x="424" y="174" font-family="Plus Jakarta Sans" font-weight="700" font-size="11" fill="#2563EB">9m Saltwater Pool</text>
-              </g>
-
-              <g class="fp-room" data-room="kitchen">
-                <rect x="588" y="36" width="176" height="204" fill="#FFFFFF" stroke="#111827" stroke-width="2" rx="4" />
-                <text x="604" y="76" font-family="Plus Jakarta Sans" font-weight="700" font-size="15" fill="#111827">03. Chef Kitchen</text>
-                <text x="604" y="98" font-family="Plus Jakarta Sans" font-size="12" fill="#5B3825">4.5m × 6.5m (29 m²)</text>
-                <text x="604" y="216" font-family="Plus Jakarta Sans" font-weight="600" font-size="11" fill="#2563EB">Carrara Island</text>
-              </g>
-
-              <g class="fp-room" data-room="master">
-                <rect x="36" y="248" width="376" height="146" fill="#FFFFFF" stroke="#111827" stroke-width="2" rx="4" />
-                <text x="56" y="286" font-family="Plus Jakarta Sans" font-weight="700" font-size="15" fill="#111827">04. Master Garden Suite</text>
-                <text x="56" y="308" font-family="Plus Jakarta Sans" font-size="12" fill="#5B3825">9.5m × 4.5m (43 m²) • Solid Teak</text>
-                <text x="56" y="372" font-family="Plus Jakarta Sans" font-weight="600" font-size="11" fill="#2563EB">En-Suite Sanctuary</text>
-              </g>
-
-              <g class="fp-room" data-room="garage">
-                <rect x="420" y="248" width="344" height="146" fill="#F9FAFB" stroke="#111827" stroke-width="2" rx="4" />
-                <text x="440" y="286" font-family="Plus Jakarta Sans" font-weight="700" font-size="15" fill="#111827">05. Smart EV Garage (3 Cars)</text>
-                <text x="440" y="308" font-family="Plus Jakarta Sans" font-size="12" fill="#5B3825">8.5m × 4.5m (38 m²) • 22kW Wallbox</text>
-                <text x="440" y="372" font-family="Plus Jakarta Sans" font-weight="600" font-size="11" fill="#2563EB">Biometric Foyer</text>
-              </g>
-            </svg>
-          </div>
-
-          <div class="room-detail-panel">
-            <div>
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-                <span class="chip chip-secondary" id="roomCodeBadge">ROOM 01 / LIVING</span>
-                <span class="overline-text" id="roomLightStatus" style="opacity:0.9;">DAYLIGHT: HIGH</span>
+              <div style="display:flex; gap:8px;">
+                <select id="playerSubSelect" class="input-control" style="height:34px; width:auto; padding:4px 10px; font-size:12px;">
+                  <option value="Sub: Indonesian (Idlix)">Sub: Indonesian (Idlix)</option>
+                  <option value="Sub: English CC">Sub: English CC</option>
+                  <option value="Sub: Arabic (FaselHD)">Sub: Arabic (FaselHD)</option>
+                  <option value="Sub: Español (Latino)">Sub: Español (Latino)</option>
+                </select>
+                <select id="playerCamSelect" class="input-control" style="height:34px; width:auto; padding:4px 10px; font-size:12px;">
+                  <option value="Main 4K HDR Feed">Stream: Main 4K HDR Feed</option>
+                  <option value="60fps Low-Latency Sport">Stream: 60fps Low-Latency</option>
+                  <option value="Dolby Atmos Master">Stream: Dolby Atmos Track</option>
+                </select>
               </div>
+            </div>
 
-              <h3 id="roomTitle" style="font-family:var(--font-tall); font-size:44px; line-height:0.95; margin-bottom:12px;">
-                01. Grand Living &amp; Dining
+            <div class="player-center-trigger">
+              <button type="button" class="play-orb-btn" id="playToggleBtn" aria-label="Play or Pause Stream">
+                ▶
+              </button>
+              <h3 id="playerNowPlayingTitle" style="font-family:var(--font-tall); font-size:44px; line-height:1;">
+                Dune: Arrakis Odyssey (2026)
               </h3>
-              <p id="roomDesc" class="body-sm-text" style="color:rgba(255,255,255,0.8);">
-                Ruang keluarga utama dengan plafon void setinggi 6,4 meter dan pintu geser kaca Low-E penuh yang terhubung tanpa sekat ke area kolam renang dalam.
+              <p id="playerNowPlayingMeta" style="font-size:14px; color:rgba(255,255,255,0.8); margin-top:6px;">
+                2160p Dolby Vision • Bitrate 42.8 Mbps • 0 Buffering (Cached via Nuvio Engine)
               </p>
+            </div>
 
-              <div class="room-specs-grid">
-                <div>
-                  <span class="overline-text">DIMENSIONS</span>
-                  <strong id="roomSizeMetric" style="display:block; font-size:16px; margin-top:4px;">52 m² (8×6.5m)</strong>
+            <div class="player-overlay-bottom">
+              <div style="width:100%;">
+                <div class="timeline-bar" id="timelineBar">
+                  <div class="timeline-progress" id="timelineProgress"></div>
                 </div>
-                <div>
-                  <span class="overline-text">CEILING HEIGHT</span>
-                  <strong id="roomCeilingMetric" style="display:block; font-size:16px; margin-top:4px;">6.4 Meters</strong>
-                </div>
-                <div>
-                  <span class="overline-text">SURFACE MATERIAL</span>
-                  <strong id="roomMaterialMetric" style="display:block; font-size:16px; margin-top:4px;">Travertine Slab</strong>
-                </div>
-                <div>
-                  <span class="overline-text">NATURAL ILLUMINANCE</span>
-                  <strong id="roomLuxMetric" style="display:block; font-size:16px; margin-top:4px; color:#93C5FD;">680 LUX</strong>
+                <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px;">
+                  <span id="playerTimecode">00:48:12 / 02:46:00</span>
+                  <span id="playerStatusText" style="color:var(--color-chocolate-light); font-weight:700;">
+                    ● STREAM READY — CLICK PLAY OR SWITCH SCRAPER
+                  </span>
                 </div>
               </div>
             </div>
+          </div>
 
+          <!-- Right: Live Scraper Source Switcher -->
+          <div class="scraper-sidebar">
             <div>
-              <img
-                id="roomPreviewImg"
-                src="https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=800&q=80"
-                alt="Room Preview"
-                style="width:100%; height:175px; object-fit:cover; border-radius:4px; margin-bottom:14px;"
-              />
-              <button type="button" class="btn btn-primary btn-full" data-quick-view="prop-1">
-                Inspect Full Residence Card →
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <span class="overline-text">AVAILABLE NUVIO SCRAPERS</span>
+                <span class="chip chip-white" id="scraperCountBadge">6 SOURCES</span>
+              </div>
+              <p style="font-size:13px; color:rgba(255,255,255,0.7); margin-bottom:14px;">
+                Switch instantaneously between community plugin scrapers and Stremio addons:
+              </p>
+              <div class="scraper-stream-list" id="scraperStreamList"></div>
+            </div>
+
+            <div style="border-top:1px solid rgba(255,255,255,0.14); padding-top:14px;">
+              <button type="button" class="btn btn-chocolate btn-full" id="addToWatchlistFromPlayerBtn">
+                + Save to My Nuvio Watchlist
               </button>
             </div>
           </div>
@@ -451,329 +259,211 @@
       </div>
     </section>
 
-    <!-- CHAPTER 05: Dark Editorial Stage — Smart KPR & 10-Year Investment Atelier -->
-    <section class="dark-editorial-stage" id="kpr-atelier">
+    <!-- CHAPTER 03: Live Sports Arena (Streaming Sport) -->
+    <section class="editorial-section-dark" id="sports-arena">
       <div class="container">
         <div class="section-head-split">
           <div>
-            <span class="chip chip-secondary">04 / FINANCIAL &amp; YIELD ATELIER</span>
-            <h2 class="display-headline">Transparent KPR<br />&amp; 10-Year Yield</h2>
+            <span class="overline-text">02 / LIVE SPORTS BROADCAST ARENA</span>
+            <h2 class="display-headline">Live Sports &amp;<br />Championships</h2>
           </div>
-          <p class="editorial-lead" style="color:rgba(255,255,255,0.82);">
-            Simulate your monthly mortgage across partner national banks and visualize projected 10-year capital appreciation before reserving your unit.
-          </p>
-        </div>
-
-        <div class="kpr-atelier-grid">
-          <div class="kpr-controls-panel">
-            <div class="form-group">
-              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
-                <label for="kprPriceRange">Residence Price</label>
-                <strong id="kprPriceLabel" style="color:#93C5FD;">Rp 3.450.000.000</strong>
-              </div>
-              <input type="range" id="kprPriceRange" class="sun-range" min="1000000000" max="10000000000" step="50000000" value="3450000000" />
-            </div>
-
-            <div class="form-group">
-              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
-                <label for="kprDpRange">Down Payment (DP %)</label>
-                <strong id="kprDpLabel">20% (Rp 690.000.000)</strong>
-              </div>
-              <input type="range" id="kprDpRange" class="sun-range" min="10" max="50" step="5" value="20" />
-            </div>
-
-            <div class="form-group">
-              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
-                <label for="kprTenorRange">Mortgage Tenor</label>
-                <strong id="kprTenorLabel">15 Years (180 Months)</strong>
-              </div>
-              <input type="range" id="kprTenorRange" class="sun-range" min="5" max="25" step="1" value="15" />
-            </div>
-
-            <div class="form-group">
-              <label for="kprBankSelect">Partner Bank Program</label>
-              <select id="kprBankSelect" class="input-control">
-                <option value="3.65">BCA KPR Special — 3.65% Fixed 3 Years</option>
-                <option value="3.88">Mandiri Green KPR — 3.88% Fixed 3 Years</option>
-                <option value="4.25">BNI Griya Priority — 4.25% Fixed 5 Years</option>
-                <option value="4.75">BSI Griya Hasanah — 4.75% Fixed Margin</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="kpr-output-panel">
-            <div>
-              <span class="chip chip-secondary">ESTIMATED MONTHLY INSTALLMENT</span>
-              <div class="kpr-big-number" id="kprMonthlyResult">Rp 19.930.000 / mo</div>
-              <p class="body-sm-text" style="opacity:0.9;">
-                Loan Principal: <strong id="kprLoanPrincipal">Rp 2.760.000.000</strong> • Ideal Combined Income: <strong id="kprMinIncome">Rp 55.800.000/mo</strong>
-              </p>
-
-              <div class="roi-bars-row">
-                <div class="roi-col">
-                  <span class="overline-text" id="roiValNow" style="opacity:1;">3.45M</span>
-                  <div class="roi-pillar accent" style="height: 36%;"></div>
-                  <span class="overline-text">YEAR 0</span>
-                </div>
-                <div class="roi-col">
-                  <span class="overline-text" id="roiVal3Y" style="opacity:1;">4.59M</span>
-                  <div class="roi-pillar" style="height: 52%;"></div>
-                  <span class="overline-text">YEAR 3</span>
-                </div>
-                <div class="roi-col">
-                  <span class="overline-text" id="roiVal5Y" style="opacity:1;">5.55M</span>
-                  <div class="roi-pillar" style="height: 68%;"></div>
-                  <span class="overline-text">YEAR 5</span>
-                </div>
-                <div class="roi-col">
-                  <span class="overline-text" id="roiVal10Y" style="opacity:1;">8.94M</span>
-                  <div class="roi-pillar" style="height: 100%;"></div>
-                  <span class="overline-text">YEAR 10</span>
-                </div>
-              </div>
-            </div>
-
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding-top:20px;">
-              <span class="body-sm-text">Est. Annual Rental Yield: <strong id="kprRentalYield">Rp 241.500.000 / yr</strong></span>
-              <a href="#contact" class="btn btn-white">Request KPR Pre-Approval →</a>
+          <div>
+            <p class="editorial-lead" style="margin-bottom:16px;">
+              Watch ultra-low-latency 60fps football, Formula 1, NBA, UFC, and MotoGP streams aggregated via <strong>MoOnCrOwN M3U</strong>, <strong>Vixsrc</strong>, <strong>Plavio HD</strong>, and <strong>Vidlink</strong>.
+            </p>
+            <div class="filter-pills" id="sportFilterPills">
+              <button type="button" class="btn btn-chocolate sport-filter-btn active" data-sport-filter="all">All Sports</button>
+              <button type="button" class="btn btn-ghost sport-filter-btn" data-sport-filter="Football">Football</button>
+              <button type="button" class="btn btn-ghost sport-filter-btn" data-sport-filter="Motorsport">F1 &amp; MotoGP</button>
+              <button type="button" class="btn btn-ghost sport-filter-btn" data-sport-filter="Combat &amp; Arena">UFC &amp; NBA</button>
             </div>
           </div>
         </div>
+
+        <div class="sports-grid" id="sportsGrid"></div>
       </div>
     </section>
 
-    <!-- CHAPTER 06: Publish Your Residence (Owner Valuation & Direct Connectory Listing) -->
-    <section class="editorial-section" id="sell-portal">
+    <!-- CHAPTER 04: Cinema, Series & Anime Vault (Gallery White Stage) -->
+    <section class="editorial-section-light" id="cinema-vault">
+      <div class="container">
+        <div class="section-head-split" style="margin-bottom:32px;">
+          <div>
+            <span class="overline-text" style="color:var(--color-chocolate-deep);">03 / CURATED CINEMA &amp; ANIME</span>
+            <h2 class="display-headline" style="color:var(--color-black);">Movies, Series<br />&amp; Anime Vault</h2>
+          </div>
+          <div>
+            <p class="editorial-lead" style="color:#374151;">
+              Stream directly using pre-configured Nuvio providers—complete with multi-language audio and Indonesian, English, Arabic, French, and Spanish subtitles.
+            </p>
+          </div>
+        </div>
+
+        <div class="connectory-toolbar">
+          <div class="filter-pills" id="movieFilterPills">
+            <button type="button" class="btn btn-blue movie-filter-btn active" data-movie-filter="all">All Titles</button>
+            <button type="button" class="btn btn-ghost-dark movie-filter-btn" data-movie-filter="Movie">Movies</button>
+            <button type="button" class="btn btn-ghost-dark movie-filter-btn" data-movie-filter="Series">TV Series</button>
+            <button type="button" class="btn btn-ghost-dark movie-filter-btn" data-movie-filter="Anime">Anime (HiAnime / AnimeKai)</button>
+            <button type="button" class="btn btn-ghost-dark movie-filter-btn" data-movie-filter="IndoSub">Sub Indo (Idlix / Michat88)</button>
+          </div>
+
+          <span id="movieCountLabel" class="overline-text" style="color:var(--color-chocolate-deep);">Showing 8 Featured Releases</span>
+        </div>
+
+        <div class="movie-grid" id="movieGrid"></div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 05: Official Nuvio Plugin Connectory (All 11 Plugins & 162+ Scrapers from nuvioplugin.com) -->
+    <section class="editorial-section-dark" id="plugin-connectory">
+      <div class="container">
+        <div class="section-head-split" style="margin-bottom:36px;">
+          <div>
+            <span class="overline-text">04 / OFFICIAL NUVIOPLUGIN.COM REPOSITORY</span>
+            <h2 class="display-headline">The Nuvio Plugin<br />Connectory</h2>
+          </div>
+          <div>
+            <p class="editorial-lead" style="margin-bottom:16px;">
+              Every community-maintained Nuvio repository from <strong>nuvioplugin.com</strong>. Filter by language, inspect all <strong>162+ embedded scrapers</strong>, or copy the `manifest.json` URL in one click.
+            </p>
+            <input
+              type="search"
+              id="pluginSearchInput"
+              class="input-control"
+              placeholder="Search plugin (e.g. Yoru, D3adlyRocket, Michat88, Idlix, HiAnime, 4KHDHub)..."
+            />
+          </div>
+        </div>
+
+        <!-- Language Filter Tags from nuvioplugin.com -->
+        <div class="plugin-filter-bar" id="pluginLangBar"></div>
+
+        <!-- Accordion Table of All 11 Official Nuvio Plugins -->
+        <div class="plugin-accordion-list" id="pluginAccordionList"></div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 06: Stremio & Nuvio Addons Hub + CloudStream Repo (Warm Light-Chocolate Stage) -->
+    <section class="editorial-section-chocolate" id="stremio-addons">
       <div class="container">
         <div class="section-head-split">
           <div>
-            <span class="overline-text">05 / FOR HOMEOWNERS &amp; ARCHITECTS</span>
-            <h2 class="display-headline">Publish Your Home<br />in One Card</h2>
+            <span class="chip chip-white">05 / STREMIO &amp; NUVIO COMPATIBLE ADDONS</span>
+            <h2 class="display-headline" style="color:var(--color-black);">Top Curated<br />Stream Addons</h2>
           </div>
-          <p class="editorial-lead">
-            Selling an architectural residence? Calculate your instant market valuation below and publish your property directly into the MDYProperty Connectory.
+          <p class="editorial-lead" style="color:var(--color-black);">
+            Nuvio natively reads Stremio addon manifests. Configure once and stream everywhere—with or without a Real-Debrid / AllDebrid account.
           </p>
         </div>
 
-        <div class="sell-split-grid">
-          <div class="editorial-card">
-            <span class="chip chip-secondary">STEP 01 / VALUATION</span>
-            <h3 style="font-size:24px; margin:12px 0 8px;">Instant Fair-Market Valuation</h3>
-            <p class="body-sm-text" style="margin-bottom:20px;">
-              Select your corridor and area dimensions to compute an instant benchmark price.
-            </p>
+        <div class="addons-grid" id="addonsGrid"></div>
 
-            <div class="form-stack">
-              <div class="form-row">
-                <div class="form-group">
-                  <label for="valZone">Residential Corridor</label>
-                  <select id="valZone" class="input-control">
-                    <option value="22000000">Jakarta Selatan (Kemang / Cipete / Senopati)</option>
-                    <option value="14500000">BSD City / Alam Sutera / Bintaro</option>
-                    <option value="12000000">Bandung Utara (Dago / Setiabudi)</option>
-                    <option value="18500000">Bali (Canggu / Uluwatu / Seminyak)</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label for="valCondition">Architectural Grade</label>
-                  <select id="valCondition" class="input-control">
-                    <option value="9500000">Brand New Architectural</option>
-                    <option value="7500000">Well Maintained / Semi-Furnished</option>
-                    <option value="5500000">Standard / Light Renovation</option>
-                  </select>
-                </div>
+        <!-- CloudStream Phisher Mega-Repository & Official Stremio Addons Directory -->
+        <div id="cloudstream-hub" style="display:grid; grid-template-columns: 1fr 1fr; gap:24px; margin-top:40px;">
+          <div class="addon-nexus-card">
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <span class="chip chip-blue">CLOUDSTREAM REPO</span>
+                <span class="overline-text">BY PHISHER98</span>
               </div>
-
-              <div class="form-row">
-                <div class="form-group">
-                  <label for="valLand">Land Area (LT m²)</label>
-                  <input type="number" id="valLand" class="input-control" value="180" min="50" max="2000" />
-                </div>
-                <div class="form-group">
-                  <label for="valBuild">Building Area (LB m²)</label>
-                  <input type="number" id="valBuild" class="input-control" value="220" min="40" max="2000" />
-                </div>
-              </div>
-            </div>
-
-            <div class="valuation-banner">
-              <span class="overline-text" style="color:#93C5FD; opacity:1;">ESTIMATED MARKET VALUE</span>
-              <div style="font-family:var(--font-tall); font-size:46px; font-weight:800; line-height:1; margin:8px 0;" id="valuationPriceOutput">
-                Rp 6.050.000.000
-              </div>
-              <p class="body-sm-text" style="opacity:0.8;" id="valuationRangeOutput">
-                Fast-Transaction Range: Rp 5,74B – Rp 6,35B • Direct Commission 1.5%
+              <h3 style="font-family:var(--font-tall); font-size:38px; line-height:1; margin-bottom:10px;">
+                CloudStream Phisher Mega-Repo
+              </h3>
+              <p style="font-size:14px; color:rgba(255,255,255,0.78);">
+                The flagship multi-language CloudStream &amp; Nuvio companion repository containing UHDMovies, HiAnime, MoviesDrive, StreamFlix, and live IPTV sports extensions.
               </p>
             </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <button
+                type="button"
+                class="btn btn-chocolate"
+                data-copy-url="https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/repo.json"
+              >
+                Copy CloudStream Repo URL
+              </button>
+              <a
+                href="https://github.com/phisher98/phisher-nuvio-providers"
+                target="_blank"
+                rel="noopener"
+                class="btn btn-ghost"
+              >
+                View GitHub Repo ↗
+              </a>
+            </div>
           </div>
 
-          <form class="editorial-card form-stack" id="sellListingForm">
+          <div class="addon-nexus-card white-variant">
             <div>
-              <span class="chip chip-primary">STEP 02 / CREATE NEXUS CARD</span>
-              <h3 style="font-size:24px; margin:12px 0 6px;">Publish to Live Connectory</h3>
-              <p class="body-sm-text">Submit your property details to generate a new Nexus Card in our catalog immediately.</p>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <span class="chip chip-chocolate">500+ ADDONS DIRECTORY</span>
+                <span class="overline-text" style="color:var(--color-chocolate-deep);">STREMIO-ADDONS.NET</span>
+              </div>
+              <h3 style="font-family:var(--font-tall); font-size:38px; line-height:1; margin-bottom:10px;">
+                Official Stremio Addons Library
+              </h3>
+              <p style="font-size:14px; color:#374151;">
+                Explore 500+ community-curated Stremio addons fully compatible with Nuvio—covering movies, anime, live sports IPTV, subtitles, and Trakt/IMDB catalogs.
+              </p>
             </div>
-
-            <div class="form-group">
-              <label for="sellTitle">Residence Name</label>
-              <input type="text" id="sellTitle" class="input-control" placeholder="e.g. Asana Courtyard House" required />
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label for="sellCategory">Typology</label>
-                <select id="sellCategory" class="input-control">
-                  <option value="Minimalist House">Minimalist House</option>
-                  <option value="Luxury Villa">Luxury Villa</option>
-                  <option value="Tropical Townhouse">Tropical Townhouse</option>
-                  <option value="Smart Compact">Smart Compact</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="sellLocation">Location</label>
-                <input type="text" id="sellLocation" class="input-control" placeholder="e.g. Pondok Indah, Jakarta Selatan" required />
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label for="sellPrice">Asking Price (IDR)</label>
-                <input type="number" id="sellPrice" class="input-control" value="3250000000" min="500000000" step="50000000" required />
-              </div>
-              <div class="form-group">
-                <label for="sellBeds">Bedrooms &amp; Baths</label>
-                <input type="text" id="sellBeds" class="input-control" value="4 KT / 3 KM" required />
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label for="sellLT">Land Area (m²)</label>
-                <input type="number" id="sellLT" class="input-control" value="160" required />
-              </div>
-              <div class="form-group">
-                <label for="sellLB">Building Area (m²)</label>
-                <input type="number" id="sellLB" class="input-control" value="210" required />
-              </div>
-            </div>
-
-            <button type="submit" class="btn btn-primary btn-full">
-              Publish Residence Card to Connectory →
-            </button>
-            <p class="form-feedback" id="sellFeedback" hidden></p>
-          </form>
-        </div>
-      </div>
-    </section>
-
-    <!-- CHAPTER 07: Trust & Service Standards + Private Viewing Contact -->
-    <section class="editorial-section-compact" id="trust">
-      <div class="container">
-        <div class="trust-row">
-          <div class="trust-item">
-            <span class="chip chip-secondary">01 / LEGALITY</span>
-            <h3>Verified SHM &amp; PBG</h3>
-            <p class="body-sm-text">Every residence is pre-audited with BPN and partner PPAT notaries for clean title transfer.</p>
-          </div>
-          <div class="trust-item">
-            <span class="chip chip-secondary">02 / STRUCTURE</span>
-            <h3>10-Year Structural Warranty</h3>
-            <p class="body-sm-text">100-point engineering inspection covering seismic concrete integrity and waterproofing.</p>
-          </div>
-          <div class="trust-item">
-            <span class="chip chip-secondary">03 / PROTECTION</span>
-            <h3>100% Booking Refund</h3>
-            <p class="body-sm-text">Full refund of your Rp 25M reservation fee if bank mortgage approval is declined.</p>
-          </div>
-          <div class="trust-item">
-            <span class="chip chip-secondary">04 / BESPOKE</span>
-            <h3>In-House Architect Consult</h3>
-            <p class="body-sm-text">Complimentary spatial customization session with our principal architects prior to handover.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="editorial-section" id="contact">
-      <div class="container">
-        <div class="contact-split-grid">
-          <div>
-            <span class="overline-text">06 / PRIVATE VIEWING CONCIERGE</span>
-            <h2 class="display-headline">Book a Private<br />House Tour</h2>
-            <p class="editorial-lead" style="margin:20px 0 32px;">
-              Experience our curated residences in person or schedule a live architectural walkthrough with our advisory team daily (09:00 – 19:00 WIB).
-            </p>
-            <div style="display:flex; flex-direction:column; gap:16px; border-top:1px solid var(--color-neutral); padding-top:24px;">
-              <div>
-                <span class="overline-text">GALLERY &amp; ATELIER</span>
-                <p>MDYProperty Nexus Gallery, Jl. Senopati Raya No. 88, Jakarta Selatan</p>
-              </div>
-              <div>
-                <span class="overline-text">DIRECT ADVISORY LINE</span>
-                <p>+62 21 5098 7700 • +62 811 9000 2026 • concierge@mdyproperty.id</p>
-              </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <a
+                href="https://stremio-addons.net/"
+                target="_blank"
+                rel="noopener"
+                class="btn btn-blue"
+              >
+                Browse 500+ Addons (stremio-addons.net) ↗
+              </a>
             </div>
           </div>
-
-          <form class="editorial-card form-stack" id="viewingForm">
-            <h3>Private Viewing Request</h3>
-            <p class="body-sm-text">Receive the full architectural dossier PDF and confirmed viewing slot.</p>
-
-            <div class="form-group">
-              <label for="visitorName">Full Name</label>
-              <input type="text" id="visitorName" class="input-control" placeholder="Your full name" required />
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label for="visitorPhone">WhatsApp Number</label>
-                <input type="tel" id="visitorPhone" class="input-control" placeholder="0812xxxx" required />
-              </div>
-              <div class="form-group">
-                <label for="visitorDate">Preferred Date</label>
-                <input type="date" id="visitorDate" class="input-control" required />
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label for="visitorUnit">Residence of Interest</label>
-              <select id="visitorUnit" class="input-control">
-                <option value="Monolith Concrete House">Monolith Concrete House — BSD</option>
-                <option value="Terrazza House 09">Terrazza House 09 — Kemang</option>
-                <option value="Kava Courtyard Residence">Kava Courtyard Residence — Cipete</option>
-                <option value="Sora Tropical Townhouse">Sora Tropical Townhouse — Bintaro</option>
-                <option value="Clifftop Glass Sanctuary">Clifftop Glass Sanctuary — Uluwatu Bali</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="visitorNotes">Notes (Optional)</label>
-              <input type="text" id="visitorNotes" class="input-control" placeholder="On-site visit / Video walkthrough / KPR consult" />
-            </div>
-
-            <button type="submit" class="btn btn-primary btn-full">
-              Confirm Private Viewing →
-            </button>
-            <p class="form-feedback" id="viewingFeedback" hidden></p>
-          </form>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- Floating Comparison Dock -->
-  <div class="compare-dock" id="compareDock" hidden>
-    <div>
-      <span class="overline-text" style="color:#93C5FD; opacity:1;">COMPARE RESIDENCES (MAX 3)</span>
-      <div class="compare-chips" id="compareChips" style="margin-top:4px;"></div>
+  <!-- Toast Notification -->
+  <div class="toast-banner" id="toastBanner" hidden>Manifest URL copied to clipboard!</div>
+
+  <!-- Custom Manifest Installer Modal -->
+  <div class="modal-backdrop" id="manifestModal" hidden aria-hidden="true">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="manifestTitle">
+      <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:16px; margin-bottom:20px; border-bottom:1px solid rgba(255,255,255,0.15);">
+        <span class="chip chip-chocolate">CUSTOM REPOSITORY INSTALLER</span>
+        <button type="button" class="btn btn-ghost" id="closeManifestModalBtn">Close ×</button>
+      </div>
+      <h3 id="manifestTitle" style="font-family:var(--font-tall); font-size:36px; margin-bottom:8px;">
+        Install Nuvio or Stremio Manifest
+      </h3>
+      <p style="font-size:14px; color:rgba(255,255,255,0.75); margin-bottom:20px;">
+        Paste any Nuvio `manifest.json` URL or Stremio addon link below to mount its scrapers directly into your Nuvio Web session.
+      </p>
+      <form id="customManifestForm" style="display:flex; flex-direction:column; gap:14px;">
+        <div>
+          <label for="customPluginName" class="overline-text" style="display:block; margin-bottom:6px;">REPOSITORY NAME</label>
+          <input type="text" id="customPluginName" class="input-control" placeholder="e.g. Comet Debrid / MediaFusion Sports" required />
+        </div>
+        <div>
+          <label for="customPluginUrl" class="overline-text" style="display:block; margin-bottom:6px;">MANIFEST JSON URL</label>
+          <input type="url" id="customPluginUrl" class="input-control" placeholder="https://.../manifest.json" required />
+        </div>
+        <button type="submit" class="btn btn-blue btn-full">Mount Repository in Nuvio →</button>
+      </form>
     </div>
-    <div style="display:flex; gap:8px;">
-      <button type="button" class="btn btn-primary" id="openCompareModalBtn">
-        Compare Side-by-Side
-      </button>
-      <button type="button" class="btn btn-ghost-light" id="clearCompareBtn">
-        Clear
-      </button>
+  </div>
+
+  <!-- My Nuvio Hub (Installed Plugins & Watchlist Modal) -->
+  <div class="modal-backdrop" id="hubModal" hidden aria-hidden="true">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="hubTitle">
+      <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:16px; margin-bottom:20px; border-bottom:1px solid rgba(255,255,255,0.15);">
+        <span class="chip chip-blue">MY NUVIO NEXUS</span>
+        <button type="button" class="btn btn-ghost" id="closeHubModalBtn">Close ×</button>
+      </div>
+      <h3 id="hubTitle" style="font-family:var(--font-tall); font-size:36px; margin-bottom:14px;">
+        Active Plugins &amp; Saved Watchlist
+      </h3>
+      <div id="hubWatchlistContainer" style="margin-bottom:24px;"></div>
+      <div id="hubPluginsContainer"></div>
     </div>
   </div>
 
@@ -781,225 +471,47 @@
   <footer class="site-footer">
     <div class="container">
       <div class="footer-giant-brand">
-        MDYProperty<span style="color:var(--color-primary);">.</span>
+        Nuvio<span style="color:var(--color-chocolate-light);">.</span>Stream
       </div>
 
       <div class="footer-top">
         <div>
-          <p class="body-sm-text" style="color:rgba(255,255,255,0.75); max-width:320px;">
-            Curated architectural home store and property exchange. Connecting discerning buyers directly with verified residences.
+          <p style="font-size:14px; color:rgba(255,255,255,0.72); max-width:340px;">
+            Next-generation open streaming &amp; live sports platform powered by community Nuvio plugins and Stremio addons. Editorial design inspired by Follow.Art.
           </p>
         </div>
 
         <div class="footer-col">
-          <span class="overline-text" style="color:#FFFFFF;">CONNECTORY</span>
-          <a href="#connectory" class="footer-link">All Residences (Shop)</a>
-          <a href="#connectory" class="footer-link" data-filter-trigger="new">New Arrivals</a>
-          <a href="#connectory" class="footer-link" data-filter-trigger="bestseller">Best Sellers</a>
-          <a href="#categories" class="footer-link">Architectural Typologies</a>
+          <span class="overline-text">STREAMING HUB</span>
+          <a href="#theater" class="footer-link">Multi-Scraper Theater</a>
+          <a href="#sports-arena" class="footer-link">Live Sports Arena (60fps)</a>
+          <a href="#cinema-vault" class="footer-link">4K Movies &amp; Series</a>
+          <a href="#cinema-vault" class="footer-link">Anime Vault (HiAnime)</a>
         </div>
 
         <div class="footer-col">
-          <span class="overline-text" style="color:#FFFFFF;">PLATFORM TOOLS</span>
-          <a href="#sun-studio" class="footer-link">Sun-Path &amp; Spatial Plan</a>
-          <a href="#kpr-atelier" class="footer-link">Smart KPR &amp; Yield Atelier</a>
-          <a href="#sell-portal" class="footer-link">Instant Home Valuation</a>
-          <a href="#trust" class="footer-link">100% Booking Refund Policy</a>
+          <span class="overline-text">NUVIOPLUGIN.COM REPOS</span>
+          <a href="#plugin-connectory" class="footer-link">Yoru (26 Scrapers)</a>
+          <a href="#plugin-connectory" class="footer-link">D3adlyRocket (45 Scrapers)</a>
+          <a href="#plugin-connectory" class="footer-link">Michat88 &amp; Idlix (30 Scrapers)</a>
+          <a href="#plugin-connectory" class="footer-link">MoonCrown &amp; Gowaru</a>
         </div>
 
         <div class="footer-col">
-          <span class="overline-text" style="color:#FFFFFF;">LEGAL &amp; LINKS</span>
-          <a href="#contact" class="footer-link">Privacy Policy</a>
-          <a href="#contact" class="footer-link">Terms of Reservation</a>
-          <a href="https://github.com/mdmy20/Webclone_for-home-store" target="_blank" rel="noopener" class="footer-link">GitHub Repository</a>
+          <span class="overline-text">STREMIO ADDONS</span>
+          <a href="https://pengu.uk/" target="_blank" rel="noopener" class="footer-link">Pengu (Staff Pick)</a>
+          <a href="https://torrentio.strem.fun/configure" target="_blank" rel="noopener" class="footer-link">Torrentio</a>
+          <a href="https://hd.plavio.site/configure" target="_blank" rel="noopener" class="footer-link">Plavio HD</a>
+          <a href="https://aiometadata.elfhosted.com/configure/" target="_blank" rel="noopener" class="footer-link">AIOMetadata</a>
         </div>
       </div>
 
       <div class="footer-bottom">
-        <span>© 2026 MDYProperty Indonesia. All rights reserved.</span>
-        <span>Editorial Design System • Primary #2563EB • Secondary #5B3825</span>
+        <span>© 2026 Nuvio Streaming &amp; Plugin Connectory. Educational &amp; Community Media Center Interface.</span>
+        <span>Palette: Obsidian #09090B • Light Chocolate #C68B59 • Cobalt #2563EB • White #FFFFFF</span>
       </div>
     </div>
   </footer>
-
-  <!-- Property Detail Modal -->
-  <div class="modal-backdrop" id="detailModal" hidden aria-hidden="true">
-    <div class="modal-panel detail-modal-panel" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
-      <div class="modal-header">
-        <div style="display:flex; gap:8px; align-items:center;">
-          <span class="chip chip-secondary" id="detailCategoryChip">CATEGORY</span>
-          <span class="chip chip-primary" id="detailRoiChip">ROI +11%/YR</span>
-        </div>
-        <button type="button" class="btn btn-secondary" id="closeDetailBtn">Close ×</button>
-      </div>
-
-      <div class="detail-grid">
-        <div>
-          <img src="" alt="" id="detailMainImage" class="detail-main-img" />
-          <div class="detail-thumbs" id="detailThumbs"></div>
-        </div>
-
-        <div>
-          <p class="overline-text" id="detailLocation" style="opacity:1; color:var(--color-secondary);">LOCATION</p>
-          <h2 class="detail-title" id="detailTitle">Residence Name</h2>
-
-          <div class="detail-price-box">
-            <div>
-              <span class="overline-text">OFFICIAL PRICE</span>
-              <div>
-                <strong class="detail-price" id="detailPrice">Rp 0</strong>
-                <span class="price-strike" id="detailOldPrice"></span>
-              </div>
-            </div>
-            <span class="chip chip-secondary" id="detailAvailability">Available</span>
-          </div>
-
-          <p class="body-md-text" id="detailDescription"></p>
-
-          <div class="detail-specs-grid" id="detailSpecs"></div>
-
-          <div class="form-stack" style="margin-bottom:20px;">
-            <div class="form-group">
-              <label for="paymentPlanSelect">Payment Structure</label>
-              <select id="paymentPlanSelect" class="input-control">
-                <option value="Cash Keras (Preferred Discount)">Hard Cash (Preferred Developer Discount)</option>
-                <option value="12x Stage Installment (0% Interest)">12x Stage Installment (0% Interest)</option>
-                <option value="Partner Bank KPR (3.65% Fixed)">Partner Bank KPR (3.65% Fixed 3 Years)</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="interiorOptionSelect">Interior &amp; Sustainability Package</label>
-              <select id="interiorOptionSelect" class="input-control">
-                <option value="Standard Architectural Finish" data-addon="0">Standard Architectural Finish (+Rp 0)</option>
-                <option value="Smart-Home + Solar Roof 5.5kWp" data-addon="95000000">Smart-Home + Solar Roof 5.5kWp (+Rp 95M)</option>
-                <option value="Full Bespoke Designer Interior + EV Charger" data-addon="280000000">Full Bespoke Designer Interior + EV Charger (+Rp 280M)</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="detailQtyInput">Units to Reserve</label>
-              <div style="display:flex; align-items:center; gap:12px;">
-                <input type="number" id="detailQtyInput" class="input-control" style="width:90px;" value="1" min="1" max="3" />
-                <span class="body-sm-text">Refundable Booking Fee: <strong>Rp 25.000.000 / unit</strong></span>
-              </div>
-            </div>
-          </div>
-
-          <div style="display:grid; grid-template-columns: 1fr 1.2fr; gap:10px;">
-            <button type="button" class="btn btn-secondary" id="detailSimKprBtn">
-              Load in KPR Atelier
-            </button>
-            <button type="button" class="btn btn-primary" id="detailAddToCartBtn">
-              Add to Cart — Reserve
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Side-by-Side Comparison Modal -->
-  <div class="modal-backdrop" id="compareModal" hidden aria-hidden="true">
-    <div class="modal-panel compare-modal-panel" role="dialog" aria-modal="true" aria-labelledby="compareTitle">
-      <div class="modal-header">
-        <div>
-          <span class="chip chip-primary">SIDE-BY-SIDE MATRIX</span>
-          <h2 id="compareTitle" style="font-family:var(--font-tall); font-size:38px; margin-top:4px;">
-            Residence Comparison
-          </h2>
-        </div>
-        <button type="button" class="btn btn-secondary" id="closeCompareBtn">Close ×</button>
-      </div>
-      <div id="compareTableContainer" style="overflow-x:auto;"></div>
-    </div>
-  </div>
-
-  <!-- Cart & Demo Checkout Drawer -->
-  <div class="modal-backdrop" id="cartModal" hidden aria-hidden="true">
-    <div class="cart-drawer" role="dialog" aria-modal="true" aria-labelledby="cartTitle">
-      <div class="modal-header">
-        <div>
-          <span class="overline-text">RESERVATIONFOLIO</span>
-          <h2 id="cartTitle" style="font-family:var(--font-tall); font-size:36px;">Cart &amp; SPR Checkout</h2>
-        </div>
-        <button type="button" class="btn btn-secondary" id="closeCartBtn">Close ×</button>
-      </div>
-
-      <div id="cartItemsContainer" class="cart-items-list"></div>
-
-      <div class="cart-summary-card" id="cartSummarySection">
-        <div class="summary-row">
-          <span>Selected Property Value</span>
-          <strong id="summaryPropertyTotal">Rp 0</strong>
-        </div>
-        <div class="summary-row">
-          <span>Legal PPJB/AJB Courier &amp; Notary Audit</span>
-          <strong>Included</strong>
-        </div>
-        <div class="summary-row summary-highlight">
-          <span>Refundable Booking Commitment Today</span>
-          <strong id="summaryBookingTotal">Rp 0</strong>
-        </div>
-
-        <div class="demo-notice">
-          <span class="chip chip-secondary">DEMO CHECKOUT / OFFICIAL SPR INQUIRY</span>
-          <p class="body-sm-text">
-            No automatic payment is charged here. Submitting generates an official <strong>Surat Pemesanan Rumah (SPR)</strong> reference and schedules your notary/site verification.
-          </p>
-        </div>
-
-        <form id="checkoutForm" class="form-stack">
-          <div class="form-group">
-            <label for="buyerName">Full Name (As on ID/KTP)</label>
-            <input type="text" id="buyerName" class="input-control" placeholder="Full legal name" required />
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label for="buyerPhone">WhatsApp / Phone</label>
-              <input type="tel" id="buyerPhone" class="input-control" placeholder="0812xxxx" required />
-            </div>
-            <div class="form-group">
-              <label for="buyerEmail">Email Address</label>
-              <input type="email" id="buyerEmail" class="input-control" placeholder="name@email.com" required />
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="buyerAddress">Document Delivery Address (SPR / PPJB)</label>
-            <input type="text" id="buyerAddress" class="input-control" placeholder="Complete street address" required />
-          </div>
-          <button type="submit" class="btn btn-primary btn-full">
-            Complete Reservation (Demo Checkout) →
-          </button>
-        </form>
-
-        <div id="checkoutSuccessBox" class="editorial-card" style="margin-top:14px; border-color:var(--color-primary);" hidden></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Sign-In Modal -->
-  <div class="modal-backdrop" id="accountModal" hidden aria-hidden="true">
-    <div class="modal-panel account-modal-panel" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
-      <div class="modal-header">
-        <span class="chip chip-secondary">NEXUS ACCOUNT</span>
-        <button type="button" class="btn btn-secondary" id="closeAccountBtn">Close ×</button>
-      </div>
-      <h3 id="accountTitle" style="font-size:24px; margin-bottom:6px;">Sign In to MDYProperty</h3>
-      <p class="body-sm-text" style="margin-bottom:16px;">Access your saved residences, KPR pre-approvals, and viewing schedule.</p>
-      <form id="signInForm" class="form-stack">
-        <div class="form-group">
-          <label for="loginEmail">Email</label>
-          <input type="email" id="loginEmail" class="input-control" placeholder="client@mdyproperty.id" required />
-        </div>
-        <div class="form-group">
-          <label for="loginPass">Password</label>
-          <input type="password" id="loginPass" class="input-control" placeholder="••••••••" required />
-        </div>
-        <button type="submit" class="btn btn-primary btn-full">Sign In</button>
-      </form>
-    </div>
-  </div>
 
   <script src="app.js"></script>
 </body>
