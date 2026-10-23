@@ -3,100 +3,58 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MDYProperty — Architectural Home Store, Sun-Path Studio & Smart KPR</title>
+  <title>MDYProperty — Architectural Residences in One Nexus</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Architectural HUD & Utility Bar -->
-  <div class="utility-bar">
-    <div class="container utility-inner">
-      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-        <span class="hud-coords" id="hudCoords">CAD X:0420 Y:0180 | SCALE 1:100</span>
-        <span class="overline-text">MDYPROPERTY ARCHITECTURAL EXCHANGE — JUAL & BELI RUMAH KURASI</span>
-      </div>
-      <div class="utility-links">
-        <button type="button" class="btn-link-light" id="blueprintToggleBtn">
-          [AKTIFKAN BLUEPRINT CAD MODE]
-        </button>
-        <span class="divider">/</span>
-        <span>SHM PECAH UNIT</span>
-        <span class="divider">/</span>
-        <a href="#kpr-simulator" class="btn-link-light">SIMULASI KPR & ROI</a>
-        <span class="divider">/</span>
-        <a href="#sell-property" class="btn-link-light">TITIP JUAL RUMAH</a>
-      </div>
-    </div>
-  </div>
-
-  <!-- Kinetic Editorial Ticker -->
-  <div class="editorial-ticker" aria-hidden="true">
-    <div class="ticker-track">
-      <span>MDYPROPERTY EDITION 2026 — JUAL BELI HUNIAN ARSITEKTURAL MODERN</span>
-      <span>•</span>
-      <span>INTERACTIVE SUN-PATH & FLOORPLAN SIMULATOR</span>
-      <span>•</span>
-      <span>BUNGA KPR PROMO 3.65% FIXED 3 TAHUN</span>
-      <span>•</span>
-      <span>GARANSI STRUKTUR BETON 10 TAHUN</span>
-      <span>•</span>
-      <span>INSTANT AI PROPERTY VALUATION UNTUK PENJUAL RUMAH</span>
-      <span>•</span>
-      <span>MDYPROPERTY EDITION 2026 — JUAL BELI HUNIAN ARSITEKTURAL MODERN</span>
-      <span>•</span>
-      <span>INTERACTIVE SUN-PATH & FLOORPLAN SIMULATOR</span>
-      <span>•</span>
-      <span>BUNGA KPR PROMO 3.65% FIXED 3 TAHUN</span>
-    </div>
-  </div>
-
-  <!-- Sticky Main Header -->
+  <!-- Minimal Floating Top Header (Follow.Art Inspired) -->
   <header class="site-header" id="top">
     <div class="container header-inner">
       <div class="brand-group">
         <a href="#top" class="brand-logo" aria-label="MDYProperty Home">
-          <span class="brand-mark">MDY</span>PROPERTY<span class="brand-dot">.</span>
+          MDYProperty<span class="brand-dot">.</span>
         </a>
-        <span class="chip chip-secondary">ARCHIVE 26</span>
+        <span class="chip chip-secondary">Nexus 26</span>
       </div>
 
-      <nav class="main-nav" id="mainNav" aria-label="Navigasi Utama">
-        <a href="#shop" class="nav-link active" data-filter-trigger="all">Shop</a>
-        <a href="#shop" class="nav-link" data-filter-trigger="new">New Arrivals</a>
-        <a href="#shop" class="nav-link" data-filter-trigger="bestseller">Best Sellers</a>
-        <a href="#sun-studio" class="nav-link">3D Floorplan & Sun</a>
-        <a href="#kpr-simulator" class="nav-link">KPR & ROI</a>
-        <a href="#sell-property" class="nav-link">Jual Rumah</a>
+      <nav class="main-nav" id="mainNav" aria-label="Primary Navigation">
+        <a href="#connectory" class="nav-link active" data-filter-trigger="all">Shop</a>
+        <a href="#connectory" class="nav-link" data-filter-trigger="new">New Arrivals</a>
+        <a href="#connectory" class="nav-link" data-filter-trigger="bestseller">Best Sellers</a>
+        <a href="#sun-studio" class="nav-link">Sun &amp; Plan</a>
+        <a href="#kpr-atelier" class="nav-link">Financials</a>
+        <a href="#sell-portal" class="nav-link">Sell Home</a>
         <a href="#contact" class="nav-link">Contact</a>
       </nav>
 
       <div class="header-actions">
-        <div class="search-box">
+        <div class="search-pill-wrap">
           <input
             type="search"
             id="searchInput"
             class="input-control"
-            placeholder="Cari rumah, kawasan, spek..."
-            aria-label="Cari properti"
+            placeholder="Search residence, area..."
+            aria-label="Cari rumah"
           />
         </div>
 
-        <button type="button" class="btn btn-secondary" id="wishlistFilterBtn" title="Lihat Rumah Favorit">
-          ♥ <span id="wishlistCount">0</span>
+        <button type="button" class="btn btn-secondary" id="wishlistFilterBtn" title="Saved Residences">
+          Saved (<span id="wishlistCount">1</span>)
         </button>
 
         <button type="button" class="btn btn-secondary" id="accountBtn">
           Sign In
         </button>
 
-        <button type="button" class="btn btn-primary" id="cartToggleBtn" aria-label="Buka keranjang properti">
+        <button type="button" class="btn btn-chocolate" id="cartToggleBtn">
           <span>Cart</span>
-          <span class="cart-count" id="cartCount">0</span>
+          <span class="cart-badge" id="cartCount">0</span>
         </button>
 
-        <button type="button" class="btn btn-secondary mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle Menu">
+        <button type="button" class="btn btn-secondary mobile-menu-btn" id="mobileMenuBtn">
           Menu
         </button>
       </div>
@@ -104,147 +62,288 @@
   </header>
 
   <main>
-    <!-- Promotional Editorial Poster Hero -->
-    <section class="hero-section">
-      <div class="container">
-        <div class="hero-overline-row">
-          <span class="chip chip-secondary">ARCHITECTURAL HOME COMMERCE / JAKARTA • BSD • BANDUNG • BALI</span>
-          <span class="overline-text">BLUEPRINT VERIFIED • DIRECT DEVELOPER & CURATED RESALE</span>
+    <!-- CHAPTER 01: Full-Viewport Cobalt Poster Stage with Fanned Nexus Cards -->
+    <section class="hero-stage">
+      <div class="container hero-top-meta">
+        <div class="hero-meta-block">
+          <span class="overline-text" style="opacity:1;">CURATED ARCHITECTURAL EXCHANGE</span>
+          <p style="margin-top:6px;">
+            Algorithm-free discovery for architectural homes, private villas, and modern urban residences across Indonesia.
+          </p>
         </div>
 
-        <div class="hero-poster-grid">
-          <div class="hero-typography-layer">
-            <h1 class="hero-display-title">
-              MDY<br />
-              <span class="text-primary">PROP</span>ERTY<br />
-              <span class="hero-title-stroke">EXCHANGE</span>
-            </h1>
-            <p class="hero-lead">
-              Platform jual-beli rumah arsitektural pertama dengan <strong>Simulasi Arah Cahaya Matahari (Sun-Path)</strong>, <strong>Kalkulator ROI Investasi 10 Tahun</strong>, dan <strong>Transparansi Harga SHM</strong>.
-            </p>
+        <div class="hero-meta-block" style="text-align:right;">
+          <span class="overline-text" style="opacity:1;">JAKARTA • BSD • BANDUNG • BALI</span>
+          <p style="margin-top:6px;">
+            Verified SHM Certificates • Direct Architect &amp; Owner Connect
+          </p>
+        </div>
+      </div>
 
-            <div class="hero-quick-stats">
-              <div class="stat-pill">
-                <span class="overline-text">UNIT TERKURASI</span>
-                <strong>24+ HOMES</strong>
-                <span class="body-sm-text">Siap Huni & Indent</span>
-              </div>
-              <div class="stat-pill">
-                <span class="overline-text">CAPITAL GAIN RATA-RATA</span>
-                <strong>+11.4% / THN</strong>
-                <span class="body-sm-text">Data Historis Kawasan</span>
-              </div>
-              <div class="stat-pill">
-                <span class="overline-text">JAMINAN KPR</span>
-                <strong>100% REFUND</strong>
-                <span class="body-sm-text">Jika BI Checking Ditolak</span>
-              </div>
-            </div>
+      <!-- Oversized Title-Case Stacked Headline + Central Fanned Cards -->
+      <div class="container hero-centerpiece">
+        <h1 class="hero-giant-title">
+          Architectural Homes
+          <span class="line-indent">in One Nexus</span>
+        </h1>
 
-            <div class="hero-cta-group">
-              <a href="#shop" class="btn btn-primary btn-hero">Shop Now — Beli Rumah</a>
-              <a href="#sun-studio" class="btn btn-dark btn-hero">Coba Simulasi Cahaya & Denah</a>
-              <a href="#sell-property" class="btn btn-secondary btn-hero">Titip Jual Properti Anda</a>
+        <div class="nexus-card-fan">
+          <!-- Left Fanned Card (Warm Chocolate) -->
+          <article class="nexus-hero-card card-left" data-quick-view="prop-2">
+            <div class="nexus-card-top">
+              <span>Nexus No. 02</span>
+              <span class="chip chip-primary">Kemang</span>
             </div>
+            <img
+              src="https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=900&q=85"
+              alt="Terrazza House 09"
+              class="nexus-arch-img"
+            />
+            <h2 class="nexus-card-title">Terrazza House 09</h2>
+            <p class="nexus-card-sub">LT 220m² • LB 340m² • Private Plunge Pool</p>
+            <div class="nexus-card-foot">
+              <span>Rp 3,95 Miliar</span>
+              <span>Inspect →</span>
+            </div>
+          </article>
+
+          <!-- Center Fanned Card (Matte Black) -->
+          <article class="nexus-hero-card card-center" data-quick-view="prop-1">
+            <div class="nexus-card-top">
+              <span>Nexus No. 01</span>
+              <span class="chip chip-secondary">Architect's Pick</span>
+            </div>
+            <img
+              src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=900&q=85"
+              alt="Monolith Concrete House"
+              class="nexus-arch-img"
+            />
+            <h2 class="nexus-card-title">Monolith Concrete House</h2>
+            <p class="nexus-card-sub">BSD Green District • LT 240m² • Void 6.4m</p>
+            <div class="nexus-card-foot">
+              <span>Rp 3,45 Miliar</span>
+              <span>Inspect →</span>
+            </div>
+          </article>
+
+          <!-- Right Fanned Card (Clean Gallery White) -->
+          <article class="nexus-hero-card card-right" data-quick-view="prop-7">
+            <div class="nexus-card-top">
+              <span>Nexus No. 07</span>
+              <span class="chip chip-secondary">Uluwatu Bali</span>
+            </div>
+            <img
+              src="https://images.unsplash.com/photo-1613977257363-707ba9348227?auto=format&fit=crop&w=900&q=85"
+              alt="Clifftop Glass Sanctuary"
+              class="nexus-arch-img"
+            />
+            <h2 class="nexus-card-title">Clifftop Glass Sanctuary</h2>
+            <p class="nexus-card-sub">LT 340m² • Ocean Sunset • Yield 14.6%/yr</p>
+            <div class="nexus-card-foot">
+              <span>Rp 5,65 Miliar</span>
+              <span>Inspect →</span>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <!-- Sparse Bottom Utility Band -->
+      <div class="container hero-bottom-band">
+        <div class="hero-band-stats">
+          <div class="hero-stat-item">
+            <span>Curated Portfolio</span>
+            <strong>08 Signature Residences</strong>
           </div>
-
-          <!-- Central Interactive Montage -->
-          <div class="hero-montage" id="heroMontage">
-            <div class="montage-card montage-card-back">
-              <div class="montage-badge-row">
-                <span class="chip chip-secondary">SIGNATURE RESORT VILLA</span>
-                <span class="montage-code">MDY-03</span>
-              </div>
-              <img
-                src="https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1000&q=85"
-                alt="Kava Courtyard Residence"
-                class="montage-img"
-              />
-              <div class="montage-caption">
-                <div>
-                  <p class="overline-text">CIPETE, JAKARTA SELATAN</p>
-                  <h2 class="montage-title">Kava Courtyard Residence</h2>
-                </div>
-                <span class="montage-price">Rp 4,85 M</span>
-              </div>
-            </div>
-
-            <div class="montage-card montage-card-front">
-              <div class="montage-badge-row">
-                <span class="chip chip-primary">ARCHITECT'S PICK</span>
-                <span class="overline-text">LT 240m² / LB 310m²</span>
-              </div>
-              <img
-                src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=900&q=85"
-                alt="Monolith Concrete House"
-                class="montage-img"
-              />
-              <div class="montage-caption">
-                <div>
-                  <p class="overline-text">BSD GREEN DISTRICT</p>
-                  <h2 class="montage-title">Monolith Concrete House</h2>
-                </div>
-                <button type="button" class="btn btn-primary" data-quick-view="prop-1">
-                  Inspeksi Unit
-                </button>
-              </div>
-            </div>
-
-            <div class="montage-sticker">
-              <span class="overline-text">BOOKING FEE RESMI</span>
-              <strong>Rp 25 JT</strong>
-              <span>LANGSUNG KUNCI HARGA & UNIT</span>
-            </div>
+          <div class="hero-stat-item">
+            <span>Average Capital Yield</span>
+            <strong>+12.1% Annually</strong>
+          </div>
+          <div class="hero-stat-item">
+            <span>Legal Guarantee</span>
+            <strong>100% Refundable Booking</strong>
           </div>
         </div>
 
-        <div class="hero-utility-band">
-          <div class="band-item">
-            <span class="overline-text">01 / SUN-PATH & THERMAL CHECK</span>
-            <p>Uji Cahaya Pagi & Sore Sebelum Membeli</p>
-          </div>
-          <div class="band-item">
-            <span class="overline-text">02 / BANDINGKAN 3 RUMAH</span>
-            <p>Komparasi Harga/m², Spek & KPR Sekaligus</p>
-          </div>
-          <div class="band-item">
-            <span class="overline-text">03 / SMART HOME & SOLAR READY</span>
-            <p>Opsi Panel Surya & EV Charger Terintegrasi</p>
-          </div>
-          <div class="band-item" style="text-align:right;">
-            <a href="#shop" class="btn-link">Eksplorasi Seluruh Unit →</a>
-          </div>
+        <div style="display:flex; gap:12px; flex-wrap:wrap;">
+          <a href="#connectory" class="btn btn-white">Shop Now — Explore Connectory</a>
+          <a href="#sell-portal" class="btn btn-ghost-light">Publish Your Property</a>
         </div>
       </div>
     </section>
 
-    <!-- NEW FEATURE 1: Interactive Architectural Floorplan & Sun-Path Lighting Studio -->
-    <section class="section-block" id="sun-studio">
+    <!-- CHAPTER 02: Asymmetric Architectural Typology Mosaic -->
+    <section class="editorial-section" id="categories">
       <div class="container">
-        <div class="section-header">
+        <div class="section-head-split">
           <div>
-            <span class="chip chip-primary">INDUSTRY-FIRST INTERACTIVE FEATURE</span>
-            <h2 class="section-title">Sun-Path & Floorplan Studio</h2>
+            <span class="overline-text">01 / CURATED TYPOLOGIES</span>
+            <h2 class="display-headline">Built for Distinct<br />Ways of Living</h2>
           </div>
-          <p class="section-subtitle">
-            Geser waktu matahari untuk melihat bagaimana cahaya alami menyinari setiap ruangan, lalu klik ruangan pada denah arsitektur untuk melihat spesifikasi teknisnya.
+          <p class="editorial-lead">
+            Every residence on MDYProperty is documented in a single structured Nexus Card—combining architectural provenance, natural daylight metrics, and transparent SHM pricing.
           </p>
         </div>
 
-        <div class="studio-grid">
-          <div class="floorplan-stage" id="floorplanStage">
-            <div class="floorplan-top-bar">
-              <div>
-                <span class="overline-text">DENAH INTERAKTIF LANTAI 1 — MONOLITH CONCRETE HOUSE</span>
-                <h3 id="sunConditionTitle" style="font-size:20px; margin-top:4px;">
-                  09:00 WIB — Cahaya Pagi Timur (Optimal untuk Ruang Keluarga & Taman)
-                </h3>
-              </div>
-              <span class="chip chip-secondary" id="sunAzimuthBadge">ELEVASI MATAHARI: 42° TIMUR</span>
+        <div class="typology-mosaic">
+          <article class="typology-panel panel-black" data-category-select="Minimalist House">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="chip chip-secondary">Series A</span>
+              <span class="overline-text">02 Residences</span>
+            </div>
+            <img
+              src="https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=800&q=80"
+              alt="Modern Minimalist"
+              class="typology-img-arch curved"
+            />
+            <div>
+              <h3 class="typology-title">Modern Minimalist</h3>
+              <p class="body-sm-text" style="opacity:0.8; margin-bottom:16px;">
+                Monolithic concrete geometry, double-height voids, and seamless indoor-outdoor courtyards.
+              </p>
+              <span class="btn btn-primary btn-full">Explore Minimalist</span>
+            </div>
+          </article>
+
+          <article class="typology-panel" data-category-select="Luxury Villa">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="chip chip-secondary">Series B</span>
+              <span class="overline-text">03 Residences</span>
+            </div>
+            <img
+              src="https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=800&q=80"
+              alt="Luxury Villa"
+              class="typology-img-arch"
+            />
+            <div>
+              <h3 class="typology-title">Resort Villas</h3>
+              <p class="body-sm-text" style="margin-bottom:16px;">
+                Sanctuary residences featuring private lap pools, Carrara marble islands, and lush tropical gardens.
+              </p>
+              <span class="btn btn-secondary btn-full">Explore Villas</span>
+            </div>
+          </article>
+
+          <article class="typology-panel" data-category-select="Tropical Townhouse">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="chip chip-secondary">Series C</span>
+              <span class="overline-text">02 Residences</span>
+            </div>
+            <img
+              src="https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80"
+              alt="Tropical Townhouse"
+              class="typology-img-arch curved"
+            />
+            <div>
+              <h3 class="typology-title">Urban Townhouse</h3>
+              <p class="body-sm-text" style="margin-bottom:16px;">
+                Multi-level vertical homes in prime city corridors with cross-ventilation and rooftop terraces.
+              </p>
+              <span class="btn btn-secondary btn-full">Explore Townhouses</span>
+            </div>
+          </article>
+
+          <article class="typology-panel panel-chocolate" data-category-select="Smart Compact">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="chip chip-primary">Series D</span>
+              <span class="overline-text">01 Residence</span>
+            </div>
+            <img
+              src="https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=800&q=80"
+              alt="Smart Compact"
+              class="typology-img-arch"
+            />
+            <div>
+              <h3 class="typology-title">Solar Smart Home</h3>
+              <p class="body-sm-text" style="opacity:0.88; margin-bottom:16px;">
+                Automated compact architecture integrated with rooftop solar arrays and EV fast charging.
+              </p>
+              <span class="btn btn-white btn-full">Explore Smart Homes</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 03: The Residence Connectory (Nexus Card Grid + Interactive Directory View) -->
+    <section class="editorial-section" id="connectory">
+      <div class="container">
+        <div class="section-head-split" style="margin-bottom:32px;">
+          <div>
+            <span class="overline-text">02 / THE RESIDENCE CONNECTORY</span>
+            <h2 class="display-headline">Curated Homes<br />Directory</h2>
+          </div>
+          <div>
+            <p class="editorial-lead" style="margin-bottom:16px;">
+              Browse by architectural typology, switch between <strong>Nexus Cards</strong> and <strong>Index View</strong>, or select up to 3 homes to compare side by side.
+            </p>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span id="catalogResultCount" class="overline-text" style="opacity:1;">Showing all 8 residences</span>
+              <button type="button" class="btn-link" id="resetFilterBtn" hidden>Reset Filter ×</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Connectory Filter & View Switcher Toolbar -->
+        <div class="connectory-toolbar">
+          <div class="filter-pills" id="filterPills" role="tablist">
+            <button type="button" class="btn btn-primary filter-btn active" data-filter="all">All Homes</button>
+            <button type="button" class="btn btn-secondary filter-btn" data-filter="bestseller">Best Sellers</button>
+            <button type="button" class="btn btn-secondary filter-btn" data-filter="new">New Arrivals</button>
+            <button type="button" class="btn btn-secondary filter-btn" data-filter="Minimalist House">Minimalist</button>
+            <button type="button" class="btn btn-secondary filter-btn" data-filter="Luxury Villa">Luxury Villa</button>
+            <button type="button" class="btn btn-secondary filter-btn" data-filter="Tropical Townhouse">Townhouse</button>
+            <button type="button" class="btn btn-secondary filter-btn" data-filter="Smart Compact">Smart Home</button>
+            <button type="button" class="btn btn-secondary filter-btn" data-filter="wishlist">Saved</button>
+          </div>
+
+          <div class="toolbar-right">
+            <div class="view-switcher" role="group" aria-label="View Mode">
+              <button type="button" class="view-btn active" id="gridViewBtn">Nexus Cards</button>
+              <button type="button" class="view-btn" id="listViewBtn">Index List</button>
             </div>
 
-            <div class="sun-slider-wrap">
-              <label for="sunTimeSlider" class="overline-text">SIMULASI JAM MATAHARI:</label>
+            <select id="sortSelect" class="input-control" style="width:auto;">
+              <option value="featured">Sort: Curated Order</option>
+              <option value="price-asc">Price: Low to High</option>
+              <option value="price-desc">Price: High to Low</option>
+              <option value="area-desc">Building Area: Largest</option>
+              <option value="roi-desc">Highest Annual Yield</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Dynamic Connectory Container -->
+        <div id="propertyContainer" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 04: Interactive Daylight & Spatial Blueprint Studio -->
+    <section class="editorial-section" id="sun-studio">
+      <div class="container">
+        <div class="section-head-split">
+          <div>
+            <span class="overline-text">03 / SPATIAL &amp; DAYLIGHT VERIFICATION</span>
+            <h2 class="display-headline">Interactive Sun<br />&amp; Spatial Plan</h2>
+          </div>
+          <p class="editorial-lead">
+            Test how natural tropical sunlight moves across the residence from 06:00 sunrise to 21:00 evening, and click any room on the architectural plan to inspect materials and dimensions.
+          </p>
+        </div>
+
+        <div class="studio-split">
+          <div class="blueprint-canvas-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+              <div>
+                <span class="overline-text">LEVEL 01 PLAN — MONOLITH CONCRETE HOUSE</span>
+                <h3 id="sunConditionTitle" style="font-size:18px; margin-top:4px;">
+                  09:00 WIB — Morning East Light (Optimal for Living Void &amp; Courtyard)
+                </h3>
+              </div>
+              <span class="chip chip-secondary" id="sunAzimuthBadge">SOLAR ELEVATION: 42° EAST</span>
+            </div>
+
+            <div class="sun-control-bar">
+              <label for="sunTimeSlider" class="overline-text" style="opacity:1;">SOLAR TIME SLIDER:</label>
               <input
                 type="range"
                 id="sunTimeSlider"
@@ -254,95 +353,84 @@
                 step="1"
                 value="9"
               />
-              <strong id="sunTimeLabel" style="min-width:95px; text-align:right;">09:00 WIB</strong>
+              <strong id="sunTimeLabel" style="min-width:85px; text-align:right;">09:00 WIB</strong>
             </div>
 
-            <!-- Interactive Architectural SVG Blueprint -->
-            <div class="floorplan-svg-wrapper">
-              <svg viewBox="0 0 800 440" class="floorplan-svg" id="floorplanSvg" aria-label="Denah Arsitektur Interaktif">
-                <!-- Compass & Grid Lines -->
-                <rect x="0" y="0" width="800" height="440" fill="#F8FAFC" id="svgBgRect" />
-                <line x1="0" y1="220" x2="800" y2="220" stroke="#E5E7EB" stroke-dasharray="6 6" />
-                <line x1="400" y1="0" x2="400" y2="440" stroke="#E5E7EB" stroke-dasharray="6 6" />
+            <svg viewBox="0 0 800 430" class="floorplan-svg" id="floorplanSvg" aria-label="Interactive Floorplan">
+              <rect x="0" y="0" width="800" height="430" fill="#F8FAFC" id="svgBgRect" />
+              <line x1="0" y1="215" x2="800" y2="215" stroke="#E5E7EB" stroke-dasharray="4 4" />
+              <line x1="400" y1="0" x2="400" y2="430" stroke="#E5E7EB" stroke-dasharray="4 4" />
 
-                <!-- Sun Ray Overlay Circle -->
-                <circle id="svgSunOrb" cx="140" cy="90" r="38" fill="rgba(37, 99, 235, 0.22)" stroke="#2563EB" stroke-width="2" />
+              <circle id="svgSunOrb" cx="140" cy="85" r="36" fill="rgba(37, 99, 235, 0.18)" stroke="#2563EB" stroke-width="2" />
 
-                <!-- Room 1: Double-Height Living & Dining -->
-                <g class="fp-room active" data-room="living">
-                  <rect x="40" y="40" width="320" height="210" fill="#FFFFFF" stroke="#000000" stroke-width="3" />
-                  <text x="60" y="80" font-family="Plus Jakarta Sans" font-weight="800" font-size="16" fill="#000000">01. GRAND LIVING &amp; DINING</text>
-                  <text x="60" y="104" font-family="Plus Jakarta Sans" font-size="13" fill="#5B3825">8.0m × 6.5m (52 m²) • Void 6.4m</text>
-                  <text x="60" y="225" font-family="monospace" font-size="12" fill="#2563EB">[KLIK UNTUK DETAIL RUANG]</text>
-                </g>
+              <g class="fp-room active" data-room="living">
+                <rect x="36" y="36" width="324" height="204" fill="#FFFFFF" stroke="#111827" stroke-width="2" rx="4" />
+                <text x="56" y="76" font-family="Plus Jakarta Sans" font-weight="700" font-size="15" fill="#111827">01. Grand Living &amp; Dining Void</text>
+                <text x="56" y="98" font-family="Plus Jakarta Sans" font-size="12" fill="#5B3825">8.0m × 6.5m (52 m²) • Ceiling 6.4m</text>
+                <text x="56" y="216" font-family="Plus Jakarta Sans" font-weight="600" font-size="11" fill="#2563EB">Click to inspect room →</text>
+              </g>
 
-                <!-- Room 2: Inner Courtyard & Plunge Pool -->
-                <g class="fp-room" data-room="courtyard">
-                  <rect x="360" y="40" width="220" height="210" fill="#DBEAFE" stroke="#000000" stroke-width="3" />
-                  <text x="380" y="80" font-family="Plus Jakarta Sans" font-weight="800" font-size="16" fill="#000000">02. COURTYARD &amp; POOL</text>
-                  <text x="380" y="104" font-family="Plus Jakarta Sans" font-size="13" fill="#2563EB">5.5m × 6.5m (36 m²) • Open Sky</text>
-                  <rect x="385" y="130" width="170" height="95" fill="#2563EB" opacity="0.25" stroke="#2563EB" stroke-width="2" />
-                  <text x="415" y="182" font-family="monospace" font-weight="700" font-size="12" fill="#111827">PLUNGE POOL 9m</text>
-                </g>
+              <g class="fp-room" data-room="courtyard">
+                <rect x="368" y="36" width="212" height="204" fill="#EFF6FF" stroke="#111827" stroke-width="2" rx="4" />
+                <text x="386" y="76" font-family="Plus Jakarta Sans" font-weight="700" font-size="15" fill="#111827">02. Courtyard Pool</text>
+                <text x="386" y="98" font-family="Plus Jakarta Sans" font-size="12" fill="#2563EB">5.5m × 6.5m (36 m²)</text>
+                <rect x="388" y="122" width="172" height="94" fill="#2563EB" opacity="0.16" stroke="#2563EB" stroke-width="1.5" rx="4" />
+                <text x="424" y="174" font-family="Plus Jakarta Sans" font-weight="700" font-size="11" fill="#2563EB">9m Saltwater Pool</text>
+              </g>
 
-                <!-- Room 3: Chef Island Kitchen -->
-                <g class="fp-room" data-room="kitchen">
-                  <rect x="580" y="40" width="180" height="210" fill="#FFFFFF" stroke="#000000" stroke-width="3" />
-                  <text x="596" y="80" font-family="Plus Jakarta Sans" font-weight="800" font-size="15" fill="#000000">03. CHEF KITCHEN</text>
-                  <text x="596" y="104" font-family="Plus Jakarta Sans" font-size="12" fill="#5B3825">4.5m × 6.5m (29 m²)</text>
-                  <text x="596" y="225" font-family="monospace" font-size="11" fill="#2563EB">MARBLE ISLAND</text>
-                </g>
+              <g class="fp-room" data-room="kitchen">
+                <rect x="588" y="36" width="176" height="204" fill="#FFFFFF" stroke="#111827" stroke-width="2" rx="4" />
+                <text x="604" y="76" font-family="Plus Jakarta Sans" font-weight="700" font-size="15" fill="#111827">03. Chef Kitchen</text>
+                <text x="604" y="98" font-family="Plus Jakarta Sans" font-size="12" fill="#5B3825">4.5m × 6.5m (29 m²)</text>
+                <text x="604" y="216" font-family="Plus Jakarta Sans" font-weight="600" font-size="11" fill="#2563EB">Carrara Island</text>
+              </g>
 
-                <!-- Room 4: Master Garden Suite -->
-                <g class="fp-room" data-room="master">
-                  <rect x="40" y="250" width="380" height="150" fill="#FFFFFF" stroke="#000000" stroke-width="3" />
-                  <text x="60" y="290" font-family="Plus Jakarta Sans" font-weight="800" font-size="16" fill="#000000">04. MASTER GARDEN SUITE + WALK-IN CLOSET</text>
-                  <text x="60" y="314" font-family="Plus Jakarta Sans" font-size="13" fill="#5B3825">9.5m × 4.5m (43 m²) • En-suite Bath</text>
-                  <text x="60" y="380" font-family="monospace" font-size="12" fill="#2563EB">LANTAI PARKET JATI SOLID</text>
-                </g>
+              <g class="fp-room" data-room="master">
+                <rect x="36" y="248" width="376" height="146" fill="#FFFFFF" stroke="#111827" stroke-width="2" rx="4" />
+                <text x="56" y="286" font-family="Plus Jakarta Sans" font-weight="700" font-size="15" fill="#111827">04. Master Garden Suite</text>
+                <text x="56" y="308" font-family="Plus Jakarta Sans" font-size="12" fill="#5B3825">9.5m × 4.5m (43 m²) • Solid Teak</text>
+                <text x="56" y="372" font-family="Plus Jakarta Sans" font-weight="600" font-size="11" fill="#2563EB">En-Suite Sanctuary</text>
+              </g>
 
-                <!-- Room 5: Smart EV Garage & Foyer -->
-                <g class="fp-room" data-room="garage">
-                  <rect x="420" y="250" width="340" height="150" fill="#F3F4F6" stroke="#000000" stroke-width="3" />
-                  <text x="440" y="290" font-family="Plus Jakarta Sans" font-weight="800" font-size="16" fill="#000000">05. EV SMART GARAGE (3 MOBIL) &amp; FOYER</text>
-                  <text x="440" y="314" font-family="Plus Jakarta Sans" font-size="13" fill="#5B3825">8.5m × 4.5m (38 m²) • Wallbox 22kW</text>
-                  <text x="440" y="380" font-family="monospace" font-size="12" fill="#2563EB">SMART BIOMETRIC ACCESS</text>
-                </g>
-              </svg>
-            </div>
+              <g class="fp-room" data-room="garage">
+                <rect x="420" y="248" width="344" height="146" fill="#F9FAFB" stroke="#111827" stroke-width="2" rx="4" />
+                <text x="440" y="286" font-family="Plus Jakarta Sans" font-weight="700" font-size="15" fill="#111827">05. Smart EV Garage (3 Cars)</text>
+                <text x="440" y="308" font-family="Plus Jakarta Sans" font-size="12" fill="#5B3825">8.5m × 4.5m (38 m²) • 22kW Wallbox</text>
+                <text x="440" y="372" font-family="Plus Jakarta Sans" font-weight="600" font-size="11" fill="#2563EB">Biometric Foyer</text>
+              </g>
+            </svg>
           </div>
 
-          <!-- Room Inspector Panel -->
-          <div class="card card-dark room-inspector-card">
+          <div class="room-detail-panel">
             <div>
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                <span class="chip chip-secondary" id="roomCodeBadge">RUANG 01 / LIVING</span>
-                <span class="overline-text" id="roomLightStatus">CAHAYA ALAMI: TINGGI</span>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                <span class="chip chip-secondary" id="roomCodeBadge">ROOM 01 / LIVING</span>
+                <span class="overline-text" id="roomLightStatus" style="opacity:0.9;">DAYLIGHT: HIGH</span>
               </div>
 
-              <h3 id="roomTitle" style="font-family:var(--font-display); font-size:36px; line-height:1.05; text-transform:uppercase; margin-bottom:10px;">
+              <h3 id="roomTitle" style="font-family:var(--font-tall); font-size:44px; line-height:0.95; margin-bottom:12px;">
                 01. Grand Living &amp; Dining
               </h3>
-              <p id="roomDesc" class="body-sm-text" style="color:#E5E7EB;">
+              <p id="roomDesc" class="body-sm-text" style="color:rgba(255,255,255,0.8);">
                 Ruang keluarga utama dengan plafon void setinggi 6,4 meter dan pintu geser kaca Low-E penuh yang terhubung tanpa sekat ke area kolam renang dalam.
               </p>
 
-              <div class="room-metrics-grid">
-                <div class="metric-box">
-                  <span class="overline-text">DIMENSI RUANG</span>
-                  <strong id="roomSizeMetric">52 m² (8×6.5m)</strong>
+              <div class="room-specs-grid">
+                <div>
+                  <span class="overline-text">DIMENSIONS</span>
+                  <strong id="roomSizeMetric" style="display:block; font-size:16px; margin-top:4px;">52 m² (8×6.5m)</strong>
                 </div>
-                <div class="metric-box">
-                  <span class="overline-text">TINGGI PLAFON</span>
-                  <strong id="roomCeilingMetric">6.4 Meter</strong>
+                <div>
+                  <span class="overline-text">CEILING HEIGHT</span>
+                  <strong id="roomCeilingMetric" style="display:block; font-size:16px; margin-top:4px;">6.4 Meters</strong>
                 </div>
-                <div class="metric-box">
-                  <span class="overline-text">MATERIAL LANTAI</span>
-                  <strong id="roomMaterialMetric">Travertine Slab</strong>
+                <div>
+                  <span class="overline-text">SURFACE MATERIAL</span>
+                  <strong id="roomMaterialMetric" style="display:block; font-size:16px; margin-top:4px;">Travertine Slab</strong>
                 </div>
-                <div class="metric-box">
-                  <span class="overline-text">INTENSITAS CAHAYA</span>
-                  <strong id="roomLuxMetric">680 LUX (Optimal)</strong>
+                <div>
+                  <span class="overline-text">NATURAL ILLUMINANCE</span>
+                  <strong id="roomLuxMetric" style="display:block; font-size:16px; margin-top:4px; color:#93C5FD;">680 LUX</strong>
                 </div>
               </div>
             </div>
@@ -351,11 +439,11 @@
               <img
                 id="roomPreviewImg"
                 src="https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=800&q=80"
-                alt="Preview Ruangan"
-                style="width:100%; height:170px; object-fit:cover; border-radius:4px; border:1px solid #FFFFFF; margin-bottom:12px;"
+                alt="Room Preview"
+                style="width:100%; height:175px; object-fit:cover; border-radius:4px; margin-bottom:14px;"
               />
               <button type="button" class="btn btn-primary btn-full" data-quick-view="prop-1">
-                Booking Unit dengan Denah Ini
+                Inspect Full Residence Card →
               </button>
             </div>
           </div>
@@ -363,317 +451,177 @@
       </div>
     </section>
 
-    <!-- Featured Categories Section -->
-    <section class="section-block" id="categories">
+    <!-- CHAPTER 05: Dark Editorial Stage — Smart KPR & 10-Year Investment Atelier -->
+    <section class="dark-editorial-stage" id="kpr-atelier">
       <div class="container">
-        <div class="section-header">
+        <div class="section-head-split">
           <div>
-            <span class="overline-text">ARCHITECTURAL TYPOLOGIES</span>
-            <h2 class="section-title">Featured Categories</h2>
+            <span class="chip chip-secondary">04 / FINANCIAL &amp; YIELD ATELIER</span>
+            <h2 class="display-headline">Transparent KPR<br />&amp; 10-Year Yield</h2>
           </div>
-          <p class="section-subtitle">
-            Pilih tipologi rumah sesuai karakter arsitektur, luas tanah, dan rencana investasi keluarga Anda.
+          <p class="editorial-lead" style="color:rgba(255,255,255,0.82);">
+            Simulate your monthly mortgage across partner national banks and visualize projected 10-year capital appreciation before reserving your unit.
           </p>
         </div>
 
-        <div class="category-grid">
-          <article class="card category-card card-dark">
-            <div class="category-top">
-              <span class="chip chip-secondary">SERIES A</span>
-              <span class="overline-text">MINIMALIST</span>
-            </div>
-            <img
-              src="https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=800&q=80"
-              alt="Modern Minimalist"
-              class="category-img"
-            />
-            <div class="category-body">
-              <h3>Modern Minimalist</h3>
-              <p>Fasad geometris bersih dengan pencahayaan alami maksimal, beton ekspos, dan tata ruang terbuka.</p>
-              <button type="button" class="btn btn-primary btn-full" data-category-select="Minimalist House">
-                Filter Minimalist Homes
-              </button>
-            </div>
-          </article>
-
-          <article class="card category-card">
-            <div class="category-top">
-              <span class="chip chip-secondary">SERIES B</span>
-              <span class="overline-text">RESORT VILLA</span>
-            </div>
-            <img
-              src="https://images.unsplash.com/photo-1613977257363-707ba9348227?auto=format&fit=crop&w=800&q=80"
-              alt="Luxury Villa"
-              class="category-img"
-            />
-            <div class="category-body">
-              <h3>Luxury Villa</h3>
-              <p>Hunian resor privat dengan kolam renang pribadi, courtyard tropis, dan material marmer impor.</p>
-              <button type="button" class="btn btn-secondary btn-full" data-category-select="Luxury Villa">
-                Filter Luxury Villas
-              </button>
-            </div>
-          </article>
-
-          <article class="card category-card">
-            <div class="category-top">
-              <span class="chip chip-secondary">SERIES C</span>
-              <span class="overline-text">URBAN LIVING</span>
-            </div>
-            <img
-              src="https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80"
-              alt="Tropical Townhouse"
-              class="category-img"
-            />
-            <div class="category-body">
-              <h3>Tropical Townhouse</h3>
-              <p>Rumah bertingkat di pusat kota dekat akses MRT & tol dengan sirkulasi udara silang & rooftop.</p>
-              <button type="button" class="btn btn-secondary btn-full" data-category-select="Tropical Townhouse">
-                Filter Townhouses
-              </button>
-            </div>
-          </article>
-
-          <article class="card category-card card-dark">
-            <div class="category-top">
-              <span class="chip chip-secondary">SERIES D</span>
-              <span class="overline-text">SOLAR SMART</span>
-            </div>
-            <img
-              src="https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=800&q=80"
-              alt="Smart Compact"
-              class="category-img"
-            />
-            <div class="category-body">
-              <h3>Smart Compact Home</h3>
-              <p>Hunian kompak otomatis terintegrasi panel surya dan smart lock untuk keluarga muda.</p>
-              <button type="button" class="btn btn-primary btn-full" data-category-select="Smart Compact">
-                Filter Smart Homes
-              </button>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- Main Property Store Catalog -->
-    <section class="section-block" id="shop">
-      <div class="container">
-        <div class="section-header" style="margin-bottom:10px;">
-          <div>
-            <span class="overline-text">KATALOG JUAL BELI RUMAH MDYPROPERTY</span>
-            <h2 class="section-title">Available Residences</h2>
-          </div>
-          <p class="section-subtitle">
-            Klik <strong>+ Compare</strong> pada kartu untuk membandingkan hingga 3 rumah secara berdampingan, atau klik <strong>♥</strong> untuk menyimpan ke favorit.
-          </p>
-        </div>
-
-        <div class="catalog-controls">
-          <div class="filter-pills" id="filterPills" role="tablist" aria-label="Filter Properti">
-            <button type="button" class="btn btn-primary filter-btn active" data-filter="all">Semua Unit</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="bestseller">Best Sellers</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="new">New Arrivals</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="Minimalist House">Minimalist</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="Luxury Villa">Luxury Villa</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="Tropical Townhouse">Townhouse</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="Smart Compact">Smart Compact</button>
-            <button type="button" class="btn btn-secondary filter-btn" data-filter="wishlist">♥ Favorit Saya</button>
-          </div>
-
-          <div class="sort-box">
-            <label for="sortSelect" class="overline-text">URUTKAN:</label>
-            <select id="sortSelect" class="input-control">
-              <option value="featured">Unggulan (Featured)</option>
-              <option value="price-asc">Harga: Rendah ke Tinggi</option>
-              <option value="price-desc">Harga: Tinggi ke Rendah</option>
-              <option value="area-desc">Luas Bangunan Terbesar</option>
-              <option value="roi-desc">ROI Investasi Tertinggi</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="catalog-status-bar">
-          <span id="catalogResultCount" class="body-sm-text">Menampilkan seluruh properti</span>
-          <button type="button" class="btn-link" id="resetFilterBtn" hidden>Reset Filter ×</button>
-        </div>
-
-        <div class="property-grid" id="propertyGrid" aria-live="polite"></div>
-      </div>
-    </section>
-
-    <!-- NEW FEATURE 2: Interactive Smart KPR & 10-Year Investment ROI Simulator -->
-    <section class="section-block" id="kpr-simulator">
-      <div class="container">
-        <div class="section-header">
-          <div>
-            <span class="chip chip-secondary">FINANCIAL & INVESTMENT ENGINE</span>
-            <h2 class="section-title">Smart KPR &amp; ROI Simulator</h2>
-          </div>
-          <p class="section-subtitle">
-            Hitung cicilan bulanan KPR secara akurat sekaligus lihat proyeksi kenaikan nilai pasar properti (*Capital Gain*) dalam 10 tahun ke depan.
-          </p>
-        </div>
-
-        <div class="kpr-grid">
-          <div class="card kpr-slider-group">
-            <h3>Parameter KPR &amp; Properti</h3>
-
+        <div class="kpr-atelier-grid">
+          <div class="kpr-controls-panel">
             <div class="form-group">
-              <div class="slider-header">
-                <label for="kprPriceRange">Harga Rumah</label>
-                <span id="kprPriceLabel" class="text-primary">Rp 3.450.000.000</span>
+              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                <label for="kprPriceRange">Residence Price</label>
+                <strong id="kprPriceLabel" style="color:#93C5FD;">Rp 3.450.000.000</strong>
               </div>
               <input type="range" id="kprPriceRange" class="sun-range" min="1000000000" max="10000000000" step="50000000" value="3450000000" />
             </div>
 
             <div class="form-group">
-              <div class="slider-header">
-                <label for="kprDpRange">Uang Muka (Down Payment %)</label>
-                <span id="kprDpLabel">20% (Rp 690.000.000)</span>
+              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                <label for="kprDpRange">Down Payment (DP %)</label>
+                <strong id="kprDpLabel">20% (Rp 690.000.000)</strong>
               </div>
               <input type="range" id="kprDpRange" class="sun-range" min="10" max="50" step="5" value="20" />
             </div>
 
             <div class="form-group">
-              <div class="slider-header">
-                <label for="kprTenorRange">Tenor Pinjaman KPR</label>
-                <span id="kprTenorLabel">15 Tahun (180 Bulan)</span>
+              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                <label for="kprTenorRange">Mortgage Tenor</label>
+                <strong id="kprTenorLabel">15 Years (180 Months)</strong>
               </div>
               <input type="range" id="kprTenorRange" class="sun-range" min="5" max="25" step="1" value="15" />
             </div>
 
             <div class="form-group">
-              <label for="kprBankSelect">Program Suku Bunga Bank Rekanan</label>
+              <label for="kprBankSelect">Partner Bank Program</label>
               <select id="kprBankSelect" class="input-control">
-                <option value="3.65">BCA KPR Spesial HUT — 3.65% Fixed 3 Tahun</option>
-                <option value="3.88">Mandiri KPR Hijau — 3.88% Fixed 3 Tahun</option>
-                <option value="4.25">BNI Griya Prioritas — 4.25% Fixed 5 Tahun</option>
-                <option value="4.75">BSI Griya Hasanah (Margin Setara 4.75% Fixed)</option>
+                <option value="3.65">BCA KPR Special — 3.65% Fixed 3 Years</option>
+                <option value="3.88">Mandiri Green KPR — 3.88% Fixed 3 Years</option>
+                <option value="4.25">BNI Griya Priority — 4.25% Fixed 5 Years</option>
+                <option value="4.75">BSI Griya Hasanah — 4.75% Fixed Margin</option>
               </select>
             </div>
           </div>
 
-          <div class="card card-dark kpr-result-card">
+          <div class="kpr-output-panel">
             <div>
-              <span class="chip chip-primary">ESTIMASI CICILAN BULANAN</span>
-              <div class="kpr-monthly-display" id="kprMonthlyResult">Rp 19.930.000 / bln</div>
-              <p class="body-sm-text" style="color:#E5E7EB;">
-                Pokok Pinjaman KPR: <strong id="kprLoanPrincipal">Rp 2.760.000.000</strong> • Rekomendasi Penghasilan Gabungan: <strong id="kprMinIncome">Rp 59.790.000/bln</strong>
+              <span class="chip chip-secondary">ESTIMATED MONTHLY INSTALLMENT</span>
+              <div class="kpr-big-number" id="kprMonthlyResult">Rp 19.930.000 / mo</div>
+              <p class="body-sm-text" style="opacity:0.9;">
+                Loan Principal: <strong id="kprLoanPrincipal">Rp 2.760.000.000</strong> • Ideal Combined Income: <strong id="kprMinIncome">Rp 55.800.000/mo</strong>
               </p>
 
-              <div style="margin-top:20px;">
-                <span class="overline-text">PROYEKSI NILAI PROPERTI &amp; CAPITAL GAIN (+10% / TAHUN)</span>
-                <div class="roi-bars-container" id="roiChartBars">
-                  <div class="roi-bar-col">
-                    <span class="overline-text" id="roiValNow">3.45M</span>
-                    <div class="roi-bar secondary" style="height: 38%;"></div>
-                    <span class="overline-text">TAHUN INI</span>
-                  </div>
-                  <div class="roi-bar-col">
-                    <span class="overline-text" id="roiVal3Y">4.59M</span>
-                    <div class="roi-bar" style="height: 52%;"></div>
-                    <span class="overline-text">TAHUN KE-3</span>
-                  </div>
-                  <div class="roi-bar-col">
-                    <span class="overline-text" id="roiVal5Y">5.55M</span>
-                    <div class="roi-bar" style="height: 68%;"></div>
-                    <span class="overline-text">TAHUN KE-5</span>
-                  </div>
-                  <div class="roi-bar-col">
-                    <span class="overline-text" id="roiVal10Y">8.94M</span>
-                    <div class="roi-bar" style="height: 100%;"></div>
-                    <span class="overline-text">TAHUN KE-10</span>
-                  </div>
+              <div class="roi-bars-row">
+                <div class="roi-col">
+                  <span class="overline-text" id="roiValNow" style="opacity:1;">3.45M</span>
+                  <div class="roi-pillar accent" style="height: 36%;"></div>
+                  <span class="overline-text">YEAR 0</span>
+                </div>
+                <div class="roi-col">
+                  <span class="overline-text" id="roiVal3Y" style="opacity:1;">4.59M</span>
+                  <div class="roi-pillar" style="height: 52%;"></div>
+                  <span class="overline-text">YEAR 3</span>
+                </div>
+                <div class="roi-col">
+                  <span class="overline-text" id="roiVal5Y" style="opacity:1;">5.55M</span>
+                  <div class="roi-pillar" style="height: 68%;"></div>
+                  <span class="overline-text">YEAR 5</span>
+                </div>
+                <div class="roi-col">
+                  <span class="overline-text" id="roiVal10Y" style="opacity:1;">8.94M</span>
+                  <div class="roi-pillar" style="height: 100%;"></div>
+                  <span class="overline-text">YEAR 10</span>
                 </div>
               </div>
             </div>
 
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-              <span class="body-sm-text">Estimasi Sewa Tahunan: <strong id="kprRentalYield">Rp 241.500.000 / thn (Yield 7%)</strong></span>
-              <a href="#contact" class="btn btn-primary">Ajukan Pre-Approval KPR</a>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding-top:20px;">
+              <span class="body-sm-text">Est. Annual Rental Yield: <strong id="kprRentalYield">Rp 241.500.000 / yr</strong></span>
+              <a href="#contact" class="btn btn-white">Request KPR Pre-Approval →</a>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- NEW FEATURE 3: Jual Properti Anda (Instant AI Valuation & Live Listing Submission) -->
-    <section class="section-block" id="sell-property">
+    <!-- CHAPTER 06: Publish Your Residence (Owner Valuation & Direct Connectory Listing) -->
+    <section class="editorial-section" id="sell-portal">
       <div class="container">
-        <div class="section-header">
+        <div class="section-head-split">
           <div>
-            <span class="chip chip-secondary">SELL YOUR HOME / TITIP JUAL</span>
-            <h2 class="section-title">Instant Valuation &amp; Listing</h2>
+            <span class="overline-text">05 / FOR HOMEOWNERS &amp; ARCHITECTS</span>
+            <h2 class="display-headline">Publish Your Home<br />in One Card</h2>
           </div>
-          <p class="section-subtitle">
-            Punya rumah yang ingin dijual? Hitung taksiran harga pasar instan berdasarkan luas tanah/bangunan dan tayangkan langsung ke katalog MDYProperty!
+          <p class="editorial-lead">
+            Selling an architectural residence? Calculate your instant market valuation below and publish your property directly into the MDYProperty Connectory.
           </p>
         </div>
 
-        <div class="sell-grid">
-          <div class="card">
-            <h3>1. Kalkulator Taksiran Nilai Pasar Rumah (Instant Valuation)</h3>
-            <p class="body-sm-text" style="margin:6px 0 16px;">
-              Masukkan spesifikasi rumah Anda untuk mendapatkan estimasi harga jual pasar wajar (*Fair Market Value*).
+        <div class="sell-split-grid">
+          <div class="editorial-card">
+            <span class="chip chip-secondary">STEP 01 / VALUATION</span>
+            <h3 style="font-size:24px; margin:12px 0 8px;">Instant Fair-Market Valuation</h3>
+            <p class="body-sm-text" style="margin-bottom:20px;">
+              Select your corridor and area dimensions to compute an instant benchmark price.
             </p>
 
-            <div class="form-row">
-              <div class="form-group">
-                <label for="valZone">Kawasan Properti</label>
-                <select id="valZone" class="input-control">
-                  <option value="22000000">Jakarta Selatan (Kemang / Cipete / Senopati)</option>
-                  <option value="14500000">BSD City / Alam Sutera / Bintaro</option>
-                  <option value="12000000">Bandung Utara (Dago / Setiabudi)</option>
-                  <option value="18500000">Bali (Canggu / Uluwatu / Seminyak)</option>
-                </select>
+            <div class="form-stack">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="valZone">Residential Corridor</label>
+                  <select id="valZone" class="input-control">
+                    <option value="22000000">Jakarta Selatan (Kemang / Cipete / Senopati)</option>
+                    <option value="14500000">BSD City / Alam Sutera / Bintaro</option>
+                    <option value="12000000">Bandung Utara (Dago / Setiabudi)</option>
+                    <option value="18500000">Bali (Canggu / Uluwatu / Seminyak)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="valCondition">Architectural Grade</label>
+                  <select id="valCondition" class="input-control">
+                    <option value="9500000">Brand New Architectural</option>
+                    <option value="7500000">Well Maintained / Semi-Furnished</option>
+                    <option value="5500000">Standard / Light Renovation</option>
+                  </select>
+                </div>
               </div>
-              <div class="form-group">
-                <label for="valCondition">Kondisi &amp; Arsitektur</label>
-                <select id="valCondition" class="input-control">
-                  <option value="9500000">Brand New Architectural (Siap Huni)</option>
-                  <option value="7500000">Terawat Baik / Semi-Furnished</option>
-                  <option value="5500000">Standar / Perlu Renovasi Ringan</option>
-                </select>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="valLand">Land Area (LT m²)</label>
+                  <input type="number" id="valLand" class="input-control" value="180" min="50" max="2000" />
+                </div>
+                <div class="form-group">
+                  <label for="valBuild">Building Area (LB m²)</label>
+                  <input type="number" id="valBuild" class="input-control" value="220" min="40" max="2000" />
+                </div>
               </div>
             </div>
 
-            <div class="form-row" style="margin-top:12px;">
-              <div class="form-group">
-                <label for="valLand">Luas Tanah (m²)</label>
-                <input type="number" id="valLand" class="input-control" value="180" min="50" max="2000" />
-              </div>
-              <div class="form-group">
-                <label for="valBuild">Luas Bangunan (m²)</label>
-                <input type="number" id="valBuild" class="input-control" value="220" min="40" max="2000" />
-              </div>
-            </div>
-
-            <div class="valuation-result-box">
-              <span class="overline-text">ESTIMASI HARGA JUAL PASAR WAJAR (MDY VALUATION ENGINE)</span>
-              <div style="font-family:var(--font-display); font-size:40px; line-height:1.1; color:var(--color-primary); margin:6px 0;" id="valuationPriceOutput">
+            <div class="valuation-banner">
+              <span class="overline-text" style="color:#93C5FD; opacity:1;">ESTIMATED MARKET VALUE</span>
+              <div style="font-family:var(--font-tall); font-size:46px; font-weight:800; line-height:1; margin:8px 0;" id="valuationPriceOutput">
                 Rp 6.050.000.000
               </div>
-              <p class="body-sm-text" id="valuationRangeOutput">
-                Rentang Transaksi Cepat: Rp 5,74 Miliar – Rp 6,35 Miliar • Komisi Sukses Terendah 1.5%
+              <p class="body-sm-text" style="opacity:0.8;" id="valuationRangeOutput">
+                Fast-Transaction Range: Rp 5,74B – Rp 6,35B • Direct Commission 1.5%
               </p>
             </div>
           </div>
 
-          <form class="card contact-form" id="sellListingForm">
-            <h3>2. Tayangkan Rumah Anda ke Katalog MDYProperty</h3>
-            <p class="body-sm-text">
-              Isi formulir ini untuk langsung menambahkan properti Anda ke dalam katalog penjualan di halaman ini secara *real-time*!
-            </p>
+          <form class="editorial-card form-stack" id="sellListingForm">
+            <div>
+              <span class="chip chip-primary">STEP 02 / CREATE NEXUS CARD</span>
+              <h3 style="font-size:24px; margin:12px 0 6px;">Publish to Live Connectory</h3>
+              <p class="body-sm-text">Submit your property details to generate a new Nexus Card in our catalog immediately.</p>
+            </div>
 
             <div class="form-group">
-              <label for="sellTitle">Nama / Judul Hunian</label>
-              <input type="text" id="sellTitle" class="input-control" placeholder="Contoh: Asana Glass Villa Kemang" required />
+              <label for="sellTitle">Residence Name</label>
+              <input type="text" id="sellTitle" class="input-control" placeholder="e.g. Asana Courtyard House" required />
             </div>
 
             <div class="form-row">
               <div class="form-group">
-                <label for="sellCategory">Kategori Arsitektur</label>
+                <label for="sellCategory">Typology</label>
                 <select id="sellCategory" class="input-control">
                   <option value="Minimalist House">Minimalist House</option>
                   <option value="Luxury Villa">Luxury Villa</option>
@@ -682,35 +630,35 @@
                 </select>
               </div>
               <div class="form-group">
-                <label for="sellLocation">Lokasi Lengkap</label>
-                <input type="text" id="sellLocation" class="input-control" placeholder="Contoh: Pondok Indah, Jakarta Selatan" required />
+                <label for="sellLocation">Location</label>
+                <input type="text" id="sellLocation" class="input-control" placeholder="e.g. Pondok Indah, Jakarta Selatan" required />
               </div>
             </div>
 
             <div class="form-row">
               <div class="form-group">
-                <label for="sellPrice">Harga Jual (Rp)</label>
+                <label for="sellPrice">Asking Price (IDR)</label>
                 <input type="number" id="sellPrice" class="input-control" value="3250000000" min="500000000" step="50000000" required />
               </div>
               <div class="form-group">
-                <label for="sellBeds">Kamar Tidur &amp; Mandi</label>
+                <label for="sellBeds">Bedrooms &amp; Baths</label>
                 <input type="text" id="sellBeds" class="input-control" value="4 KT / 3 KM" required />
               </div>
             </div>
 
             <div class="form-row">
               <div class="form-group">
-                <label for="sellLT">Luas Tanah (m²)</label>
+                <label for="sellLT">Land Area (m²)</label>
                 <input type="number" id="sellLT" class="input-control" value="160" required />
               </div>
               <div class="form-group">
-                <label for="sellLB">Luas Bangunan (m²)</label>
+                <label for="sellLB">Building Area (m²)</label>
                 <input type="number" id="sellLB" class="input-control" value="210" required />
               </div>
             </div>
 
             <button type="submit" class="btn btn-primary btn-full">
-              Tayangkan Rumah Saya ke Katalog Sekarang →
+              Publish Residence Card to Connectory →
             </button>
             <p class="form-feedback" id="sellFeedback" hidden></p>
           </form>
@@ -718,92 +666,77 @@
       </div>
     </section>
 
-    <!-- Trust & Service Section -->
-    <section class="section-block" id="trust">
+    <!-- CHAPTER 07: Trust & Service Standards + Private Viewing Contact -->
+    <section class="editorial-section-compact" id="trust">
       <div class="container">
-        <div class="section-header">
-          <div>
-            <span class="overline-text">WHY BUY &amp; SELL WITH MDYPROPERTY</span>
-            <h2 class="section-title">Trust &amp; Protection</h2>
+        <div class="trust-row">
+          <div class="trust-item">
+            <span class="chip chip-secondary">01 / LEGALITY</span>
+            <h3>Verified SHM &amp; PBG</h3>
+            <p class="body-sm-text">Every residence is pre-audited with BPN and partner PPAT notaries for clean title transfer.</p>
           </div>
-          <p class="section-subtitle">
-            Standar keamanan hukum dan ketahanan konstruksi tertinggi di industri properti Indonesia.
-          </p>
-        </div>
-
-        <div class="trust-grid">
-          <div class="card trust-card">
-            <span class="chip chip-secondary">01 / LEGALITAS</span>
-            <h3>Sertifikat SHM &amp; PBG Terverifikasi</h3>
-            <p>Setiap rumah melalui audit berlapis di BPN dan Notaris/PPAT rekanan. Bebas sengketa, bebas banjir, dan siap balik nama.</p>
+          <div class="trust-item">
+            <span class="chip chip-secondary">02 / STRUCTURE</span>
+            <h3>10-Year Structural Warranty</h3>
+            <p class="body-sm-text">100-point engineering inspection covering seismic concrete integrity and waterproofing.</p>
           </div>
-          <div class="card trust-card">
-            <span class="chip chip-secondary">02 / STRUKTUR</span>
-            <h3>Garansi Konstruksi 10 Tahun</h3>
-            <p>Lulus inspeksi 100 titik struktur beton, ketahanan gempa, kelistrikan, serta garansi antibocor selama 24 bulan.</p>
+          <div class="trust-item">
+            <span class="chip chip-secondary">03 / PROTECTION</span>
+            <h3>100% Booking Refund</h3>
+            <p class="body-sm-text">Full refund of your Rp 25M reservation fee if bank mortgage approval is declined.</p>
           </div>
-          <div class="card trust-card">
-            <span class="chip chip-secondary">03 / FINANSIAL</span>
-            <h3>Jaminan 100% Refund Booking</h3>
-            <p>Apabila pengajuan KPR Anda tidak disetujui oleh bank rekanan, dana Booking Fee dikembalikan 100% tanpa potongan.</p>
-          </div>
-          <div class="card trust-card">
-            <span class="chip chip-secondary">04 / ARSITEKTUR</span>
-            <h3>Kustomisasi Ruang Gratis</h3>
-            <p>Sesi konsultasi langsung bersama arsitek prinsipal kami untuk modifikasi tata ruang atau paket smart-home sebelum huni.</p>
+          <div class="trust-item">
+            <span class="chip chip-secondary">04 / BESPOKE</span>
+            <h3>In-House Architect Consult</h3>
+            <p class="body-sm-text">Complimentary spatial customization session with our principal architects prior to handover.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Contact & Viewing Schedule Section -->
-    <section class="section-block" id="contact">
+    <section class="editorial-section" id="contact">
       <div class="container">
-        <div class="contact-grid">
+        <div class="contact-split-grid">
           <div>
-            <span class="overline-text">PRIVATE VIEWING &amp; CONCIERGE</span>
-            <h2 class="section-title">Jadwalkan Survei Lokasi</h2>
-            <p class="body-lg-text">
-              Kunjungi rumah contoh (*show unit*) secara privat atau jadwalkan *Live Video Tour* bersama arsitek &amp; konsultan MDYProperty setiap hari (09.00 – 19.00 WIB).
+            <span class="overline-text">06 / PRIVATE VIEWING CONCIERGE</span>
+            <h2 class="display-headline">Book a Private<br />House Tour</h2>
+            <p class="editorial-lead" style="margin:20px 0 32px;">
+              Experience our curated residences in person or schedule a live architectural walkthrough with our advisory team daily (09:00 – 19:00 WIB).
             </p>
-            <div class="contact-details-list">
+            <div style="display:flex; flex-direction:column; gap:16px; border-top:1px solid var(--color-neutral); padding-top:24px;">
               <div>
-                <span class="overline-text">GALERI ARSITEKTUR UTAMA</span>
-                <p>MDYProperty Architectural Gallery, Jl. Senopati Raya No. 88, Jakarta Selatan</p>
+                <span class="overline-text">GALLERY &amp; ATELIER</span>
+                <p>MDYProperty Nexus Gallery, Jl. Senopati Raya No. 88, Jakarta Selatan</p>
               </div>
               <div>
-                <span class="overline-text">HOTLINE &amp; WHATSAPP RESMI</span>
-                <p>+62 21 5098 7700 / +62 811 9000 2026</p>
-              </div>
-              <div>
-                <span class="overline-text">EMAIL RESMI</span>
-                <p>concierge@mdyproperty.id</p>
+                <span class="overline-text">DIRECT ADVISORY LINE</span>
+                <p>+62 21 5098 7700 • +62 811 9000 2026 • concierge@mdyproperty.id</p>
               </div>
             </div>
           </div>
 
-          <form class="card contact-form" id="viewingForm">
-            <h3>Form Jadwal Kunjungan Privat</h3>
-            <p class="body-sm-text">Dapatkan brosur teknis PDF &amp; konfirmasi pendampingan survei lokasi.</p>
+          <form class="editorial-card form-stack" id="viewingForm">
+            <h3>Private Viewing Request</h3>
+            <p class="body-sm-text">Receive the full architectural dossier PDF and confirmed viewing slot.</p>
 
             <div class="form-group">
-              <label for="visitorName">Nama Lengkap</label>
-              <input type="text" id="visitorName" class="input-control" placeholder="Nama lengkap Anda" required />
+              <label for="visitorName">Full Name</label>
+              <input type="text" id="visitorName" class="input-control" placeholder="Your full name" required />
             </div>
 
             <div class="form-row">
               <div class="form-group">
-                <label for="visitorPhone">Nomor WhatsApp</label>
+                <label for="visitorPhone">WhatsApp Number</label>
                 <input type="tel" id="visitorPhone" class="input-control" placeholder="0812xxxx" required />
               </div>
               <div class="form-group">
-                <label for="visitorDate">Tanggal Survei</label>
+                <label for="visitorDate">Preferred Date</label>
                 <input type="date" id="visitorDate" class="input-control" required />
               </div>
             </div>
 
             <div class="form-group">
-              <label for="visitorUnit">Unit Properti Tujuan</label>
+              <label for="visitorUnit">Residence of Interest</label>
               <select id="visitorUnit" class="input-control">
                 <option value="Monolith Concrete House">Monolith Concrete House — BSD</option>
                 <option value="Terrazza House 09">Terrazza House 09 — Kemang</option>
@@ -814,12 +747,12 @@
             </div>
 
             <div class="form-group">
-              <label for="visitorNotes">Tipe Kunjungan &amp; Catatan</label>
-              <input type="text" id="visitorNotes" class="input-control" placeholder="Kunjungan langsung / Live Video Call" />
+              <label for="visitorNotes">Notes (Optional)</label>
+              <input type="text" id="visitorNotes" class="input-control" placeholder="On-site visit / Video walkthrough / KPR consult" />
             </div>
 
             <button type="submit" class="btn btn-primary btn-full">
-              Konfirmasi Jadwal Survei Lokasi
+              Confirm Private Viewing →
             </button>
             <p class="form-feedback" id="viewingFeedback" hidden></p>
           </form>
@@ -831,59 +764,60 @@
   <!-- Floating Comparison Dock -->
   <div class="compare-dock" id="compareDock" hidden>
     <div>
-      <span class="overline-text" style="color:#93C5FD;">KOMPARASI ARSITEKTUR (MAKS 3 RUMAH)</span>
-      <div class="compare-chips" id="compareChips"></div>
+      <span class="overline-text" style="color:#93C5FD; opacity:1;">COMPARE RESIDENCES (MAX 3)</span>
+      <div class="compare-chips" id="compareChips" style="margin-top:4px;"></div>
     </div>
     <div style="display:flex; gap:8px;">
       <button type="button" class="btn btn-primary" id="openCompareModalBtn">
-        Bandingkan Sekarang
+        Compare Side-by-Side
       </button>
-      <button type="button" class="btn btn-on-dark" id="clearCompareBtn">
-        Reset
+      <button type="button" class="btn btn-ghost-light" id="clearCompareBtn">
+        Clear
       </button>
     </div>
   </div>
 
-  <!-- Site Footer -->
+  <!-- Monumental Editorial Footer -->
   <footer class="site-footer">
     <div class="container">
+      <div class="footer-giant-brand">
+        MDYProperty<span style="color:var(--color-primary);">.</span>
+      </div>
+
       <div class="footer-top">
-        <div class="footer-brand-col">
-          <div class="brand-logo footer-logo">
-            <span class="brand-mark">MDY</span>PROPERTY<span class="brand-dot">.</span>
-          </div>
-          <p class="body-sm-text">
-            Platform e-commerce jual-beli hunian arsitektural modern dengan simulasi pencahayaan interaktif, kalkulator investasi KPR, dan jaminan legalitas SHM.
+        <div>
+          <p class="body-sm-text" style="color:rgba(255,255,255,0.75); max-width:320px;">
+            Curated architectural home store and property exchange. Connecting discerning buyers directly with verified residences.
           </p>
         </div>
 
         <div class="footer-col">
-          <span class="overline-text">NAVIGASI</span>
-          <a href="#shop" class="footer-link">Katalog Rumah (Shop)</a>
-          <a href="#sun-studio" class="footer-link">Sun-Path &amp; Floorplan Studio</a>
-          <a href="#kpr-simulator" class="footer-link">Kalkulator KPR &amp; ROI</a>
-          <a href="#sell-property" class="footer-link">Titip Jual Properti</a>
+          <span class="overline-text" style="color:#FFFFFF;">CONNECTORY</span>
+          <a href="#connectory" class="footer-link">All Residences (Shop)</a>
+          <a href="#connectory" class="footer-link" data-filter-trigger="new">New Arrivals</a>
+          <a href="#connectory" class="footer-link" data-filter-trigger="bestseller">Best Sellers</a>
+          <a href="#categories" class="footer-link">Architectural Typologies</a>
         </div>
 
         <div class="footer-col">
-          <span class="overline-text">LAYANAN PEMBELI</span>
-          <a href="#trust" class="footer-link">Prosedur Booking &amp; AJB</a>
-          <a href="#trust" class="footer-link">Jaminan Refund 100%</a>
-          <a href="#trust" class="footer-link">Garansi Bangunan 10 Tahun</a>
-          <a href="#contact" class="footer-link">Jadwalkan Inspeksi Rumah</a>
+          <span class="overline-text" style="color:#FFFFFF;">PLATFORM TOOLS</span>
+          <a href="#sun-studio" class="footer-link">Sun-Path &amp; Spatial Plan</a>
+          <a href="#kpr-atelier" class="footer-link">Smart KPR &amp; Yield Atelier</a>
+          <a href="#sell-portal" class="footer-link">Instant Home Valuation</a>
+          <a href="#trust" class="footer-link">100% Booking Refund Policy</a>
         </div>
 
         <div class="footer-col">
-          <span class="overline-text">LEGAL &amp; REPOSITORI</span>
+          <span class="overline-text" style="color:#FFFFFF;">LEGAL &amp; LINKS</span>
           <a href="#contact" class="footer-link">Privacy Policy</a>
-          <a href="#contact" class="footer-link">Terms &amp; Conditions</a>
+          <a href="#contact" class="footer-link">Terms of Reservation</a>
           <a href="https://github.com/mdmy20/Webclone_for-home-store" target="_blank" rel="noopener" class="footer-link">GitHub Repository</a>
         </div>
       </div>
 
       <div class="footer-bottom">
         <span>© 2026 MDYProperty Indonesia. All rights reserved.</span>
-        <span>BOLD EDITORIAL DESIGN SYSTEM • PRIMARY #2563EB • SECONDARY #5B3825</span>
+        <span>Editorial Design System • Primary #2563EB • Secondary #5B3825</span>
       </div>
     </div>
   </footer>
@@ -894,70 +828,70 @@
       <div class="modal-header">
         <div style="display:flex; gap:8px; align-items:center;">
           <span class="chip chip-secondary" id="detailCategoryChip">CATEGORY</span>
-          <span class="chip chip-black" id="detailRoiChip">ROI +11%/THN</span>
+          <span class="chip chip-primary" id="detailRoiChip">ROI +11%/YR</span>
         </div>
-        <button type="button" class="btn btn-secondary" id="closeDetailBtn">Tutup ×</button>
+        <button type="button" class="btn btn-secondary" id="closeDetailBtn">Close ×</button>
       </div>
 
       <div class="detail-grid">
-        <div class="detail-gallery">
+        <div>
           <img src="" alt="" id="detailMainImage" class="detail-main-img" />
           <div class="detail-thumbs" id="detailThumbs"></div>
         </div>
 
-        <div class="detail-info">
-          <p class="overline-text" id="detailLocation">LOKASI</p>
-          <h2 class="detail-title" id="detailTitle">Nama Properti</h2>
+        <div>
+          <p class="overline-text" id="detailLocation" style="opacity:1; color:var(--color-secondary);">LOCATION</p>
+          <h2 class="detail-title" id="detailTitle">Residence Name</h2>
 
           <div class="detail-price-box">
             <div>
-              <span class="overline-text">HARGA JUAL RESMI</span>
-              <div class="detail-price-row">
+              <span class="overline-text">OFFICIAL PRICE</span>
+              <div>
                 <strong class="detail-price" id="detailPrice">Rp 0</strong>
-                <span class="detail-old-price" id="detailOldPrice"></span>
+                <span class="price-strike" id="detailOldPrice"></span>
               </div>
             </div>
-            <span class="chip chip-primary" id="detailAvailability">Tersedia</span>
+            <span class="chip chip-secondary" id="detailAvailability">Available</span>
           </div>
 
           <p class="body-md-text" id="detailDescription"></p>
 
           <div class="detail-specs-grid" id="detailSpecs"></div>
 
-          <div class="detail-options">
+          <div class="form-stack" style="margin-bottom:20px;">
             <div class="form-group">
-              <label for="paymentPlanSelect">Skema Pembayaran (Payment Option)</label>
+              <label for="paymentPlanSelect">Payment Structure</label>
               <select id="paymentPlanSelect" class="input-control">
-                <option value="Cash Keras (Diskon Promo)">Cash Keras (Harga Promo Terbaik)</option>
-                <option value="Cash Bertahap 12x Tanpa Bunga">Cash Bertahap 12x (Cicilan Developer 0%)</option>
-                <option value="KPR Bank Partner (Bunga 3.65%)">KPR Bank Partner (Bunga 3.65% Fixed 3 Thn)</option>
+                <option value="Cash Keras (Preferred Discount)">Hard Cash (Preferred Developer Discount)</option>
+                <option value="12x Stage Installment (0% Interest)">12x Stage Installment (0% Interest)</option>
+                <option value="Partner Bank KPR (3.65% Fixed)">Partner Bank KPR (3.65% Fixed 3 Years)</option>
               </select>
             </div>
 
             <div class="form-group">
-              <label for="interiorOptionSelect">Paket Interior &amp; Smart-Home</label>
+              <label for="interiorOptionSelect">Interior &amp; Sustainability Package</label>
               <select id="interiorOptionSelect" class="input-control">
                 <option value="Standard Architectural Finish" data-addon="0">Standard Architectural Finish (+Rp 0)</option>
-                <option value="Smart-Home + Solar Panel 5.5kWp" data-addon="95000000">Smart-Home + Solar Panel 5.5kWp (+Rp 95 Jt)</option>
-                <option value="Full Custom Designer Interior + EV Charger" data-addon="280000000">Full Custom Designer Interior + EV Charger (+Rp 280 Jt)</option>
+                <option value="Smart-Home + Solar Roof 5.5kWp" data-addon="95000000">Smart-Home + Solar Roof 5.5kWp (+Rp 95M)</option>
+                <option value="Full Bespoke Designer Interior + EV Charger" data-addon="280000000">Full Bespoke Designer Interior + EV Charger (+Rp 280M)</option>
               </select>
             </div>
 
             <div class="form-group">
-              <label for="detailQtyInput">Jumlah Unit yang Dipesan</label>
-              <div class="qty-row">
-                <input type="number" id="detailQtyInput" class="input-control qty-input" value="1" min="1" max="3" />
-                <span class="body-sm-text">Booking Fee Komitmen: <strong>Rp 25.000.000 / unit</strong></span>
+              <label for="detailQtyInput">Units to Reserve</label>
+              <div style="display:flex; align-items:center; gap:12px;">
+                <input type="number" id="detailQtyInput" class="input-control" style="width:90px;" value="1" min="1" max="3" />
+                <span class="body-sm-text">Refundable Booking Fee: <strong>Rp 25.000.000 / unit</strong></span>
               </div>
             </div>
           </div>
 
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+          <div style="display:grid; grid-template-columns: 1fr 1.2fr; gap:10px;">
             <button type="button" class="btn btn-secondary" id="detailSimKprBtn">
-              Simulasikan di Kalkulator KPR
+              Load in KPR Atelier
             </button>
             <button type="button" class="btn btn-primary" id="detailAddToCartBtn">
-              Add to Cart (Booking)
+              Add to Cart — Reserve
             </button>
           </div>
         </div>
@@ -965,17 +899,17 @@
     </div>
   </div>
 
-  <!-- Side-by-Side Property Comparison Modal -->
+  <!-- Side-by-Side Comparison Modal -->
   <div class="modal-backdrop" id="compareModal" hidden aria-hidden="true">
     <div class="modal-panel compare-modal-panel" role="dialog" aria-modal="true" aria-labelledby="compareTitle">
       <div class="modal-header">
         <div>
-          <span class="chip chip-primary">ARCHITECTURAL MATRIX</span>
-          <h2 id="compareTitle" style="font-family:var(--font-display); font-size:32px; margin-top:4px;">
-            Perbandingan Spesifikasi &amp; Investasi Rumah
+          <span class="chip chip-primary">SIDE-BY-SIDE MATRIX</span>
+          <h2 id="compareTitle" style="font-family:var(--font-tall); font-size:38px; margin-top:4px;">
+            Residence Comparison
           </h2>
         </div>
-        <button type="button" class="btn btn-secondary" id="closeCompareBtn">Tutup ×</button>
+        <button type="button" class="btn btn-secondary" id="closeCompareBtn">Close ×</button>
       </div>
       <div id="compareTableContainer" style="overflow-x:auto;"></div>
     </div>
@@ -986,67 +920,60 @@
     <div class="cart-drawer" role="dialog" aria-modal="true" aria-labelledby="cartTitle">
       <div class="modal-header">
         <div>
-          <span class="overline-text">MDYPROPERTY RESERVATION CART</span>
-          <h2 id="cartTitle" class="cart-heading">Keranjang &amp; Pemesanan Rumah</h2>
+          <span class="overline-text">RESERVATIONFOLIO</span>
+          <h2 id="cartTitle" style="font-family:var(--font-tall); font-size:36px;">Cart &amp; SPR Checkout</h2>
         </div>
-        <button type="button" class="btn btn-secondary" id="closeCartBtn">Tutup ×</button>
+        <button type="button" class="btn btn-secondary" id="closeCartBtn">Close ×</button>
       </div>
 
-      <div class="cart-body">
-        <div id="cartItemsContainer" class="cart-items-list"></div>
+      <div id="cartItemsContainer" class="cart-items-list"></div>
 
-        <div class="cart-summary-card" id="cartSummarySection">
-          <div class="summary-row">
-            <span>Total Nilai Properti Terpilih</span>
-            <strong id="summaryPropertyTotal">Rp 0</strong>
-          </div>
-          <div class="summary-row">
-            <span>Pengiriman Dokumen PPJB &amp; AJB (Kurir Legal Resmi)</span>
-            <strong>GRATIS (Termasuk)</strong>
-          </div>
-          <div class="summary-row">
-            <span>Biaya Pemeriksaan Legalitas SHM</span>
-            <strong>Termasuk</strong>
-          </div>
-          <div class="summary-row summary-highlight">
-            <span>Total Booking Fee Komitmen Saat Ini</span>
-            <strong id="summaryBookingTotal">Rp 0</strong>
-          </div>
-
-          <div class="demo-notice">
-            <span class="chip chip-secondary">DEMO CHECKOUT &amp; SPR GENERATOR</span>
-            <p class="body-sm-text">
-              Sesuai standar transparansi: alur ini adalah <strong>Demo Pemesanan &amp; Penerbitan Surat Pemesanan Rumah (SPR)</strong> tanpa penarikan pembayaran otomatis.
-            </p>
-          </div>
-
-          <form id="checkoutForm" class="checkout-form">
-            <h4>Data Pemesan Unit (SPR)</h4>
-            <div class="form-group">
-              <label for="buyerName">Nama Sesuai KTP</label>
-              <input type="text" id="buyerName" class="input-control" placeholder="Nama lengkap pembeli" required />
-            </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label for="buyerPhone">Nomor Telepon / WhatsApp</label>
-                <input type="tel" id="buyerPhone" class="input-control" placeholder="0812xxxx" required />
-              </div>
-              <div class="form-group">
-                <label for="buyerEmail">Email Resmi</label>
-                <input type="email" id="buyerEmail" class="input-control" placeholder="nama@email.com" required />
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="buyerAddress">Alamat Pengiriman Dokumen Fisik (SPR / PPJB)</label>
-              <input type="text" id="buyerAddress" class="input-control" placeholder="Alamat lengkap pengiriman dokumen" required />
-            </div>
-            <button type="submit" class="btn btn-primary btn-full">
-              Terbitkan Surat Pemesanan Rumah (Demo Checkout)
-            </button>
-          </form>
-
-          <div id="checkoutSuccessBox" class="checkout-success" hidden></div>
+      <div class="cart-summary-card" id="cartSummarySection">
+        <div class="summary-row">
+          <span>Selected Property Value</span>
+          <strong id="summaryPropertyTotal">Rp 0</strong>
         </div>
+        <div class="summary-row">
+          <span>Legal PPJB/AJB Courier &amp; Notary Audit</span>
+          <strong>Included</strong>
+        </div>
+        <div class="summary-row summary-highlight">
+          <span>Refundable Booking Commitment Today</span>
+          <strong id="summaryBookingTotal">Rp 0</strong>
+        </div>
+
+        <div class="demo-notice">
+          <span class="chip chip-secondary">DEMO CHECKOUT / OFFICIAL SPR INQUIRY</span>
+          <p class="body-sm-text">
+            No automatic payment is charged here. Submitting generates an official <strong>Surat Pemesanan Rumah (SPR)</strong> reference and schedules your notary/site verification.
+          </p>
+        </div>
+
+        <form id="checkoutForm" class="form-stack">
+          <div class="form-group">
+            <label for="buyerName">Full Name (As on ID/KTP)</label>
+            <input type="text" id="buyerName" class="input-control" placeholder="Full legal name" required />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="buyerPhone">WhatsApp / Phone</label>
+              <input type="tel" id="buyerPhone" class="input-control" placeholder="0812xxxx" required />
+            </div>
+            <div class="form-group">
+              <label for="buyerEmail">Email Address</label>
+              <input type="email" id="buyerEmail" class="input-control" placeholder="name@email.com" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="buyerAddress">Document Delivery Address (SPR / PPJB)</label>
+            <input type="text" id="buyerAddress" class="input-control" placeholder="Complete street address" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-full">
+            Complete Reservation (Demo Checkout) →
+          </button>
+        </form>
+
+        <div id="checkoutSuccessBox" class="editorial-card" style="margin-top:14px; border-color:var(--color-primary);" hidden></div>
       </div>
     </div>
   </div>
@@ -1055,18 +982,18 @@
   <div class="modal-backdrop" id="accountModal" hidden aria-hidden="true">
     <div class="modal-panel account-modal-panel" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
       <div class="modal-header">
-        <span class="chip chip-secondary">CLIENT PORTAL</span>
-        <button type="button" class="btn btn-secondary" id="closeAccountBtn">Tutup ×</button>
+        <span class="chip chip-secondary">NEXUS ACCOUNT</span>
+        <button type="button" class="btn btn-secondary" id="closeAccountBtn">Close ×</button>
       </div>
-      <h3 id="accountTitle">Masuk Akun MDYProperty</h3>
-      <p class="body-sm-text">Pantau status KPR, rumah favorit, dan dokumen properti Anda.</p>
-      <form id="signInForm" class="checkout-form">
+      <h3 id="accountTitle" style="font-size:24px; margin-bottom:6px;">Sign In to MDYProperty</h3>
+      <p class="body-sm-text" style="margin-bottom:16px;">Access your saved residences, KPR pre-approvals, and viewing schedule.</p>
+      <form id="signInForm" class="form-stack">
         <div class="form-group">
-          <label for="loginEmail">Email Klien</label>
-          <input type="email" id="loginEmail" class="input-control" placeholder="klien@mdyproperty.id" required />
+          <label for="loginEmail">Email</label>
+          <input type="email" id="loginEmail" class="input-control" placeholder="client@mdyproperty.id" required />
         </div>
         <div class="form-group">
-          <label for="loginPass">Kata Sandi</label>
+          <label for="loginPass">Password</label>
           <input type="password" id="loginPass" class="input-control" placeholder="••••••••" required />
         </div>
         <button type="submit" class="btn btn-primary btn-full">Sign In</button>
