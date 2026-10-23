@@ -1,24 +1,26 @@
-// MDYProperty — Next-Gen Architectural Real Estate Store Engine
+// MDYProperty — Follow.Art Inspired Nexus Card & Connectory Engine
 const PROPERTIES = [
   {
     id: "prop-1",
+    indexCode: "No. 01",
     name: "Monolith Concrete House",
     category: "Minimalist House",
     location: "BSD Green District, Tangerang Selatan",
     price: 3450000000,
     oldPrice: 3650000000,
-    availability: "Tersedia (2 Unit)",
+    availability: "Available (2 Units)",
     isNew: true,
     isBestSeller: true,
+    featuredDark: true,
+    archMask: true,
     roiPercent: 11.8,
     landArea: 240,
     buildingArea: 310,
-    bedrooms: "4+1 KT",
-    bathrooms: "4 KM",
-    certificate: "SHM & PBG Lengkap",
-    lifestyle: ["5 Menit Tol BSD", "Solar 5.5kWp", "Bebas Banjir +42 mdpl"],
+    bedrooms: "4+1 Beds",
+    bathrooms: "4 Baths",
+    certificate: "SHM & PBG Verified",
     description:
-      "Hunian arsitektural bergaya brutalist-minimalis dengan fasad beton ekspos presisi, langit-langit double-height 6,4 meter, dan bukaan kaca penuh menghadap taman internal.",
+      "Brutalist-minimalist concrete residence featuring a 6.4-meter double-height void, low-E floor-to-ceiling glass walls, and an internal saltwater courtyard.",
     images: [
       "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1000&q=85",
       "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1000&q=85",
@@ -27,6 +29,7 @@ const PROPERTIES = [
   },
   {
     id: "prop-2",
+    indexCode: "No. 02",
     name: "Terrazza House 09",
     category: "Luxury Villa",
     location: "Kemang Timur, Jakarta Selatan",
@@ -35,15 +38,16 @@ const PROPERTIES = [
     availability: "Best Seller (1 Unit)",
     isNew: false,
     isBestSeller: true,
+    featuredDark: false,
+    archMask: false,
     roiPercent: 12.4,
     landArea: 220,
     buildingArea: 340,
-    bedrooms: "4+1 KT",
-    bathrooms: "4+1 KM",
-    certificate: "SHM Pecah Unit",
-    lifestyle: ["10 Menit SCBD", "Private Pool", "Smart Lock Biometric"],
+    bedrooms: "4+1 Beds",
+    bathrooms: "4+1 Baths",
+    certificate: "SHM Individual",
     description:
-      "Rumah 3 lantai dengan konsep courtyard tropis modern, dilengkapi private plunge pool, teras kayu ulin Kalimantan, dan garasi 3 mobil.",
+      "Three-story tropical residence anchored by an inner courtyard plunge pool, Kalimantan ironwood louvers, and a 3-car smart garage.",
     images: [
       "https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=1000&q=85",
       "https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=1000&q=85",
@@ -52,23 +56,25 @@ const PROPERTIES = [
   },
   {
     id: "prop-3",
+    indexCode: "No. 03",
     name: "Kava Courtyard Residence",
     category: "Luxury Villa",
     location: "Cipete Utara, Jakarta Selatan",
     price: 4850000000,
     oldPrice: null,
-    availability: "Tersedia (Ready Stock)",
+    availability: "Ready Stock",
     isNew: true,
     isBestSeller: true,
+    featuredDark: false,
+    archMask: true,
     roiPercent: 13.1,
     landArea: 300,
     buildingArea: 380,
-    bedrooms: "5+1 KT",
-    bathrooms: "5 KM",
-    certificate: "SHM & PBG Siap",
-    lifestyle: ["600m Stasiun MRT Cipete", "Kolam Renang 12m", "Marmer Carrara"],
+    bedrooms: "5+1 Beds",
+    bathrooms: "5 Baths",
+    certificate: "SHM & PBG Ready",
     description:
-      "Villa resor di tengah Jakarta Selatan dengan kolam renang 12 meter, ruang kerja menghadap taman, dan dapur pulau marmer Carrara.",
+      "Resort sanctuary 600 meters from Cipete MRT station, complete with a 12-meter lap pool, garden study studio, and monolithic Carrara marble kitchen.",
     images: [
       "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1000&q=85",
       "https://images.unsplash.com/photo-1613977257363-707ba9348227?auto=format&fit=crop&w=1000&q=85",
@@ -77,23 +83,25 @@ const PROPERTIES = [
   },
   {
     id: "prop-4",
+    indexCode: "No. 04",
     name: "Sora Tropical Townhouse",
     category: "Tropical Townhouse",
     location: "Bintaro Sektor 7, Tangerang Selatan",
     price: 2150000000,
     oldPrice: 2300000000,
-    availability: "Tersedia (3 Unit)",
+    availability: "Available (3 Units)",
     isNew: true,
     isBestSeller: false,
+    featuredDark: false,
+    archMask: false,
     roiPercent: 10.5,
     landArea: 135,
     buildingArea: 190,
-    bedrooms: "3+1 KT",
-    bathrooms: "3 KM",
-    certificate: "SHM Pecah Unit",
-    lifestyle: ["Rooftop Sky Deck", "Cross Ventilation", "3 Menit RS Pondok Indah Bintaro"],
+    bedrooms: "3+1 Beds",
+    bathrooms: "3 Baths",
+    certificate: "SHM Individual",
     description:
-      "Townhouse tropis 2,5 lantai dengan ventilasi silang alami, void ruang keluarga tinggi, dan rooftop deck untuk bersantai sore hari.",
+      "2.5-story tropical townhouse designed for passive cross-ventilation, featuring a sunlit atrium void and an elevated sunset rooftop deck.",
     images: [
       "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1000&q=85",
       "https://images.unsplash.com/photo-1600585152220-90363fe7e115?auto=format&fit=crop&w=1000&q=85",
@@ -102,23 +110,25 @@ const PROPERTIES = [
   },
   {
     id: "prop-5",
+    indexCode: "No. 05",
     name: "Atelier-04 Smart Home",
     category: "Smart Compact",
     location: "Alam Sutera, Tangerang",
     price: 1680000000,
     oldPrice: 1790000000,
-    availability: "Tersedia (4 Unit)",
+    availability: "Available (4 Units)",
     isNew: false,
     isBestSeller: true,
+    featuredDark: true,
+    archMask: false,
     roiPercent: 11.2,
     landArea: 105,
     buildingArea: 145,
-    bedrooms: "3 KT",
-    bathrooms: "3 KM",
-    certificate: "SHM Pecah Unit",
-    lifestyle: ["Full IoT Automation", "EV Wallbox Ready", "Solar Panel 3.2kWp"],
+    bedrooms: "3 Beds",
+    bathrooms: "3 Baths",
+    certificate: "SHM Individual",
     description:
-      "Rumah kompak cerdas dengan smart door lock, kontrol pencahayaan otomatis, panel surya atap 3.2 kWp, dan ruang kerja ergonomis.",
+      "Compact architectural home with DALI automated lighting scenes, 3.2kWp solar roof integration, biometric access, and acoustic work studio.",
     images: [
       "https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=1000&q=85",
       "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1000&q=85",
@@ -127,23 +137,25 @@ const PROPERTIES = [
   },
   {
     id: "prop-6",
+    indexCode: "No. 06",
     name: "Nordic Pine Pavilion",
     category: "Minimalist House",
     location: "Dago Pakar, Bandung Utara",
     price: 2790000000,
     oldPrice: null,
-    availability: "Unit Terbatas (1 Unit)",
+    availability: "Limited (1 Unit)",
     isNew: true,
     isBestSeller: false,
+    featuredDark: false,
+    archMask: true,
     roiPercent: 12.0,
     landArea: 210,
     buildingArea: 245,
-    bedrooms: "4 KT",
-    bathrooms: "3 KM",
-    certificate: "SHM & PBG Lengkap",
-    lifestyle: ["Elevasi +920 mdpl", "Mountain View", "Perapian Modern"],
+    bedrooms: "4 Beds",
+    bathrooms: "3 Baths",
+    certificate: "SHM & PBG Ready",
     description:
-      "Hunian pegunungan berkonsep linear pavilion dengan pemandangan lembah Dago, perapian modern, dan dek kayu terbuka.",
+      "Highland linear pavilion at +920m elevation overlooking the Dago valley, crafted with charred timber, architectural glass, and a warm hearth lounge.",
     images: [
       "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1000&q=85",
       "https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=1000&q=85",
@@ -152,23 +164,25 @@ const PROPERTIES = [
   },
   {
     id: "prop-7",
+    indexCode: "No. 07",
     name: "Clifftop Glass Sanctuary",
     category: "Luxury Villa",
     location: "Pecatu, Uluwatu — Bali",
     price: 5650000000,
     oldPrice: 5900000000,
-    availability: "Tersedia (2 Unit)",
+    availability: "Available (2 Units)",
     isNew: true,
     isBestSeller: true,
+    featuredDark: true,
+    archMask: true,
     roiPercent: 14.6,
     landArea: 340,
     buildingArea: 410,
-    bedrooms: "4+1 KT",
-    bathrooms: "5 KM",
-    certificate: "SHM & Pondok Wisata",
-    lifestyle: ["Ocean Sunset View", "Infinity Pool 15m", "Passive Yield 14%/Thn"],
+    bedrooms: "4+1 Beds",
+    bathrooms: "5 Baths",
+    certificate: "SHM & Villa License",
     description:
-      "Villa tebing tropis kontemporer menghadap Samudra Hindia dengan infinity pool 15 meter, sunken lounge, dan izin kelola sewa harian premium.",
+      "Contemporary limestone and glass cliffside villa facing the Indian Ocean, featuring a 15-meter cantilevered infinity pool and sunken firepit lounge.",
     images: [
       "https://images.unsplash.com/photo-1613977257363-707ba9348227?auto=format&fit=crop&w=1000&q=85",
       "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1000&q=85",
@@ -177,23 +191,25 @@ const PROPERTIES = [
   },
   {
     id: "prop-8",
+    indexCode: "No. 08",
     name: "Veranda Urban Courtyard",
     category: "Tropical Townhouse",
     location: "Senopati, Jakarta Selatan",
     price: 4350000000,
     oldPrice: null,
-    availability: "Tersedia (2 Unit)",
+    availability: "Available (2 Units)",
     isNew: false,
     isBestSeller: false,
+    featuredDark: false,
+    archMask: false,
     roiPercent: 11.9,
     landArea: 165,
     buildingArea: 280,
-    bedrooms: "4+1 KT",
-    bathrooms: "4 KM",
-    certificate: "SHM Pecah Unit",
-    lifestyle: ["Private Lift Ready", "3 Menit SCBD", "Double Glass Acoustic"],
+    bedrooms: "4+1 Beds",
+    bathrooms: "4 Baths",
+    certificate: "SHM Individual",
     description:
-      "Townhouse eksklusif di jantung Senopati dengan kaca kedap suara berlapis, instalasi lift rumah, dan taman vertikal privat.",
+      "Refined vertical residence 3 minutes from SCBD with double-glazed acoustic facades, private home elevator shaft, and suspended courtyard gardens.",
     images: [
       "https://images.unsplash.com/photo-1600585152220-90363fe7e115?auto=format&fit=crop&w=1000&q=85",
       "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1000&q=85",
@@ -204,58 +220,58 @@ const PROPERTIES = [
 
 const FLOORPLAN_ROOMS = {
   living: {
-    code: "RUANG 01 / LIVING",
+    code: "ROOM 01 / LIVING",
     title: "01. Grand Living & Dining",
     desc: "Ruang keluarga utama dengan plafon void setinggi 6,4 meter dan pintu geser kaca Low-E penuh yang terhubung tanpa sekat ke area kolam renang dalam.",
     size: "52 m² (8.0m × 6.5m)",
-    ceiling: "6.4 Meter (Void)",
-    material: "Italian Travertine Slab",
-    lux: "680 LUX (Optimal)",
-    lightStatus: "CAHAYA ALAMI: SANGAT TINGGI",
+    ceiling: "6.4 Meters",
+    material: "Travertine Slab",
+    lux: "680 LUX",
+    lightStatus: "DAYLIGHT: HIGH",
     img: "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=800&q=80"
   },
   courtyard: {
-    code: "RUANG 02 / COURTYARD",
+    code: "ROOM 02 / COURTYARD",
     title: "02. Courtyard & Plunge Pool",
     desc: "Taman tengah terbuka dengan kolam renang air garam 9 meter dan dek kayu ulin yang menjadi pusat sirkulasi udara silang ke seluruh rumah.",
     size: "36 m² (5.5m × 6.5m)",
-    ceiling: "Open Sky (Terbuka)",
-    material: "Kayu Ulin & Batu Sukabumi",
-    lux: "1.200 LUX (Outdoor)",
-    lightStatus: "CAHAYA ALAMI: LANGSUNG",
+    ceiling: "Open Sky",
+    material: "Ironwood & Sukabumi Stone",
+    lux: "1,200 LUX",
+    lightStatus: "DAYLIGHT: DIRECT",
     img: "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=800&q=80"
   },
   kitchen: {
-    code: "RUANG 03 / KITCHEN",
+    code: "ROOM 03 / KITCHEN",
     title: "03. Chef Island Kitchen",
-    desc: "Dapur bersih bergaya galeri dengan meja pulau marmer monolitik 3,2 meter, kompor induksi tanam, dan kabinet kayu walnut tahan lembap.",
+    desc: "Dapur bersih bergaya galeri dengan meja pulau marmer monolitik 3,2 meter, kompor induksi tanam, dan kabinet kayu walnut.",
     size: "29 m² (4.5m × 6.5m)",
-    ceiling: "3.4 Meter",
-    material: "Carrara Marble & Walnut",
-    lux: "520 LUX (Terang)",
-    lightStatus: "CAHAYA ALAMI: TIMUR & UTARA",
+    ceiling: "3.4 Meters",
+    material: "Carrara Marble",
+    lux: "520 LUX",
+    lightStatus: "DAYLIGHT: EAST-NORTH",
     img: "https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3?auto=format&fit=crop&w=800&q=80"
   },
   master: {
-    code: "RUANG 04 / MASTER SUITE",
+    code: "ROOM 04 / MASTER SUITE",
     title: "04. Master Garden Suite",
-    desc: "Kamar tidur utama menghadap taman privat dengan kaca sudut akustik, walk-in closet luas, dan kamar mandi en-suite dilengkapi freestanding bathtub.",
+    desc: "Kamar tidur utama menghadap taman privat dengan kaca sudut akustik, walk-in closet luas, dan kamar mandi en-suite.",
     size: "43 m² (9.5m × 4.5m)",
-    ceiling: "3.6 Meter",
-    material: "Parket Jati Solid Grade A",
-    lux: "450 LUX (Teduh Nyaman)",
-    lightStatus: "CAHAYA ALAMI: PAGI LEMBUT",
+    ceiling: "3.6 Meters",
+    material: "Solid Teak Parquet",
+    lux: "450 LUX",
+    lightStatus: "DAYLIGHT: SOFT MORNING",
     img: "https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=800&q=80"
   },
   garage: {
-    code: "RUANG 05 / EV GARAGE",
-    title: "05. EV Smart Garage & Foyer",
+    code: "ROOM 05 / EV GARAGE",
+    title: "05. Smart EV Garage (3 Cars)",
     desc: "Garasi 3 mobil sejajar dilengkapi EV Wallbox Charger 22kW, lantai epoxy anti-slip, dan foyer masuk dengan smart biometric door lock.",
     size: "38 m² (8.5m × 4.5m)",
-    ceiling: "3.2 Meter",
-    material: "Architectural Matte Epoxy",
-    lux: "340 LUX (Sensor Otomatis)",
-    lightStatus: "PENCAHAYAAN: SENSOR LED",
+    ceiling: "3.2 Meters",
+    material: "Matte Architectural Epoxy",
+    lux: "340 LUX",
+    lightStatus: "LIGHTING: MOTION DALI",
     img: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80"
   }
 };
@@ -266,9 +282,10 @@ let state = {
   filter: "all",
   search: "",
   sort: "featured",
+  viewMode: "grid", // 'grid' (Nexus Cards) or 'list' (Connectory Index)
   cart: [],
   wishlist: ["prop-1"],
-  compare: ["prop-1", "prop-2"],
+  compare: [],
   activeProperty: null
 };
 
@@ -290,9 +307,9 @@ function estimateMonthlyKpr(price, dpPercent = 20, annualRate = 3.65, years = 15
   return Math.round(payment);
 }
 
-// Render Property Catalog
-function renderCatalog() {
-  const grid = document.getElementById("propertyGrid");
+// Render Connectory (Nexus Cards Grid OR Directory Index List)
+function renderConnectory() {
+  const container = document.getElementById("propertyContainer");
   const countEl = document.getElementById("catalogResultCount");
   const resetBtn = document.getElementById("resetFilterBtn");
   document.getElementById("wishlistCount").textContent = state.wishlist.length;
@@ -313,8 +330,7 @@ function renderCatalog() {
       const match =
         item.name.toLowerCase().includes(q) ||
         item.location.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        (item.lifestyle && item.lifestyle.join(" ").toLowerCase().includes(q));
+        item.category.toLowerCase().includes(q);
       if (!match) return false;
     }
     return true;
@@ -330,15 +346,15 @@ function renderCatalog() {
     filtered.sort((a, b) => b.roiPercent - a.roiPercent);
   }
 
-  countEl.textContent = `Menampilkan ${filtered.length} dari ${PROPERTIES.length} unit hunian kurasi`;
+  countEl.textContent = `Showing ${filtered.length} of ${PROPERTIES.length} curated residences`;
   resetBtn.hidden = state.filter === "all" && state.search.trim() === "";
 
   if (filtered.length === 0) {
-    grid.innerHTML = `
-      <div class="card" style="grid-column: 1 / -1; text-align: center; padding: 40px;">
-        <h3>Unit properti tidak ditemukan</h3>
-        <p class="body-sm-text" style="margin: 8px 0 16px;">Coba kata kunci pencarian atau kategori hunian lainnya.</p>
-        <button type="button" class="btn btn-primary" id="emptyResetBtn">Tampilkan Semua Rumah</button>
+    container.innerHTML = `
+      <div class="editorial-card" style="text-align: center; padding: 60px 24px;">
+        <h3 style="font-size:24px; margin-bottom:8px;">No matching residences found</h3>
+        <p class="body-sm-text" style="margin-bottom:20px;">Try clearing your search filter or exploring another architectural typology.</p>
+        <button type="button" class="btn btn-primary" id="emptyResetBtn">Show All Residences</button>
       </div>
     `;
     const emptyResetBtn = document.getElementById("emptyResetBtn");
@@ -346,78 +362,117 @@ function renderCatalog() {
     return;
   }
 
-  grid.innerHTML = filtered
-    .map((prop) => {
-      const inWish = state.wishlist.includes(prop.id);
-      const inComp = state.compare.includes(prop.id);
-      const estKpr = estimateMonthlyKpr(prop.price);
-
-      return `
-      <article class="property-card reveal-item">
-        <div>
-          <div class="property-card-header">
-            <span class="chip chip-secondary">${prop.category}</span>
-            <div class="card-utility-btns">
-              <button type="button" class="icon-pill-btn ${inComp ? "active" : ""}" data-toggle-compare="${prop.id}">
-                ${inComp ? "✓ Compared" : "+ Compare"}
-              </button>
-              <button type="button" class="icon-pill-btn ${inWish ? "active" : ""}" data-toggle-wish="${prop.id}" aria-label="Simpan ke Favorit">
-                ♥
-              </button>
+  // INDEX LIST VIEW (Follow.Art Connectory Row Mode)
+  if (state.viewMode === "list") {
+    container.innerHTML = `
+      <div class="directory-list">
+        ${filtered
+          .map(
+            (prop) => `
+          <div class="directory-row" data-quick-view="${prop.id}">
+            <span class="nexus-index-num">${prop.indexCode}</span>
+            <div>
+              <strong style="font-size:18px; display:block;">${prop.name}</strong>
+              <span class="overline-text">${prop.location}</span>
+            </div>
+            <div>
+              <span class="chip chip-secondary">${prop.category}</span>
+            </div>
+            <div class="body-sm-text">
+              LT ${prop.landArea}m² / LB ${prop.buildingArea}m² • ${prop.bedrooms}
+            </div>
+            <div>
+              <strong style="font-size:18px; color:var(--color-primary);">${formatRupiah(prop.price)}</strong>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-secondary" data-quick-view="${prop.id}">Inspect</button>
+              <button type="button" class="btn btn-primary" data-add-cart="${prop.id}">Reserve</button>
             </div>
           </div>
-
-          <div class="property-img-wrap">
-            <img src="${prop.images[0]}" alt="${prop.name}" class="property-img" loading="lazy" />
-            <span class="availability-tag">${prop.availability}</span>
-            <span class="roi-tag">ROI +${prop.roiPercent}%/thn</span>
-          </div>
-
-          <p class="overline-text property-location">${prop.location}</p>
-          <h3 class="property-name">${prop.name}</h3>
-
-          <div class="property-specs">
-            <span>LT ${prop.landArea}m²</span>
-            <span>•</span>
-            <span>LB ${prop.buildingArea}m²</span>
-            <span>•</span>
-            <span>${prop.bedrooms}</span>
-            <span>•</span>
-            <span>${prop.bathrooms}</span>
-          </div>
-
-          <div class="property-lifestyle-badges">
-            ${(prop.lifestyle || [])
-              .map((tag) => `<span class="lifestyle-mini">${tag}</span>`)
-              .join("")}
-          </div>
-        </div>
-
-        <div>
-          <div class="property-price-block">
-            <span class="overline-text" style="display:block;">HARGA JUAL RESMI</span>
-            <span class="property-price">${formatRupiah(prop.price)}</span>
-            ${
-              prop.oldPrice
-                ? `<span class="property-old-price">${formatRupiah(prop.oldPrice)}</span>`
-                : ""
-            }
-            <span class="property-est-kpr">Est. KPR: ${formatRupiah(estKpr)} / bln (DP 20%)</span>
-          </div>
-
-          <div class="property-card-actions">
-            <button type="button" class="btn btn-secondary" data-quick-view="${prop.id}">
-              Detail Rumah
-            </button>
-            <button type="button" class="btn btn-primary" data-add-cart="${prop.id}">
-              Add to Cart
-            </button>
-          </div>
-        </div>
-      </article>
+        `
+          )
+          .join("")}
+      </div>
     `;
-    })
-    .join("");
+    return;
+  }
+
+  // NEXUS CARD GRID VIEW (Default Editorial Gallery Cards)
+  container.innerHTML = `
+    <div class="property-grid">
+      ${filtered
+        .map((prop) => {
+          const inWish = state.wishlist.includes(prop.id);
+          const inComp = state.compare.includes(prop.id);
+          const estKpr = estimateMonthlyKpr(prop.price);
+
+          return `
+          <article class="nexus-property-card ${prop.featuredDark ? "featured-dark" : ""}">
+            <div>
+              <div class="nexus-card-head">
+                <span class="nexus-index-num">${prop.indexCode} — ${prop.category}</span>
+                <div class="nexus-card-tools">
+                  <button type="button" class="mini-action-pill ${inComp ? "active" : ""}" data-toggle-compare="${prop.id}">
+                    ${inComp ? "✓ Compare" : "+ Compare"}
+                  </button>
+                  <button type="button" class="mini-action-pill ${inWish ? "active" : ""}" data-toggle-wish="${prop.id}">
+                    ${inWish ? "♥ Saved" : "♡ Save"}
+                  </button>
+                </div>
+              </div>
+
+              <div class="nexus-img-container ${prop.archMask ? "arch-mask" : ""}">
+                <img src="${prop.images[0]}" alt="${prop.name}" class="property-img" loading="lazy" />
+              </div>
+
+              <div class="property-loc-label">${prop.location}</div>
+              <h3 class="property-title">${prop.name}</h3>
+
+              <div class="nexus-specs-row">
+                <div class="spec-cell">
+                  <span>Land / Build</span>
+                  <strong>${prop.landArea} / ${prop.buildingArea}m²</strong>
+                </div>
+                <div class="spec-cell">
+                  <span>Layout</span>
+                  <strong>${prop.bedrooms}</strong>
+                </div>
+                <div class="spec-cell">
+                  <span>Est. Yield</span>
+                  <strong>+${prop.roiPercent}% / yr</strong>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="nexus-price-row">
+                <div>
+                  <span class="overline-text" style="display:block; margin-bottom:2px;">DIRECT SHM PRICE</span>
+                  <span class="price-main">${formatRupiah(prop.price)}</span>
+                  ${
+                    prop.oldPrice
+                      ? `<span class="price-strike">${formatRupiah(prop.oldPrice)}</span>`
+                      : ""
+                  }
+                </div>
+                <span class="overline-text">KPR ~${formatRupiah(estKpr)}/mo</span>
+              </div>
+
+              <div class="nexus-card-actions">
+                <button type="button" class="btn ${prop.featuredDark ? "btn-ghost-light" : "btn-secondary"}" data-quick-view="${prop.id}">
+                  Inspect Card
+                </button>
+                <button type="button" class="btn btn-primary" data-add-cart="${prop.id}">
+                  Add to Cart
+                </button>
+              </div>
+            </div>
+          </article>
+        `;
+        })
+        .join("")}
+    </div>
+  `;
 }
 
 function setFilter(newFilter) {
@@ -428,7 +483,7 @@ function setFilter(newFilter) {
     btn.classList.toggle("btn-primary", active);
     btn.classList.toggle("btn-secondary", !active);
   });
-  renderCatalog();
+  renderConnectory();
 }
 
 function resetFilters() {
@@ -444,9 +499,9 @@ function updateSunSimulation(hour) {
   const label = `${String(h).padStart(2, "0")}:00 WIB`;
   document.getElementById("sunTimeLabel").textContent = label;
 
-  const progress = (h - 6) / 15; // 0 to 1
+  const progress = (h - 6) / 15;
   const cx = Math.round(90 + progress * 620);
-  const cy = Math.round(180 - Math.sin(progress * Math.PI) * 130);
+  const cy = Math.round(175 - Math.sin(progress * Math.PI) * 125);
 
   const orb = document.getElementById("svgSunOrb");
   const bgRect = document.getElementById("svgBgRect");
@@ -460,24 +515,24 @@ function updateSunSimulation(hour) {
 
   if (h >= 6 && h <= 10) {
     bgRect.setAttribute("fill", "#F0F9FF");
-    orb.setAttribute("fill", "rgba(37, 99, 235, 0.25)");
-    titleEl.textContent = `${label} — Cahaya Pagi Timur (Optimal untuk Ruang Keluarga & Master Suite)`;
-    badgeEl.textContent = `ELEVASI MATAHARI: ${15 + (h - 6) * 12}° TIMUR`;
+    orb.setAttribute("fill", "rgba(37, 99, 235, 0.2)");
+    titleEl.textContent = `${label} — Morning East Light (Optimal for Living Void & Courtyard)`;
+    badgeEl.textContent = `SOLAR ELEVATION: ${15 + (h - 6) * 12}° EAST`;
   } else if (h >= 11 && h <= 15) {
     bgRect.setAttribute("fill", "#FFFFFF");
-    orb.setAttribute("fill", "rgba(91, 56, 37, 0.25)");
-    titleEl.textContent = `${label} — Zenit Siang Hari (Atap Overstek Menahan Panas Langsung ke Kaca)`;
-    badgeEl.textContent = `ELEVASI MATAHARI: 78° ZENIT UTARA-SELATAN`;
+    orb.setAttribute("fill", "rgba(91, 56, 37, 0.2)");
+    titleEl.textContent = `${label} — Solar Zenith (Deep Cantilever Overhangs Shade Interior Glass)`;
+    badgeEl.textContent = `SOLAR ELEVATION: 78° ZENITH`;
   } else if (h >= 16 && h <= 18) {
     bgRect.setAttribute("fill", "#FEF3C7");
-    orb.setAttribute("fill", "rgba(91, 56, 37, 0.38)");
-    titleEl.textContent = `${label} — Golden Hour Barat (Sinar Hangat Sore di Courtyard & Plunge Pool)`;
-    badgeEl.textContent = `ELEVASI MATAHARI: 24° BARAT`;
+    orb.setAttribute("fill", "rgba(91, 56, 37, 0.35)");
+    titleEl.textContent = `${label} — Golden Hour West (Warm Reflections Across Pool & Teak Deck)`;
+    badgeEl.textContent = `SOLAR ELEVATION: 24° WEST`;
   } else {
-    bgRect.setAttribute("fill", "#DBEAFE");
-    orb.setAttribute("fill", "rgba(17, 24, 39, 0.35)");
-    titleEl.textContent = `${label} — Mode Malam Arsitektural (Warm Indirect LED 2700K Aktif Otomatis)`;
-    badgeEl.textContent = `PENCAHAYAAN MALAM: SMART DALI SCENE`;
+    bgRect.setAttribute("fill", "#EFF6FF");
+    orb.setAttribute("fill", "rgba(17, 24, 39, 0.3)");
+    titleEl.textContent = `${label} — Architectural Night Scene (2700K DALI Indirect Lighting Active)`;
+    badgeEl.textContent = `NIGHT SCENE: DALI AUTOMATED`;
   }
 }
 
@@ -500,7 +555,7 @@ function selectFloorplanRoom(roomKey) {
   document.getElementById("roomPreviewImg").src = room.img;
 }
 
-// Smart KPR & 10-Year ROI Engine
+// Smart KPR & 10-Year Yield Atelier
 function updateKprSimulator() {
   const price = Number(document.getElementById("kprPriceRange").value);
   const dpPercent = Number(document.getElementById("kprDpRange").value);
@@ -515,20 +570,20 @@ function updateKprSimulator() {
 
   document.getElementById("kprPriceLabel").textContent = formatRupiah(price);
   document.getElementById("kprDpLabel").textContent = `${dpPercent}% (${formatRupiah(dpAmount)})`;
-  document.getElementById("kprTenorLabel").textContent = `${tenor} Tahun (${tenor * 12} Bulan)`;
-  document.getElementById("kprMonthlyResult").textContent = `${formatRupiah(monthly)} / bln`;
+  document.getElementById("kprTenorLabel").textContent = `${tenor} Years (${tenor * 12} Months)`;
+  document.getElementById("kprMonthlyResult").textContent = `${formatRupiah(monthly)} / mo`;
   document.getElementById("kprLoanPrincipal").textContent = formatRupiah(principal);
-  document.getElementById("kprMinIncome").textContent = `${formatRupiah(minIncome)}/bln`;
-  document.getElementById("kprRentalYield").textContent = `${formatRupiah(rentalYield)} / thn (Yield ~7%)`;
+  document.getElementById("kprMinIncome").textContent = `${formatRupiah(minIncome)}/mo`;
+  document.getElementById("kprRentalYield").textContent = `${formatRupiah(rentalYield)} / yr`;
 
-  const formatShortBio = (val) => `${(val / 1000000000).toFixed(2)} M`;
+  const formatShortBio = (val) => `${(val / 1000000000).toFixed(2)}B`;
   document.getElementById("roiValNow").textContent = formatShortBio(price);
   document.getElementById("roiVal3Y").textContent = formatShortBio(price * Math.pow(1.1, 3));
   document.getElementById("roiVal5Y").textContent = formatShortBio(price * Math.pow(1.1, 5));
   document.getElementById("roiVal10Y").textContent = formatShortBio(price * Math.pow(1.1, 10));
 }
 
-// Instant Property Valuation Engine (Sell Your Home)
+// Instant Property Valuation Engine
 function updatePropertyValuation() {
   const landRate = Number(document.getElementById("valZone").value);
   const buildRate = Number(document.getElementById("valCondition").value);
@@ -541,7 +596,7 @@ function updatePropertyValuation() {
 
   document.getElementById("valuationPriceOutput").textContent = formatRupiah(estimated);
   document.getElementById("valuationRangeOutput").textContent =
-    `Rentang Transaksi Cepat: ${formatRupiah(lowRange)} – ${formatRupiah(highRange)} • Komisi Sukses 1.5%`;
+    `Fast-Transaction Range: ${formatRupiah(lowRange)} – ${formatRupiah(highRange)} • Direct Commission 1.5%`;
 }
 
 // Comparison Dock & Matrix
@@ -558,9 +613,7 @@ function updateCompareDock() {
   chipsEl.innerHTML = state.compare
     .map((id) => {
       const p = PROPERTIES.find((item) => item.id === id);
-      return p
-        ? `<span class="chip chip-secondary">${p.name}</span>`
-        : "";
+      return p ? `<span class="chip chip-secondary">${p.name}</span>` : "";
     })
     .join("");
 }
@@ -577,49 +630,45 @@ function openCompareModal() {
     <table class="compare-table">
       <thead>
         <tr>
-          <th>Parameter Arsitektur</th>
-          ${items.map((p) => `<th>${p.name}</th>`).join("")}
+          <th>Specification</th>
+          ${items.map((p) => `<th>${p.indexCode} — ${p.name}</th>`).join("")}
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td><strong>Lokasi Kawasan</strong></td>
+          <td><strong>Location</strong></td>
           ${items.map((p) => `<td>${p.location}</td>`).join("")}
         </tr>
         <tr>
-          <td><strong>Harga Jual Resmi</strong></td>
-          ${items.map((p) => `<td class="text-primary"><strong>${formatRupiah(p.price)}</strong></td>`).join("")}
+          <td><strong>Official Price</strong></td>
+          ${items.map((p) => `<td style="color:var(--color-primary);"><strong>${formatRupiah(p.price)}</strong></td>`).join("")}
         </tr>
         <tr>
-          <td><strong>Harga per m² Bangunan</strong></td>
+          <td><strong>Price per m² (Build)</strong></td>
           ${items.map((p) => `<td>${formatRupiah(Math.round(p.price / p.buildingArea))} / m²</td>`).join("")}
         </tr>
         <tr>
-          <td><strong>Luas Tanah / Bangunan</strong></td>
+          <td><strong>Land / Building Area</strong></td>
           ${items.map((p) => `<td>LT ${p.landArea} m² / LB ${p.buildingArea} m²</td>`).join("")}
         </tr>
         <tr>
-          <td><strong>Kamar Tidur & Mandi</strong></td>
+          <td><strong>Bedrooms & Baths</strong></td>
           ${items.map((p) => `<td>${p.bedrooms} • ${p.bathrooms}</td>`).join("")}
         </tr>
         <tr>
-          <td><strong>Proyeksi ROI Tahunan</strong></td>
-          ${items.map((p) => `<td><strong>+${p.roiPercent}% / tahun</strong></td>`).join("")}
+          <td><strong>Projected Annual Yield</strong></td>
+          ${items.map((p) => `<td><strong>+${p.roiPercent}% / yr</strong></td>`).join("")}
         </tr>
         <tr>
-          <td><strong>Estimasi Cicilan KPR (DP 20%)</strong></td>
-          ${items.map((p) => `<td>${formatRupiah(estimateMonthlyKpr(p.price))} / bln</td>`).join("")}
+          <td><strong>Est. Monthly KPR (20% DP)</strong></td>
+          ${items.map((p) => `<td>${formatRupiah(estimateMonthlyKpr(p.price))} / mo</td>`).join("")}
         </tr>
         <tr>
-          <td><strong>Legalitas Sertifikat</strong></td>
-          ${items.map((p) => `<td>${p.certificate}</td>`).join("")}
-        </tr>
-        <tr>
-          <td><strong>Aksi Pemesanan</strong></td>
+          <td><strong>Reserve</strong></td>
           ${items
             .map(
               (p) =>
-                `<td><button type="button" class="btn btn-primary btn-full" data-add-cart="${p.id}">Booking Unit</button></td>`
+                `<td><button type="button" class="btn btn-primary btn-full" data-add-cart="${p.id}">Add to Cart</button></td>`
             )
             .join("")}
         </tr>
@@ -632,14 +681,13 @@ function openCompareModal() {
   modal.setAttribute("aria-hidden", "false");
 }
 
-// Open Property Detail Modal
 function openPropertyDetail(propId) {
   const prop = PROPERTIES.find((p) => p.id === propId);
   if (!prop) return;
   state.activeProperty = prop;
 
-  document.getElementById("detailCategoryChip").textContent = prop.category;
-  document.getElementById("detailRoiChip").textContent = `ROI +${prop.roiPercent}%/THN`;
+  document.getElementById("detailCategoryChip").textContent = `${prop.indexCode} • ${prop.category}`;
+  document.getElementById("detailRoiChip").textContent = `YIELD +${prop.roiPercent}%/YR`;
   document.getElementById("detailLocation").textContent = prop.location;
   document.getElementById("detailTitle").textContent = prop.name;
   document.getElementById("detailPrice").textContent = formatRupiah(prop.price);
@@ -660,19 +708,19 @@ function openPropertyDetail(propId) {
     .map(
       (imgUrl, idx) => `
       <button type="button" class="detail-thumb-btn ${idx === 0 ? "active" : ""}" data-thumb-url="${imgUrl}">
-        <img src="${imgUrl}" alt="${prop.name} foto ${idx + 1}" />
+        <img src="${imgUrl}" alt="${prop.name} view ${idx + 1}" />
       </button>
     `
     )
     .join("");
 
   document.getElementById("detailSpecs").innerHTML = `
-    <div>LUAS TANAH: ${prop.landArea} m²</div>
-    <div>LUAS BANGUNAN: ${prop.buildingArea} m²</div>
-    <div>KAMAR TIDUR: ${prop.bedrooms}</div>
-    <div>KAMAR MANDI: ${prop.bathrooms}</div>
-    <div>LEGALITAS: ${prop.certificate}</div>
-    <div>EST. KPR: ${formatRupiah(estimateMonthlyKpr(prop.price))}/bln</div>
+    <div>LAND AREA: <strong>${prop.landArea} m²</strong></div>
+    <div>BUILDING AREA: <strong>${prop.buildingArea} m²</strong></div>
+    <div>BEDROOMS: <strong>${prop.bedrooms}</strong></div>
+    <div>BATHROOMS: <strong>${prop.bathrooms}</strong></div>
+    <div>CERTIFICATE: <strong>${prop.certificate}</strong></div>
+    <div>EST. KPR: <strong>${formatRupiah(estimateMonthlyKpr(prop.price))}/mo</strong></div>
   `;
 
   const modal = document.getElementById("detailModal");
@@ -684,7 +732,7 @@ function addToCart(propId, options = {}) {
   const prop = PROPERTIES.find((p) => p.id === propId);
   if (!prop) return;
 
-  const paymentPlan = options.paymentPlan || "Cash Keras (Diskon Promo)";
+  const paymentPlan = options.paymentPlan || "Cash Keras (Preferred Discount)";
   const interiorOption = options.interiorOption || "Standard Architectural Finish";
   const addonPrice = Number(options.addonPrice || 0);
   const qty = Math.max(1, Number(options.qty || 1));
@@ -731,9 +779,9 @@ function updateCartUI() {
 
   if (state.cart.length === 0) {
     listEl.innerHTML = `
-      <div class="card" style="text-align: center; padding: 28px;">
-        <p class="body-md-text"><strong>Keranjang Booking Anda masih kosong.</strong></p>
-        <p class="body-sm-text" style="margin-top: 6px;">Pilih unit rumah di katalog untuk memulai reservasi unit atau pengajuan KPR.</p>
+      <div class="editorial-card" style="text-align: center; padding: 32px;">
+        <p class="body-md-text"><strong>Your Reservation Folio is empty.</strong></p>
+        <p class="body-sm-text" style="margin-top: 6px;">Select any residence Nexus Card to initiate a reservation or KPR inquiry.</p>
       </div>
     `;
     summarySection.hidden = true;
@@ -755,16 +803,16 @@ function updateCartUI() {
       return `
         <div class="cart-item">
           <div>
-            <div class="cart-item-title">${item.name} (×${item.qty} Unit)</div>
-            <div class="cart-item-meta">${item.location}</div>
-            <div class="cart-item-meta">Skema: <strong>${item.paymentPlan}</strong></div>
-            <div class="cart-item-meta">Interior: <strong>${item.interiorOption}</strong></div>
+            <div style="font-weight:700; font-size:16px;">${item.name} (×${item.qty})</div>
+            <div class="body-sm-text" style="opacity:0.7;">${item.location}</div>
+            <div class="body-sm-text" style="margin-top:4px;">Plan: <strong>${item.paymentPlan}</strong></div>
+            <div class="body-sm-text">Package: <strong>${item.interiorOption}</strong></div>
             <div class="body-sm-text" style="color: var(--color-primary); font-weight: 700; margin-top: 6px;">
-              Harga Unit: ${formatRupiah(lineTotal)}
+              ${formatRupiah(lineTotal)}
             </div>
           </div>
           <div>
-            <button type="button" class="btn btn-secondary" data-remove-cart="${idx}">Hapus</button>
+            <button type="button" class="btn btn-secondary" data-remove-cart="${idx}">Remove</button>
           </div>
         </div>
       `;
@@ -791,33 +839,29 @@ function closeModals() {
   });
 }
 
-// Initialize Everything
 document.addEventListener("DOMContentLoaded", () => {
-  renderCatalog();
+  renderConnectory();
   updateCartUI();
   updateCompareDock();
   updateKprSimulator();
   updatePropertyValuation();
 
-  // Live Architectural CAD Coordinates HUD
-  window.addEventListener("mousemove", (e) => {
-    const hud = document.getElementById("hudCoords");
-    if (hud) {
-      const x = String(e.clientX).padStart(4, "0");
-      const y = String(e.clientY).padStart(4, "0");
-      hud.textContent = `CAD X:${x} Y:${y} | SCALE 1:100`;
-    }
+  // View Mode Switcher (Nexus Cards vs Index List)
+  document.getElementById("gridViewBtn").addEventListener("click", () => {
+    state.viewMode = "grid";
+    document.getElementById("gridViewBtn").classList.add("active");
+    document.getElementById("listViewBtn").classList.remove("active");
+    renderConnectory();
   });
 
-  // Blueprint CAD Mode Toggle
-  document.getElementById("blueprintToggleBtn").addEventListener("click", (e) => {
-    const active = document.body.classList.toggle("blueprint-mode");
-    e.target.textContent = active
-      ? "[MATIKAN BLUEPRINT CAD MODE]"
-      : "[AKTIFKAN BLUEPRINT CAD MODE]";
+  document.getElementById("listViewBtn").addEventListener("click", () => {
+    state.viewMode = "list";
+    document.getElementById("listViewBtn").classList.add("active");
+    document.getElementById("gridViewBtn").classList.remove("active");
+    renderConnectory();
   });
 
-  // Sun-Path Slider & SVG Room Clicks
+  // Sun-Path Slider & SVG Rooms
   document.getElementById("sunTimeSlider").addEventListener("input", (e) => {
     updateSunSimulation(e.target.value);
   });
@@ -828,19 +872,19 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // KPR Simulator Inputs
+  // KPR Atelier Controls
   ["kprPriceRange", "kprDpRange", "kprTenorRange", "kprBankSelect"].forEach((id) => {
     document.getElementById(id).addEventListener("input", updateKprSimulator);
     document.getElementById(id).addEventListener("change", updateKprSimulator);
   });
 
-  // Instant Property Valuation Inputs
+  // Instant Valuation Controls
   ["valZone", "valCondition", "valLand", "valBuild"].forEach((id) => {
     document.getElementById(id).addEventListener("input", updatePropertyValuation);
     document.getElementById(id).addEventListener("change", updatePropertyValuation);
   });
 
-  // Live Sell-Your-Home Form Submission -> Adds directly to Catalog
+  // Publish New Residence Nexus Card
   document.getElementById("sellListingForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const name = document.getElementById("sellTitle").value;
@@ -851,24 +895,27 @@ document.addEventListener("DOMContentLoaded", () => {
     const lt = Number(document.getElementById("sellLT").value);
     const lb = Number(document.getElementById("sellLB").value);
 
+    const nextNum = String(PROPERTIES.length + 1).padStart(2, "0");
     const newProp = {
       id: "prop-user-" + Date.now(),
+      indexCode: `No. ${nextNum}`,
       name,
       category,
       location,
       price,
       oldPrice: null,
-      availability: "Listing Baru (Verified Owner)",
+      availability: "Owner Direct",
       isNew: true,
       isBestSeller: false,
-      roiPercent: 11.5,
+      featuredDark: true,
+      archMask: true,
+      roiPercent: 11.6,
       landArea: lt,
       buildingArea: lb,
       bedrooms: beds,
-      bathrooms: "3 KM",
+      bathrooms: "3 Baths",
       certificate: "SHM Verified",
-      lifestyle: ["Owner Direct Listing", "SHM Siap AJB"],
-      description: `Properti eksklusif ${name} berlokasi di ${location} dengan luas tanah ${lt}m² dan luas bangunan ${lb}m².`,
+      description: `Architectural residence ${name} located in ${location} featuring ${lt}m² land area and ${lb}m² building area.`,
       images: [
         "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1000&q=85",
         "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1000&q=85"
@@ -879,14 +926,14 @@ document.addEventListener("DOMContentLoaded", () => {
     setFilter("all");
     const feedback = document.getElementById("sellFeedback");
     feedback.hidden = false;
-    feedback.textContent = `Berhasil! Properti "${name}" telah tayang di urutan pertama Katalog MDYProperty.`;
+    feedback.textContent = `Published! "${name}" is now live as ${newProp.indexCode} in the Connectory.`;
     e.target.reset();
     setTimeout(() => {
-      document.getElementById("shop").scrollIntoView({ behavior: "smooth" });
-    }, 600);
+      document.getElementById("connectory").scrollIntoView({ behavior: "smooth" });
+    }, 500);
   });
 
-  // Filter buttons
+  // Filter Pills
   document.getElementById("filterPills").addEventListener("click", (e) => {
     const btn = e.target.closest(".filter-btn");
     if (!btn) return;
@@ -895,7 +942,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("wishlistFilterBtn").addEventListener("click", () => {
     setFilter("wishlist");
-    document.getElementById("shop").scrollIntoView({ behavior: "smooth" });
+    document.getElementById("connectory").scrollIntoView({ behavior: "smooth" });
   });
 
   document.querySelectorAll("[data-filter-trigger]").forEach((link) => {
@@ -904,21 +951,21 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  document.querySelectorAll("[data-category-select]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      setFilter(btn.getAttribute("data-category-select"));
-      document.getElementById("shop").scrollIntoView({ behavior: "smooth" });
+  document.querySelectorAll("[data-category-select]").forEach((panel) => {
+    panel.addEventListener("click", () => {
+      setFilter(panel.getAttribute("data-category-select"));
+      document.getElementById("connectory").scrollIntoView({ behavior: "smooth" });
     });
   });
 
   document.getElementById("searchInput").addEventListener("input", (e) => {
     state.search = e.target.value;
-    renderCatalog();
+    renderConnectory();
   });
 
   document.getElementById("sortSelect").addEventListener("change", (e) => {
     state.sort = e.target.value;
-    renderCatalog();
+    renderConnectory();
   });
 
   document.getElementById("resetFilterBtn").addEventListener("click", resetFilters);
@@ -927,40 +974,36 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("mainNav").classList.toggle("open");
   });
 
-  // Compare Dock Buttons
   document.getElementById("openCompareModalBtn").addEventListener("click", openCompareModal);
   document.getElementById("clearCompareBtn").addEventListener("click", () => {
     state.compare = [];
     updateCompareDock();
-    renderCatalog();
+    renderConnectory();
   });
 
-  // Delegated Body Actions
+  // Delegated Clicks
   document.body.addEventListener("click", (e) => {
-    const quickViewBtn = e.target.closest("[data-quick-view]");
-    if (quickViewBtn) {
-      openPropertyDetail(quickViewBtn.getAttribute("data-quick-view"));
-      return;
-    }
-
     const addCartBtn = e.target.closest("[data-add-cart]");
     if (addCartBtn) {
+      e.stopPropagation();
       addToCart(addCartBtn.getAttribute("data-add-cart"));
       return;
     }
 
     const wishBtn = e.target.closest("[data-toggle-wish]");
     if (wishBtn) {
+      e.stopPropagation();
       const id = wishBtn.getAttribute("data-toggle-wish");
       const idx = state.wishlist.indexOf(id);
       if (idx > -1) state.wishlist.splice(idx, 1);
       else state.wishlist.push(id);
-      renderCatalog();
+      renderConnectory();
       return;
     }
 
     const compBtn = e.target.closest("[data-toggle-compare]");
     if (compBtn) {
+      e.stopPropagation();
       const id = compBtn.getAttribute("data-toggle-compare");
       const idx = state.compare.indexOf(id);
       if (idx > -1) {
@@ -969,7 +1012,13 @@ document.addEventListener("DOMContentLoaded", () => {
         state.compare.push(id);
       }
       updateCompareDock();
-      renderCatalog();
+      renderConnectory();
+      return;
+    }
+
+    const quickViewBtn = e.target.closest("[data-quick-view]");
+    if (quickViewBtn) {
+      openPropertyDetail(quickViewBtn.getAttribute("data-quick-view"));
       return;
     }
 
@@ -993,17 +1042,14 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Detail Modal -> Send to KPR Simulator
   document.getElementById("detailSimKprBtn").addEventListener("click", () => {
     if (!state.activeProperty) return;
-    const priceInput = document.getElementById("kprPriceRange");
-    priceInput.value = state.activeProperty.price;
+    document.getElementById("kprPriceRange").value = state.activeProperty.price;
     updateKprSimulator();
     closeModals();
-    document.getElementById("kpr-simulator").scrollIntoView({ behavior: "smooth" });
+    document.getElementById("kpr-atelier").scrollIntoView({ behavior: "smooth" });
   });
 
-  // Detail Modal -> Add to Cart
   document.getElementById("detailAddToCartBtn").addEventListener("click", () => {
     if (!state.activeProperty) return;
     const paymentPlan = document.getElementById("paymentPlanSelect").value;
@@ -1033,7 +1079,6 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("closeAccountBtn").addEventListener("click", closeModals);
   document.getElementById("closeCompareBtn").addEventListener("click", closeModals);
 
-  // Viewing Form Submit
   document.getElementById("viewingForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const name = document.getElementById("visitorName").value;
@@ -1041,11 +1086,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const date = document.getElementById("visitorDate").value;
     const feedback = document.getElementById("viewingFeedback");
     feedback.hidden = false;
-    feedback.textContent = `Terima kasih, ${name}! Jadwal survei untuk unit "${unit}" pada tanggal ${date} telah tercatat.`;
+    feedback.textContent = `Confirmed! Private viewing for "${unit}" on ${date} is scheduled for ${name}.`;
     e.target.reset();
   });
 
-  // Demo Checkout Form Submit
   document.getElementById("checkoutForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const buyerName = document.getElementById("buyerName").value;
@@ -1055,10 +1099,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const successBox = document.getElementById("checkoutSuccessBox");
     successBox.hidden = false;
     successBox.innerHTML = `
-      <span class="chip chip-primary">SURAT PEMESANAN RUMAH (SPR) TERBIT</span>
-      <h4 style="margin: 8px 0;">Nomor Referensi Resmi: ${orderCode}</h4>
+      <span class="chip chip-primary">OFFICIAL SPR ISSUED</span>
+      <h4 style="margin: 8px 0;">Reference: ${orderCode}</h4>
       <p class="body-sm-text">
-        Terima kasih, <strong>${buyerName}</strong>. Dokumen reservasi unit Anda telah tercatat. Konsultan Legal MDYProperty akan menghubungi WhatsApp <strong>${buyerPhone}</strong> untuk verifikasi jadwal survei dan penandatanganan PPJB.
+        Thank you, <strong>${buyerName}</strong>. Your reservation dossier has been generated. Our legal concierge will contact <strong>${buyerPhone}</strong> to coordinate site inspection and PPJB signing.
       </p>
     `;
     state.cart = [];
@@ -1066,7 +1110,6 @@ document.addEventListener("DOMContentLoaded", () => {
     e.target.reset();
   });
 
-  // Sign In Form
   document.getElementById("signInForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const email = document.getElementById("loginEmail").value;
