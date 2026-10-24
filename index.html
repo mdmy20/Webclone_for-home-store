@@ -1,518 +1,367 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nuvio — Cinema, Live Sports &amp; Official Plugin Connectory</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>AUREON — Beyond Listening.</title>
+  <meta name="description" content="AUREON is a premium music platform built around the feeling of listening—combining lossless-capable playback, honest signal-path transparency, and editorial music discovery." />
+  <meta name="theme-color" content="#0B0C0E" id="meta-theme-color" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23D7BE8A' stroke-width='1.75'%3E%3Ccircle cx='16' cy='16' r='13' opacity='.45'/%3E%3Ccircle cx='16' cy='16' r='8.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23D7BE8A' stroke='none'/%3E%3C/svg%3E" />
+
+  <!-- Prevent theme flash before first paint (Section 12) -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('aureon:theme') || 'system';
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var resolved = saved === 'system' ? (prefersDark ? 'dark' : 'light') : saved;
+        document.documentElement.setAttribute('data-theme', resolved);
+        var ambient = localStorage.getItem('aureon:ambient') || 'on';
+        document.documentElement.setAttribute('data-ambient', ambient);
+      } catch (e) {}
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Minimal Floating Editorial Header -->
-  <header class="site-header" id="top">
-    <div class="container header-inner">
-      <div class="brand-group">
-        <a href="#top" class="brand-logo" aria-label="Nuvio Home">
-          Nuvio<span class="brand-dot">.</span>
+  <a href="#view-container" class="skip-link">Skip to listening room</a>
+
+  <!-- Polite screen-reader announcer for track changes, buffering & errors (Section 13) -->
+  <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Hidden file input for playing & inspecting local FLAC / WAV / MP3 files -->
+  <input type="file" id="local-audio-input" accept="audio/*,.flac,.wav,.mp3,.m4a,.ogg,.aac" class="sr-only" />
+
+  <div id="app-shell" class="app-shell">
+    <!-- Left Navigation Rail (Desktop / Tablet) -->
+    <aside class="nav-rail" aria-label="Primary navigation">
+      <div class="rail-top">
+        <div class="brand-header">
+          <a href="#/home" class="brand-link" aria-label="AUREON Home">
+            <svg class="brand-glyph" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <circle cx="16" cy="16" r="13.5" opacity="0.38" />
+              <ellipse class="orbit-inner" cx="16" cy="16" rx="9" ry="9" />
+              <circle cx="16" cy="16" r="2.6" fill="currentColor" stroke="none" />
+            </svg>
+            <span class="brand-wordmark">
+              <span class="brand-name">AUREON</span>
+              <span class="brand-tagline">Beyond Listening.</span>
+            </span>
+          </a>
+          <button type="button" id="rail-collapse-btn" class="rail-collapse-btn" aria-label="Collapse navigation rail" title="Toggle compact rail">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+        </div>
+
+        <nav class="nav-group" aria-label="Listening navigation">
+          <p class="nav-group-label">Listening Room</p>
+          <a href="#/home" class="nav-item is-active" data-route="home">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+            <span class="nav-label">Home</span>
+            <span class="nav-active-pip" aria-hidden="true"></span>
+          </a>
+          <a href="#/discover" class="nav-item" data-route="discover">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><polygon points="10,14 15,9 14,14 9,15"/></svg>
+            <span class="nav-label">Discover &amp; Radio</span>
+            <span class="nav-active-pip" aria-hidden="true"></span>
+          </a>
+          <a href="#/search" class="nav-item" data-route="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
+            <span class="nav-label">Search</span>
+            <span class="nav-active-pip" aria-hidden="true"></span>
+          </a>
+          <a href="#/library" class="nav-item" data-route="library">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19V5M9 19V5M14 5l6 14"/></svg>
+            <span class="nav-label">Library</span>
+            <span class="nav-active-pip" aria-hidden="true"></span>
+          </a>
+        </nav>
+
+        <nav class="nav-group" aria-label="Architecture and settings">
+          <p class="nav-group-label">Signal &amp; System</p>
+          <a href="#/queue" class="nav-item" data-route="queue">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h10M18 14v6M15 17h6"/></svg>
+            <span class="nav-label">Queue</span>
+            <span class="nav-active-pip" aria-hidden="true"></span>
+          </a>
+          <a href="#/settings" class="nav-item" data-route="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h9M17 8h3M13 6v4M4 16h3M11 16h9M7 14v4"/></svg>
+            <span class="nav-label">Audio Settings</span>
+            <span class="nav-active-pip" aria-hidden="true"></span>
+          </a>
+          <a href="#/profile" class="nav-item" data-route="profile">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M5 20c1.5-3.5 4.2-5 7-5s5.5 1.5 7 5"/></svg>
+            <span class="nav-label">Profile &amp; Theme</span>
+            <span class="nav-active-pip" aria-hidden="true"></span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="rail-bottom">
+        <button type="button" id="import-local-btn" class="nav-item" title="Test a local FLAC, WAV, or MP3 file">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 16V4M8 8l4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
+          <span class="nav-label">Load Local File</span>
+        </button>
+        <div class="rail-footer-meta">
+          <span id="rail-theme-indicator">Obsidian Dark</span>
+          <span class="tabular" id="rail-quality-mode">Lossless Ready</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Scrollable Content Area -->
+    <main class="main-stage" id="main-stage">
+      <div class="listening-field" aria-hidden="true"></div>
+
+      <header class="top-bar">
+        <a href="#/home" class="mobile-brand" aria-label="AUREON Home">
+          <svg class="brand-glyph" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <circle cx="16" cy="16" r="13.5" opacity="0.38" />
+            <circle class="orbit-inner" cx="16" cy="16" r="9" />
+            <circle cx="16" cy="16" r="2.6" fill="currentColor" stroke="none" />
+          </svg>
+          <span class="brand-name">AUREON</span>
         </a>
-        <span class="chip chip-chocolate">OS 4.2</span>
+
+        <div class="greeting-block">
+          <span class="greeting-eyebrow" id="greeting-eyebrow">Curated Listening Room</span>
+          <p class="greeting-headline" id="greeting-headline">Quietly luxurious sound, calibrated for attention.</p>
+        </div>
+
+        <div class="top-actions">
+          <button type="button" id="top-search-btn" class="QuickSearchTrigger" aria-label="Search tracks, artists, albums, and genres">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
+            <span>Search catalog, masters, liner notes…</span>
+            <kbd class="kbd-hint">/</kbd>
+          </button>
+
+          <button type="button" id="top-signal-btn" class="quality-badge quality-badge--lossless quality-badge--interactive" aria-label="Inspect Audio Signal Path" title="Inspect Audio Signal Path">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+            <span id="top-quality-label">Lossless • 24-bit/48kHz</span>
+          </button>
+
+          <button type="button" id="theme-cycle-btn" class="icon-btn" aria-label="Switch theme (Dark Obsidian, Light Porcelain, System)" title="Switch theme">
+            <svg id="theme-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
+          </button>
+
+          <button type="button" id="toggle-context-btn" class="icon-btn is-active" aria-label="Toggle right context panel" title="Toggle Queue &amp; Signal Path panel">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="data-saver-banner" class="status-banner" hidden>
+        <span><strong>Data Saver is on</strong> — Delivery is capped at Standard (160 kbps equivalent) to conserve bandwidth.</span>
+        <button type="button" id="disable-datasaver-btn" class="btn btn--tertiary">Restore Lossless</button>
       </div>
 
-      <nav class="main-nav" id="mainNav" aria-label="Primary Navigation">
-        <a href="#theater" class="nav-link active">Live Theater</a>
-        <a href="#sports-arena" class="nav-link">Live Sports</a>
-        <a href="#cinema-vault" class="nav-link">Movies &amp; Series</a>
-        <a href="#plugin-connectory" class="nav-link">Plugins (11)</a>
-        <a href="#stremio-addons" class="nav-link">Stremio Addons</a>
-        <a href="#cloudstream-hub" class="nav-link">CloudStream</a>
-      </nav>
+      <!-- Dynamic Route Content -->
+      <div id="view-container" tabindex="-1"></div>
+    </main>
 
-      <div class="header-actions">
-        <div class="search-pill-wrap">
-          <input
-            type="search"
-            id="globalSearchInput"
-            class="input-control"
-            placeholder="Search movies, sports, plugins..."
-            aria-label="Search Nuvio"
-          />
-        </div>
-
-        <button type="button" class="btn btn-ghost" id="openCustomManifestBtn">
-          + Add Manifest
-        </button>
-
-        <button type="button" class="btn btn-chocolate" id="openHubDrawerBtn">
-          <span>My Nuvio</span>
-          <span id="installedCountBadge" style="background:#09090B; color:#FFFFFF; padding:1px 7px; border-radius:999px; font-size:11px;">11</span>
-        </button>
-
-        <button type="button" class="btn btn-ghost mobile-menu-btn" id="mobileMenuBtn">
-          Menu
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <main>
-    <!-- CHAPTER 01: Follow.Art Inspired Full-Screen Hero Stage with Fanned Nexus Cards -->
-    <section class="hero-stage">
-      <div class="container hero-top-meta">
-        <div class="hero-meta-block">
-          <span class="overline-text">NUVIO STREAMING &amp; PLUGIN ECOSYSTEM</span>
-          <p style="margin-top:6px;">
-            Unified front-end cinema &amp; live sports arena powered by 11 official community plugin manifests and Stremio addons.
-          </p>
-        </div>
-
-        <div class="hero-meta-block" style="text-align:right;">
-          <span class="overline-text">4K DOLBY VISION • 60FPS LIVE SPORTS</span>
-          <p style="margin-top:6px;">
-            Native Nuvio Scrapers • Real-Debrid Ready • Multi-Language Subtitles
-          </p>
+    <!-- Right Context Panel (Queue / Signal Path / Liner Notes) -->
+    <aside id="context-panel" class="context-panel" aria-label="Playback context">
+      <div class="context-header">
+        <div class="context-tabs" role="tablist" aria-label="Context panel view">
+          <button type="button" class="context-tab is-active" role="tab" aria-selected="true" data-context-tab="queue">Queue</button>
+          <button type="button" class="context-tab" role="tab" aria-selected="false" data-context-tab="signal">Signal Path</button>
+          <button type="button" class="context-tab" role="tab" aria-selected="false" data-context-tab="notes">Liner Notes</button>
         </div>
       </div>
-
-      <!-- Giant Title-Case Stacked Headline + 3 Fanned Nexus Cards -->
-      <div class="container hero-centerpiece">
-        <h1 class="hero-giant-title">
-          Cinema, Live Sports
-          <span class="line-accent">&amp; Open Plugins</span>
-        </h1>
-
-        <div class="nexus-card-fan">
-          <!-- Left Card: Warm Light Chocolate (Live Sport) -->
-          <article class="nexus-hero-card card-left" data-play-id="sport-1">
-            <div class="nexus-card-top">
-              <span>Live Sport • 67'</span>
-              <span class="chip chip-live"><span class="live-dot"></span> LIVE 4K60</span>
-            </div>
-            <img
-              src="https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=900&q=85"
-              alt="Champions League Live"
-              class="nexus-arch-img"
-            />
-            <h2 class="nexus-card-title">Real Madrid vs Arsenal</h2>
-            <p class="nexus-card-sub">UEFA Champions League • Score: 2 – 1 • Multi-Cam</p>
-            <div class="nexus-card-foot">
-              <span>Source: Yoru / Vixsrc M3U8</span>
-              <span>Watch Live →</span>
-            </div>
-          </article>
-
-          <!-- Center Card: Cobalt Blue (Featured 4K Cinema) -->
-          <article class="nexus-hero-card card-center" data-play-id="mov-1">
-            <div class="nexus-card-top">
-              <span>Featured IMAX 4K</span>
-              <span class="chip chip-chocolate">IMDB 8.9</span>
-            </div>
-            <img
-              src="https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=900&q=85"
-              alt="DuneArrakis Odyssey"
-              class="nexus-arch-img"
-            />
-            <h2 class="nexus-card-title">Dune: Arrakis Odyssey</h2>
-            <p class="nexus-card-sub">2160p HDR10+ • Sub Indo / Eng • 2h 46m</p>
-            <div class="nexus-card-foot">
-              <span>Source: 4KHDHub &amp; Idlix</span>
-              <span>Play Now →</span>
-            </div>
-          </article>
-
-          <!-- Right Card: Crisp White (F1 Telemetry Broadcast) -->
-          <article class="nexus-hero-card card-right" data-play-id="sport-2">
-            <div class="nexus-card-top">
-              <span>Motorsport • Lap 52/78</span>
-              <span class="chip chip-blue">60FPS HDR</span>
-            </div>
-            <img
-              src="https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&w=900&q=85"
-              alt="Formula 1 Monaco GP"
-              class="nexus-arch-img"
-            />
-            <h2 class="nexus-card-title">F1 Monaco Grand Prix</h2>
-            <p class="nexus-card-sub">Main Feed + Cockpit Onboard + Team Radio</p>
-            <div class="nexus-card-foot">
-              <span>Source: Plavio HD &amp; Pengu</span>
-              <span>Stream Race →</span>
-            </div>
-          </article>
-        </div>
-      </div>
-
-      <!-- Sparse Bottom Utility Band -->
-      <div class="container hero-bottom-band">
-        <div class="hero-band-stats">
-          <div class="hero-stat-item">
-            <span>Official Repositories</span>
-            <strong id="heroTotalPlugins">11 Nuvio Plugins</strong>
-          </div>
-          <div class="hero-stat-item">
-            <span>Active Scrapers</span>
-            <strong id="heroTotalSources">162+ Direct Sources</strong>
-          </div>
-          <div class="hero-stat-item">
-            <span>Stremio Compatibility</span>
-            <strong>Pengu • Torrentio • Plavio • AIO</strong>
-          </div>
-        </div>
-
-        <div style="display:flex; gap:12px; flex-wrap:wrap;">
-          <a href="#theater" class="btn btn-chocolate">Launch Nuvio Theater</a>
-          <a href="#plugin-connectory" class="btn btn-ghost">Explore All 11 Plugins →</a>
-        </div>
-      </div>
-    </section>
-
-    <!-- CHAPTER 02: Interactive Nuvio Cinema & Live Sports Broadcast Deck -->
-    <section class="editorial-section-dark" id="theater">
-      <div class="container">
-        <div class="section-head-split" style="margin-bottom:40px;">
-          <div>
-            <span class="overline-text">01 / NUVIO STREAMING ENGINE</span>
-            <h2 class="display-headline">Multi-Scraper<br />Theater Deck</h2>
-          </div>
-          <p class="editorial-lead">
-            Select any movie or live sporting event below to test Nuvio's real-time scraper switching—pulling streams simultaneously from <strong>Yoru</strong>, <strong>D3adlyRocket</strong>, <strong>Michat88 (Idlix)</strong>, <strong>Pengu</strong>, and <strong>Torrentio</strong>.
-          </p>
-        </div>
-
-        <div class="theater-deck">
-          <!-- Left: Video & Live Broadcast Viewport -->
-          <div class="player-viewport" id="playerViewport">
-            <img
-              src="https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1400&q=85"
-              alt="Active Stream Backdrop"
-              class="player-backdrop-img"
-              id="playerBackdropImg"
-            />
-
-            <div class="player-overlay-top">
-              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <span class="chip chip-chocolate" id="playerTypeBadge">IMAX 4K MOVIE</span>
-                <span class="chip chip-blue" id="playerActivePluginBadge">PROVIDER: YORU • 4KHDHUB</span>
-              </div>
-              <div style="display:flex; gap:8px;">
-                <select id="playerSubSelect" class="input-control" style="height:34px; width:auto; padding:4px 10px; font-size:12px;">
-                  <option value="Sub: Indonesian (Idlix)">Sub: Indonesian (Idlix)</option>
-                  <option value="Sub: English CC">Sub: English CC</option>
-                  <option value="Sub: Arabic (FaselHD)">Sub: Arabic (FaselHD)</option>
-                  <option value="Sub: Español (Latino)">Sub: Español (Latino)</option>
-                </select>
-                <select id="playerCamSelect" class="input-control" style="height:34px; width:auto; padding:4px 10px; font-size:12px;">
-                  <option value="Main 4K HDR Feed">Stream: Main 4K HDR Feed</option>
-                  <option value="60fps Low-Latency Sport">Stream: 60fps Low-Latency</option>
-                  <option value="Dolby Atmos Master">Stream: Dolby Atmos Track</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="player-center-trigger">
-              <button type="button" class="play-orb-btn" id="playToggleBtn" aria-label="Play or Pause Stream">
-                ▶
-              </button>
-              <h3 id="playerNowPlayingTitle" style="font-family:var(--font-tall); font-size:44px; line-height:1;">
-                Dune: Arrakis Odyssey (2026)
-              </h3>
-              <p id="playerNowPlayingMeta" style="font-size:14px; color:rgba(255,255,255,0.8); margin-top:6px;">
-                2160p Dolby Vision • Bitrate 42.8 Mbps • 0 Buffering (Cached via Nuvio Engine)
-              </p>
-            </div>
-
-            <div class="player-overlay-bottom">
-              <div style="width:100%;">
-                <div class="timeline-bar" id="timelineBar">
-                  <div class="timeline-progress" id="timelineProgress"></div>
-                </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px;">
-                  <span id="playerTimecode">00:48:12 / 02:46:00</span>
-                  <span id="playerStatusText" style="color:var(--color-chocolate-light); font-weight:700;">
-                    ● STREAM READY — CLICK PLAY OR SWITCH SCRAPER
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Right: Live Scraper Source Switcher -->
-          <div class="scraper-sidebar">
-            <div>
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <span class="overline-text">AVAILABLE NUVIO SCRAPERS</span>
-                <span class="chip chip-white" id="scraperCountBadge">6 SOURCES</span>
-              </div>
-              <p style="font-size:13px; color:rgba(255,255,255,0.7); margin-bottom:14px;">
-                Switch instantaneously between community plugin scrapers and Stremio addons:
-              </p>
-              <div class="scraper-stream-list" id="scraperStreamList"></div>
-            </div>
-
-            <div style="border-top:1px solid rgba(255,255,255,0.14); padding-top:14px;">
-              <button type="button" class="btn btn-chocolate btn-full" id="addToWatchlistFromPlayerBtn">
-                + Save to My Nuvio Watchlist
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- CHAPTER 03: Live Sports Arena (Streaming Sport) -->
-    <section class="editorial-section-dark" id="sports-arena">
-      <div class="container">
-        <div class="section-head-split">
-          <div>
-            <span class="overline-text">02 / LIVE SPORTS BROADCAST ARENA</span>
-            <h2 class="display-headline">Live Sports &amp;<br />Championships</h2>
-          </div>
-          <div>
-            <p class="editorial-lead" style="margin-bottom:16px;">
-              Watch ultra-low-latency 60fps football, Formula 1, NBA, UFC, and MotoGP streams aggregated via <strong>MoOnCrOwN M3U</strong>, <strong>Vixsrc</strong>, <strong>Plavio HD</strong>, and <strong>Vidlink</strong>.
-            </p>
-            <div class="filter-pills" id="sportFilterPills">
-              <button type="button" class="btn btn-chocolate sport-filter-btn active" data-sport-filter="all">All Sports</button>
-              <button type="button" class="btn btn-ghost sport-filter-btn" data-sport-filter="Football">Football</button>
-              <button type="button" class="btn btn-ghost sport-filter-btn" data-sport-filter="Motorsport">F1 &amp; MotoGP</button>
-              <button type="button" class="btn btn-ghost sport-filter-btn" data-sport-filter="Combat &amp; Arena">UFC &amp; NBA</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="sports-grid" id="sportsGrid"></div>
-      </div>
-    </section>
-
-    <!-- CHAPTER 04: Cinema, Series & Anime Vault (Gallery White Stage) -->
-    <section class="editorial-section-light" id="cinema-vault">
-      <div class="container">
-        <div class="section-head-split" style="margin-bottom:32px;">
-          <div>
-            <span class="overline-text" style="color:var(--color-chocolate-deep);">03 / CURATED CINEMA &amp; ANIME</span>
-            <h2 class="display-headline" style="color:var(--color-black);">Movies, Series<br />&amp; Anime Vault</h2>
-          </div>
-          <div>
-            <p class="editorial-lead" style="color:#374151;">
-              Stream directly using pre-configured Nuvio providers—complete with multi-language audio and Indonesian, English, Arabic, French, and Spanish subtitles.
-            </p>
-          </div>
-        </div>
-
-        <div class="connectory-toolbar">
-          <div class="filter-pills" id="movieFilterPills">
-            <button type="button" class="btn btn-blue movie-filter-btn active" data-movie-filter="all">All Titles</button>
-            <button type="button" class="btn btn-ghost-dark movie-filter-btn" data-movie-filter="Movie">Movies</button>
-            <button type="button" class="btn btn-ghost-dark movie-filter-btn" data-movie-filter="Series">TV Series</button>
-            <button type="button" class="btn btn-ghost-dark movie-filter-btn" data-movie-filter="Anime">Anime (HiAnime / AnimeKai)</button>
-            <button type="button" class="btn btn-ghost-dark movie-filter-btn" data-movie-filter="IndoSub">Sub Indo (Idlix / Michat88)</button>
-          </div>
-
-          <span id="movieCountLabel" class="overline-text" style="color:var(--color-chocolate-deep);">Showing 8 Featured Releases</span>
-        </div>
-
-        <div class="movie-grid" id="movieGrid"></div>
-      </div>
-    </section>
-
-    <!-- CHAPTER 05: Official Nuvio Plugin Connectory (All 11 Plugins & 162+ Scrapers from nuvioplugin.com) -->
-    <section class="editorial-section-dark" id="plugin-connectory">
-      <div class="container">
-        <div class="section-head-split" style="margin-bottom:36px;">
-          <div>
-            <span class="overline-text">04 / OFFICIAL NUVIOPLUGIN.COM REPOSITORY</span>
-            <h2 class="display-headline">The Nuvio Plugin<br />Connectory</h2>
-          </div>
-          <div>
-            <p class="editorial-lead" style="margin-bottom:16px;">
-              Every community-maintained Nuvio repository from <strong>nuvioplugin.com</strong>. Filter by language, inspect all <strong>162+ embedded scrapers</strong>, or copy the `manifest.json` URL in one click.
-            </p>
-            <input
-              type="search"
-              id="pluginSearchInput"
-              class="input-control"
-              placeholder="Search plugin (e.g. Yoru, D3adlyRocket, Michat88, Idlix, HiAnime, 4KHDHub)..."
-            />
-          </div>
-        </div>
-
-        <!-- Language Filter Tags from nuvioplugin.com -->
-        <div class="plugin-filter-bar" id="pluginLangBar"></div>
-
-        <!-- Accordion Table of All 11 Official Nuvio Plugins -->
-        <div class="plugin-accordion-list" id="pluginAccordionList"></div>
-      </div>
-    </section>
-
-    <!-- CHAPTER 06: Stremio & Nuvio Addons Hub + CloudStream Repo (Warm Light-Chocolate Stage) -->
-    <section class="editorial-section-chocolate" id="stremio-addons">
-      <div class="container">
-        <div class="section-head-split">
-          <div>
-            <span class="chip chip-white">05 / STREMIO &amp; NUVIO COMPATIBLE ADDONS</span>
-            <h2 class="display-headline" style="color:var(--color-black);">Top Curated<br />Stream Addons</h2>
-          </div>
-          <p class="editorial-lead" style="color:var(--color-black);">
-            Nuvio natively reads Stremio addon manifests. Configure once and stream everywhere—with or without a Real-Debrid / AllDebrid account.
-          </p>
-        </div>
-
-        <div class="addons-grid" id="addonsGrid"></div>
-
-        <!-- CloudStream Phisher Mega-Repository & Official Stremio Addons Directory -->
-        <div id="cloudstream-hub" style="display:grid; grid-template-columns: 1fr 1fr; gap:24px; margin-top:40px;">
-          <div class="addon-nexus-card">
-            <div>
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                <span class="chip chip-blue">CLOUDSTREAM REPO</span>
-                <span class="overline-text">BY PHISHER98</span>
-              </div>
-              <h3 style="font-family:var(--font-tall); font-size:38px; line-height:1; margin-bottom:10px;">
-                CloudStream Phisher Mega-Repo
-              </h3>
-              <p style="font-size:14px; color:rgba(255,255,255,0.78);">
-                The flagship multi-language CloudStream &amp; Nuvio companion repository containing UHDMovies, HiAnime, MoviesDrive, StreamFlix, and live IPTV sports extensions.
-              </p>
-            </div>
-            <div style="display:flex; gap:10px; flex-wrap:wrap;">
-              <button
-                type="button"
-                class="btn btn-chocolate"
-                data-copy-url="https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/repo.json"
-              >
-                Copy CloudStream Repo URL
-              </button>
-              <a
-                href="https://github.com/phisher98/phisher-nuvio-providers"
-                target="_blank"
-                rel="noopener"
-                class="btn btn-ghost"
-              >
-                View GitHub Repo ↗
-              </a>
-            </div>
-          </div>
-
-          <div class="addon-nexus-card white-variant">
-            <div>
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                <span class="chip chip-chocolate">500+ ADDONS DIRECTORY</span>
-                <span class="overline-text" style="color:var(--color-chocolate-deep);">STREMIO-ADDONS.NET</span>
-              </div>
-              <h3 style="font-family:var(--font-tall); font-size:38px; line-height:1; margin-bottom:10px;">
-                Official Stremio Addons Library
-              </h3>
-              <p style="font-size:14px; color:#374151;">
-                Explore 500+ community-curated Stremio addons fully compatible with Nuvio—covering movies, anime, live sports IPTV, subtitles, and Trakt/IMDB catalogs.
-              </p>
-            </div>
-            <div style="display:flex; gap:10px; flex-wrap:wrap;">
-              <a
-                href="https://stremio-addons.net/"
-                target="_blank"
-                rel="noopener"
-                class="btn btn-blue"
-              >
-                Browse 500+ Addons (stremio-addons.net) ↗
-              </a>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <!-- Toast Notification -->
-  <div class="toast-banner" id="toastBanner" hidden>Manifest URL copied to clipboard!</div>
-
-  <!-- Custom Manifest Installer Modal -->
-  <div class="modal-backdrop" id="manifestModal" hidden aria-hidden="true">
-    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="manifestTitle">
-      <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:16px; margin-bottom:20px; border-bottom:1px solid rgba(255,255,255,0.15);">
-        <span class="chip chip-chocolate">CUSTOM REPOSITORY INSTALLER</span>
-        <button type="button" class="btn btn-ghost" id="closeManifestModalBtn">Close ×</button>
-      </div>
-      <h3 id="manifestTitle" style="font-family:var(--font-tall); font-size:36px; margin-bottom:8px;">
-        Install Nuvio or Stremio Manifest
-      </h3>
-      <p style="font-size:14px; color:rgba(255,255,255,0.75); margin-bottom:20px;">
-        Paste any Nuvio `manifest.json` URL or Stremio addon link below to mount its scrapers directly into your Nuvio Web session.
-      </p>
-      <form id="customManifestForm" style="display:flex; flex-direction:column; gap:14px;">
-        <div>
-          <label for="customPluginName" class="overline-text" style="display:block; margin-bottom:6px;">REPOSITORY NAME</label>
-          <input type="text" id="customPluginName" class="input-control" placeholder="e.g. Comet Debrid / MediaFusion Sports" required />
-        </div>
-        <div>
-          <label for="customPluginUrl" class="overline-text" style="display:block; margin-bottom:6px;">MANIFEST JSON URL</label>
-          <input type="url" id="customPluginUrl" class="input-control" placeholder="https://.../manifest.json" required />
-        </div>
-        <button type="submit" class="btn btn-blue btn-full">Mount Repository in Nuvio →</button>
-      </form>
-    </div>
+      <div id="context-body" class="context-body"></div>
+    </aside>
   </div>
 
-  <!-- My Nuvio Hub (Installed Plugins & Watchlist Modal) -->
-  <div class="modal-backdrop" id="hubModal" hidden aria-hidden="true">
-    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="hubTitle">
-      <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:16px; margin-bottom:20px; border-bottom:1px solid rgba(255,255,255,0.15);">
-        <span class="chip chip-blue">MY NUVIO NEXUS</span>
-        <button type="button" class="btn btn-ghost" id="closeHubModalBtn">Close ×</button>
+  <!-- Persistent Bottom Mini-Player -->
+  <footer class="mini-player" aria-label="Now playing controls">
+    <div class="mini-track">
+      <button type="button" id="mini-open-player-art" class="mini-artwork-btn" aria-label="Open full player">
+        <img id="mini-art" src="" alt="" width="52" height="52" />
+      </button>
+      <div class="mini-meta">
+        <button type="button" id="mini-open-player-title" class="mini-title-btn">Solstice in F Minor</button>
+        <span id="mini-artist" class="mini-artist">Clara Vane &amp; Oslo Chamber Ensemble</span>
       </div>
-      <h3 id="hubTitle" style="font-family:var(--font-tall); font-size:36px; margin-bottom:14px;">
-        Active Plugins &amp; Saved Watchlist
-      </h3>
-      <div id="hubWatchlistContainer" style="margin-bottom:24px;"></div>
-      <div id="hubPluginsContainer"></div>
+      <button type="button" id="mini-save-btn" class="row-action-btn" aria-label="Save current track to Library" title="Save to Library">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 20.5s-7-4.4-9-8.8C1.5 8.4 3.5 5 6.8 5c1.8 0 3.2 1 3.9 2.1h2.6C14 6 15.4 5 17.2 5c3.3 0 5.3 3.4 3.8 6.7-2 4.4-9 8.8-9 8.8z"/></svg>
+      </button>
     </div>
-  </div>
 
-  <!-- Monumental Editorial Footer -->
-  <footer class="site-footer">
-    <div class="container">
-      <div class="footer-giant-brand">
-        Nuvio<span style="color:var(--color-chocolate-light);">.</span>Stream
+    <div class="mini-center">
+      <div class="transport-row">
+        <button type="button" id="mini-prev-btn" class="transport-btn" aria-label="Previous track">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 6h2v12H6V6zm3.5 6l8.5 6V6l-8.5 6z"/></svg>
+        </button>
+        <button type="button" id="mini-play-btn" class="transport-play" aria-label="Play">
+          <svg id="mini-play-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <button type="button" id="mini-next-btn" class="transport-btn" aria-label="Next track">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        </button>
+        <button type="button" id="mini-expand-mobile-btn" class="transport-btn" aria-label="Open full player" title="Open full player">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+        </button>
       </div>
 
-      <div class="footer-top">
-        <div>
-          <p style="font-size:14px; color:rgba(255,255,255,0.72); max-width:340px;">
-            Next-generation open streaming &amp; live sports platform powered by community Nuvio plugins and Stremio addons. Editorial design inspired by Follow.Art.
-          </p>
-        </div>
+      <div class="scrubber-row">
+        <span id="mini-elapsed" class="time-label">0:00</span>
+        <input type="range" id="mini-scrubber" class="range-slider" min="0" max="100" step="0.1" value="0" aria-label="Seek playback position" />
+        <span id="mini-remaining" class="time-label time-label--end">-0:00</span>
+      </div>
+    </div>
 
-        <div class="footer-col">
-          <span class="overline-text">STREAMING HUB</span>
-          <a href="#theater" class="footer-link">Multi-Scraper Theater</a>
-          <a href="#sports-arena" class="footer-link">Live Sports Arena (60fps)</a>
-          <a href="#cinema-vault" class="footer-link">4K Movies &amp; Series</a>
-          <a href="#cinema-vault" class="footer-link">Anime Vault (HiAnime)</a>
-        </div>
+    <div class="mini-right">
+      <button type="button" id="mini-quality-btn" class="quality-badge quality-badge--lossless quality-badge--interactive" aria-label="Open Audio Signal Path details">
+        <span id="mini-quality-text">Lossless</span>
+      </button>
 
-        <div class="footer-col">
-          <span class="overline-text">NUVIOPLUGIN.COM REPOS</span>
-          <a href="#plugin-connectory" class="footer-link">Yoru (26 Scrapers)</a>
-          <a href="#plugin-connectory" class="footer-link">D3adlyRocket (45 Scrapers)</a>
-          <a href="#plugin-connectory" class="footer-link">Michat88 &amp; Idlix (30 Scrapers)</a>
-          <a href="#plugin-connectory" class="footer-link">MoonCrown &amp; Gowaru</a>
-        </div>
-
-        <div class="footer-col">
-          <span class="overline-text">STREMIO ADDONS</span>
-          <a href="https://pengu.uk/" target="_blank" rel="noopener" class="footer-link">Pengu (Staff Pick)</a>
-          <a href="https://torrentio.strem.fun/configure" target="_blank" rel="noopener" class="footer-link">Torrentio</a>
-          <a href="https://hd.plavio.site/configure" target="_blank" rel="noopener" class="footer-link">Plavio HD</a>
-          <a href="https://aiometadata.elfhosted.com/configure/" target="_blank" rel="noopener" class="footer-link">AIOMetadata</a>
-        </div>
+      <div class="volume-group">
+        <button type="button" id="mini-mute-btn" class="row-action-btn" aria-label="Mute or unmute audio">
+          <svg id="mini-vol-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+        </button>
+        <input type="range" id="mini-volume" class="range-slider" min="0" max="1" step="0.01" value="0.85" aria-label="Volume" />
       </div>
 
-      <div class="footer-bottom">
-        <span>© 2026 Nuvio Streaming &amp; Plugin Connectory. Educational &amp; Community Media Center Interface.</span>
-        <span>Palette: Obsidian #09090B • Light Chocolate #C68B59 • Cobalt #2563EB • White #FFFFFF</span>
-      </div>
+      <button type="button" id="mini-fullplayer-btn" class="icon-btn" aria-label="Expand Full Player" title="Full Player">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+      </button>
     </div>
   </footer>
 
-  <script src="app.js"></script>
+  <!-- Mobile Bottom Navigation (5 Destinations, 48px+ touch targets) -->
+  <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
+    <a href="#/home" class="mobile-nav-btn is-active" data-route="home">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+      <span>Home</span>
+    </a>
+    <a href="#/discover" class="mobile-nav-btn" data-route="discover">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><polygon points="10,14 15,9 14,14 9,15"/></svg>
+      <span>Discover</span>
+    </a>
+    <a href="#/search" class="mobile-nav-btn" data-route="search">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
+      <span>Search</span>
+    </a>
+    <a href="#/library" class="mobile-nav-btn" data-route="library">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19V5M9 19V5M14 5l6 14"/></svg>
+      <span>Library</span>
+    </a>
+    <a href="#/profile" class="mobile-nav-btn" data-route="profile">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M5 20c1.5-3.5 4.2-5 7-5s5.5 1.5 7 5"/></svg>
+      <span>Profile</span>
+    </a>
+  </nav>
+
+  <!-- Full Player — Signature Experience (Section 8) -->
+  <section id="full-player" class="full-player-backdrop" role="dialog" aria-modal="true" aria-label="Full Player" aria-hidden="true">
+    <div class="full-player-ambient" aria-hidden="true"></div>
+
+    <header class="full-player-top">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <svg class="brand-glyph" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="16" cy="16" r="13.5" opacity="0.38" />
+          <circle cx="16" cy="16" r="9" />
+          <circle cx="16" cy="16" r="2.6" fill="currentColor" stroke="none" />
+        </svg>
+        <div>
+          <span class="micro-label">AUREON Listening Chamber</span>
+          <p id="fp-state-text" style="margin:0;font-size:0.8rem;color:var(--text-secondary);">Ready — Direct HTMLMediaElement Path</p>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button type="button" id="fp-signal-btn" class="quality-badge quality-badge--lossless quality-badge--interactive">
+          <span id="fp-quality-badge-text">Playing in Lossless • 24-bit / 48 kHz</span>
+        </button>
+        <button type="button" id="fp-close-btn" class="icon-btn" aria-label="Close full player (Escape)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="full-player-grid">
+      <!-- Left: Artwork Canvas -->
+      <div class="fp-artwork-col">
+        <div class="fp-artwork-box">
+          <img id="fp-artwork" src="" alt="" width="420" height="420" />
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.78rem;color:var(--text-muted);">
+          <span id="fp-album-title">Album</span>
+          <span id="fp-source-spec" class="tabular">24-bit / 48 kHz PCM WAV</span>
+        </div>
+      </div>
+
+      <!-- Center: Identity, Transport, Progress & Secondary Actions -->
+      <div class="fp-center-col">
+        <div class="fp-track-header">
+          <span class="micro-label" id="fp-genre-label">Chamber Acoustic</span>
+          <h2 class="fp-title" id="fp-title">Solstice in F Minor</h2>
+          <p class="fp-artist" id="fp-artist">Clara Vane &amp; Oslo Chamber Ensemble</p>
+        </div>
+
+        <div class="fp-scrubber-block">
+          <input type="range" id="fp-scrubber" class="range-slider" min="0" max="100" step="0.1" value="0" aria-label="Seek track position" />
+          <div class="fp-time-row">
+            <span id="fp-elapsed">0:00</span>
+            <span id="fp-status-pill" style="color:var(--accent);">Verified Master</span>
+            <span id="fp-remaining">-0:00</span>
+          </div>
+        </div>
+
+        <div class="fp-transport">
+          <button type="button" id="fp-prev-btn" class="transport-btn" aria-label="Previous track">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 6h2v12H6V6zm3.5 6l8.5 6V6l-8.5 6z"/></svg>
+          </button>
+          <button type="button" id="fp-play-btn" class="transport-play" aria-label="Play or pause">
+            <svg id="fp-play-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          </button>
+          <button type="button" id="fp-next-btn" class="transport-btn" aria-label="Next track">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px;">
+          <button type="button" id="fp-save-btn" class="btn btn--secondary">Save Track</button>
+          <button type="button" id="fp-open-signal-btn" class="btn btn--secondary">Audio Signal Path</button>
+          <button type="button" id="fp-open-album-btn" class="btn btn--tertiary">Go to Release</button>
+        </div>
+      </div>
+
+      <!-- Right: Lyrics / Liner Notes / Signal Path / Queue -->
+      <div class="fp-right-col">
+        <div class="context-tabs" role="tablist" aria-label="Full player companion panel">
+          <button type="button" class="context-tab is-active" data-fp-tab="lyrics">Lyrics &amp; Score</button>
+          <button type="button" class="context-tab" data-fp-tab="credits">Credits</button>
+          <button type="button" class="context-tab" data-fp-tab="queue">Up Next</button>
+        </div>
+        <div id="fp-panel-body" class="fp-panel-body"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Audio Signal Path Dialog (Section 9) -->
+  <div id="signal-dialog" class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="signal-dialog-title" hidden>
+    <div class="dialog-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div>
+          <span class="micro-label">Signal Provenance &amp; Output Path</span>
+          <h2 id="signal-dialog-title" class="section-title" style="margin-top:2px;">Audio Signal Path</h2>
+        </div>
+        <button type="button" id="close-signal-dialog" class="icon-btn" aria-label="Close Audio Signal Path dialog">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div id="signal-dialog-content" style="display:flex;flex-direction:column;gap:12px;"></div>
+    </div>
+  </div>
+
+  <!-- Polite Toast Feedback -->
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+  <script src="app.js" defer></script>
 </body>
 </html>
