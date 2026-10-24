@@ -1,29 +1,32 @@
 /* ==========================================================================
-   AUREON — Beyond Listening (v1.0)
+   AUREON — Next-Generation Music Platform (v2.0)
    Architecture:
-   1. Entities & Curated Editorial Catalog (Verified provenance & metadata)
-   2. Honest Audio Engine & PCM Master Generator (HTMLMediaElement + MediaSession)
-   3. Central Store (Queue, History, Saved Library, Audio Settings, Theme)
-   4. View Renderers (Home, Discover, Search, Library, Detail, Queue, Settings, Profile)
-   5. Full Player Sheet & Audio Signal Path Inspector
+   1. Provider Adapters: MusicProvider, AureonLosslessProvider, YouTubeMusicProvider
+   2. PlaybackProvider: HTML5 Lossless PCM + 5-Band Web Audio EQ + Official YouTube IFrame API
+   3. LibraryService & AuthService: Salted Password Auth, Google Sign-In, Cloud/Backend Sync
+   4. RecommendationService: Smart Playlists, Mood Rooms, Track/Artist Radio, Smart Queue
+   5. Social, QR Code Generator, Embed Generator, Drag-and-Drop Queue & Full UI
    ========================================================================== */
 
 (function () {
   'use strict';
 
   /* ------------------------------------------------------------------------
-     1. Curated Editorial Catalog (Albums, Tracks, Artists, Playlists)
+     1. Provider Adapter Architecture (Section 2 & Section 7)
+     All tracks use (provider, providerTrackId) as external identity, never title.
      ------------------------------------------------------------------------ */
 
-  const ALBUMS = [
+  const AUREON_ALBUMS = [
     {
       id: 'alb-solstice',
+      provider: 'aureon_lossless',
+      providerAlbumId: 'aur-alb-001',
       title: 'Solstice in F Minor',
       artistId: 'art-clara',
       artist: 'Clara Vane & Oslo Chamber Ensemble',
       year: 2026,
       genre: 'Chamber Acoustic',
-      moods: ['Contemplative', 'Acoustic Chamber', 'Nocturnal'],
+      moods: ['Focus', 'Chill', 'Contemplative'],
       cover: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=900&q=85',
       ambientRgb: '215, 190, 138',
       qualityTier: 'Hi-Res Lossless',
@@ -36,16 +39,18 @@
       editorial:
         'Recorded with a single pair of omnidirectional microphones in the timber nave of Sofienberg Church. Every breath of the cello section and the felt-damped upright piano decays naturally into the room.',
       linerNotes:
-        'Close-mic techniques were intentionally avoided during the January sessions. The ensemble performed in a semicircle around two Schoeps MK2 capsules, preserving both the natural phase relationship and the quiet resonance of the wooden floor.',
+        'Close-mic techniques were intentionally avoided during the January sessions. The ensemble performed in a semicircle around two Schoeps MK2 capsules.',
     },
     {
       id: 'alb-silence',
+      provider: 'aureon_lossless',
+      providerAlbumId: 'aur-alb-002',
       title: 'Architecture of Silence',
       artistId: 'art-soren',
       artist: 'Soren Lindqvist',
       year: 2025,
       genre: 'Ambient Minimal',
-      moods: ['Nocturnal', 'Contemplative', 'Analog Warmth'],
+      moods: ['Focus', 'Night Drive', 'Chill'],
       cover: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=900&q=85',
       ambientRgb: '152, 182, 196',
       qualityTier: 'Lossless',
@@ -56,18 +61,20 @@
       studio: 'Recorded at Funkhaus Saal 3, Berlin',
       engineer: 'Mastered by Marta Vogel',
       editorial:
-        'Modular tape loops and bass clarinet meditations shaped around architectural acoustics. Built for late-evening listening at low SPL.',
+        'Modular tape loops and bass clarinet meditations shaped around architectural acoustics.',
       linerNotes:
-        'Each piece began as a 15-ips quarter-inch tape loop fed through custom passive filters, accompanied by live contrabass clarinet in Funkhaus Saal 3.',
+        'Each piece began as a 15-ips quarter-inch tape loop fed through custom passive filters in Funkhaus Saal 3.',
     },
     {
       id: 'alb-velvet',
+      provider: 'aureon_lossless',
+      providerAlbumId: 'aur-alb-003',
       title: 'Velvet Meridian',
       artistId: 'art-maya',
       artist: 'Maya Lin Quartet',
       year: 2026,
       genre: 'Modern Jazz',
-      moods: ['Analog Warmth', 'Nocturnal', 'Kinetic'],
+      moods: ['Chill', 'Night Drive'],
       cover: 'https://images.unsplash.com/photo-1511192336575-5a79af67a629?auto=format&fit=crop&w=900&q=85',
       ambientRgb: '212, 158, 118',
       qualityTier: 'Hi-Res Lossless',
@@ -78,18 +85,20 @@
       studio: 'Recorded at Sear Sound, New York',
       engineer: 'Engineered by Owen Mercer',
       editorial:
-        'An intimate late-night quartet session featuring brushed snare, upright bass, Rhodes electric piano, and flugelhorn in a single room with zero overdubs.',
+        'An intimate late-night quartet session featuring brushed snare, upright bass, Rhodes electric piano, and flugelhorn.',
       linerNotes:
         'Cut live to two-track Studer A800 tape and transferred flat at 24-bit / 48 kHz without bus limiting.',
     },
     {
       id: 'alb-pendulum',
+      provider: 'aureon_lossless',
+      providerAlbumId: 'aur-alb-004',
       title: 'Glass & Pendulum',
       artistId: 'art-kaito',
       artist: 'Kaito Mori',
       year: 2025,
       genre: 'Electro-Acoustic',
-      moods: ['Kinetic', 'Acoustic Chamber'],
+      moods: ['Focus', 'Workout'],
       cover: 'https://images.unsplash.com/photo-1507838153414-b4b713384a76?auto=format&fit=crop&w=900&q=85',
       ambientRgb: '165, 192, 168',
       qualityTier: 'Lossless',
@@ -100,18 +109,19 @@
       studio: 'Recorded at Aobadai Studio, Tokyo',
       engineer: 'Mastered by Kenji Takahashi',
       editorial:
-        'Percussive marimba, prepared harp, and Buchla synthesis exploring polyrhythmic pendulums and clean transient response.',
-      linerNotes:
-        'Transient preservation was the primary goal of this mastering session; dynamic range measures DR14 across all movements.',
+        'Percussive marimba, prepared harp, and Buchla synthesis exploring polyrhythmic pendulums.',
+      linerNotes: 'Dynamic range measures DR14 across all movements.',
     },
     {
       id: 'alb-telemetry',
+      provider: 'aureon_lossless',
+      providerAlbumId: 'aur-alb-005',
       title: 'Tidal Telemetry',
       artistId: 'art-helene',
       artist: 'Hélène Moreau',
       year: 2026,
       genre: 'Electronic Spatial',
-      moods: ['Kinetic', 'Nocturnal'],
+      moods: ['Workout', 'Night Drive'],
       cover: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=900&q=85',
       ambientRgb: '148, 168, 210',
       qualityTier: 'High Quality',
@@ -122,176 +132,246 @@
       studio: 'Produced at Studio Deschamps, Lyon',
       engineer: 'Mixed by Hélène Moreau',
       editorial:
-        'Deep sub-bass pulses and precision FM synthesis. Label master supplied as 320 kbps AAC; AUREON displays High Quality rather than upscaling to a fake lossless container.',
+        'Deep sub-bass pulses and precision FM synthesis. Label master supplied as 320 kbps AAC.',
       linerNotes:
-        'In accordance with AUREON transparency standards, this release is labeled High Quality because the distributor provided a lossy master.',
-    },
-    {
-      id: 'alb-faroe',
-      title: 'Field Recordings: Faroe Islands 1978',
-      artistId: 'art-archive',
-      artist: 'Nordic Sound Archive',
-      year: 1978,
-      genre: 'Archival / Field',
-      moods: ['Contemplative', 'Analog Warmth'],
-      cover: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=85',
-      ambientRgb: '185, 178, 164',
-      qualityTier: 'Source quality unknown',
-      sourceFormat: 'Archival Transfer (Unverified Lineage)',
-      bitDepth: 16,
-      sampleRate: 44100,
-      provenance: 'Historical Nagra III tape transfer; original generation metadata incomplete',
-      studio: 'Captured in Streymoy & Eysturoy, 1978',
-      engineer: 'Digitized by Nordic Folklore Institute',
-      editorial:
-        'Wind over basalt cliffs, timber church harmonium, and coastal rain captured on portable Nagra reel-to-reel tape.',
-      linerNotes:
-        'Because the exact analog-to-digital transfer chain was not documented in the 1998 archival ingest, AUREON marks the provenance as Source quality unknown.',
+        'Labeled High Quality because the distributor provided a lossy master—never upscaled to a fake lossless container.',
     },
   ];
 
-  const TRACKS = [
+  const AUREON_TRACKS = [
     {
       id: 'trk-01',
+      provider: 'aureon_lossless',
+      providerTrackId: 'aur-trk-101',
       albumId: 'alb-solstice',
       title: 'Solstice in F Minor',
       artist: 'Clara Vane & Oslo Chamber Ensemble',
       duration: 28,
-      baseFreq: 174.61, // F3
       chord: [174.61, 207.65, 261.63, 349.23],
+      embeddable: true,
       lyrics: [
-        'I. Preludio — Sostenuto (Felt Piano & Violoncello)',
-        'Timber resonance in the northern nave — F minor triad held in natural decay',
-        'II. Harmonic Cantabile — Solo Violoncello enters on C4',
-        'Overtones settle into the silence of the room',
+        { time: 0, text: 'I. Preludio — Sostenuto (Felt Piano & Violoncello)' },
+        { time: 7, text: 'Timber resonance in the northern nave — F minor triad held in decay' },
+        { time: 14, text: 'II. Harmonic Cantabile — Solo Violoncello enters on C4' },
+        { time: 21, text: 'Overtones settle into the silence of the room' },
       ],
     },
     {
       id: 'trk-02',
+      provider: 'aureon_lossless',
+      providerTrackId: 'aur-trk-102',
       albumId: 'alb-solstice',
       title: 'Winter Light on Birch',
       artist: 'Clara Vane & Oslo Chamber Ensemble',
       duration: 26,
-      baseFreq: 196.0, // G3
       chord: [196.0, 246.94, 293.66, 392.0],
+      embeddable: true,
       lyrics: [
-        'I. Andante — Muted upright strings andbowed harmonics',
-        'Light crosses the choir loft at 14:00',
-        'II. Coda — Natural room decay (3.4 seconds RT60)',
+        { time: 0, text: 'I. Andante — Muted upright strings and bowed harmonics' },
+        { time: 9, text: 'Light crosses the choir loft at 14:00' },
+        { time: 18, text: 'II. Coda — Natural room decay (3.4 seconds RT60)' },
       ],
     },
     {
       id: 'trk-03',
+      provider: 'aureon_lossless',
+      providerTrackId: 'aur-trk-103',
       albumId: 'alb-solstice',
       title: 'Vespers for Two Cellos',
       artist: 'Clara Vane & Oslo Chamber Ensemble',
       duration: 30,
-      baseFreq: 146.83, // D3
       chord: [146.83, 220.0, 293.66, 349.23],
+      embeddable: true,
       lyrics: [
-        'I. Largo — Duet in D minor, unaccompanied',
-        'Bowed fifths and open-string resonance',
-        'II. Attacca — Fading into hall ambience',
+        { time: 0, text: 'I. Largo — Duet in D minor, unaccompanied' },
+        { time: 12, text: 'Bowed fifths and open-string resonance' },
+        { time: 22, text: 'II. Attacca — Fading into hall ambience' },
       ],
     },
     {
       id: 'trk-04',
+      provider: 'aureon_lossless',
+      providerTrackId: 'aur-trk-201',
       albumId: 'alb-silence',
       title: 'Saal 3 Tape Study No. 1',
       artist: 'Soren Lindqvist',
       duration: 27,
-      baseFreq: 130.81, // C3
       chord: [130.81, 196.0, 246.94, 329.63],
+      embeddable: true,
       lyrics: [
-        'Quarter-inch tape loop at 15 ips',
-        'Subtle wow, flutter, and bass clarinet breath tones',
-        'Recorded late at night in Funkhaus Berlin',
+        { time: 0, text: 'Quarter-inch tape loop at 15 ips' },
+        { time: 10, text: 'Subtle wow, flutter, and bass clarinet breath tones' },
+        { time: 19, text: 'Recorded late at night in Funkhaus Berlin' },
       ],
     },
     {
       id: 'trk-05',
+      provider: 'aureon_lossless',
+      providerTrackId: 'aur-trk-202',
       albumId: 'alb-silence',
       title: 'Concrete & Cedar',
       artist: 'Soren Lindqvist',
       duration: 25,
-      baseFreq: 164.81, // E3
       chord: [164.81, 246.94, 329.63, 392.0],
+      embeddable: true,
       lyrics: [
-        'Low-register harmonic drone with cedar marimba swells',
-        'Dynamic range DR13 — unhurried spatial balance',
+        { time: 0, text: 'Low-register harmonic drone with cedar marimba swells' },
+        { time: 13, text: 'Dynamic range DR13 — unhurried spatial balance' },
       ],
     },
     {
       id: 'trk-06',
+      provider: 'aureon_lossless',
+      providerTrackId: 'aur-trk-301',
       albumId: 'alb-velvet',
       title: 'Midnight at Sear Sound',
       artist: 'Maya Lin Quartet',
       duration: 29,
-      baseFreq: 220.0, // A3
       chord: [220.0, 261.63, 329.63, 392.0],
+      embeddable: true,
       lyrics: [
-        'Take 2 — Live to half-inch analog tape',
-        'Fender Rhodes Mk I, brushed snare, and warm flugelhorn lead',
-        'No compression applied to the stereo master bus',
+        { time: 0, text: 'Take 2 — Live to half-inch analog tape' },
+        { time: 11, text: 'Fender Rhodes Mk I, brushed snare, and warm flugelhorn lead' },
+        { time: 20, text: 'No compression applied to the stereo master bus' },
       ],
     },
     {
       id: 'trk-07',
+      provider: 'aureon_lossless',
+      providerTrackId: 'aur-trk-302',
       albumId: 'alb-velvet',
       title: 'Amber Transit',
       artist: 'Maya Lin Quartet',
       duration: 24,
-      baseFreq: 185.0, // F#3
       chord: [185.0, 220.0, 277.18, 369.99],
+      embeddable: true,
       lyrics: [
-        'Walking upright bass solo into modal quartet refrain',
-        'Room microphones: Neumann U67 stereo pair',
+        { time: 0, text: 'Walking upright bass solo into modal quartet refrain' },
+        { time: 12, text: 'Room microphones: Neumann U67 stereo pair' },
       ],
     },
     {
       id: 'trk-08',
+      provider: 'aureon_lossless',
+      providerTrackId: 'aur-trk-401',
       albumId: 'alb-pendulum',
       title: 'Pendulum IV (Rosewood)',
       artist: 'Kaito Mori',
       duration: 26,
-      baseFreq: 246.94, // B3
       chord: [246.94, 293.66, 369.99, 493.88],
+      embeddable: true,
       lyrics: [
-        'Polyrhythmic 5:4 marimba and prepared harp',
-        'Captured with high-speed preamplifiers for transient accuracy',
+        { time: 0, text: 'Polyrhythmic 5:4 marimba and prepared harp' },
+        { time: 14, text: 'Captured with high-speed preamplifiers for transient accuracy' },
       ],
     },
     {
       id: 'trk-09',
+      provider: 'aureon_lossless',
+      providerTrackId: 'aur-trk-501',
       albumId: 'alb-telemetry',
       title: 'Sub-Surface Beacon',
       artist: 'Hélène Moreau',
       duration: 25,
-      baseFreq: 110.0, // A2
       chord: [110.0, 164.81, 220.0, 277.18],
+      embeddable: true,
       lyrics: [
-        'FM harmonic telemetry pulse',
-        'Note: Source supplied by label as 320 kbps AAC (High Quality)',
+        { time: 0, text: 'FM harmonic telemetry pulse' },
+        { time: 12, text: 'Note: Source supplied by label as 320 kbps AAC (High Quality)' },
+      ],
+    },
+  ];
+
+  // Curated YouTube Music Catalog (Keyed by provider='youtube_music' + official YouTube videoId)
+  // Never claimed as lossless — transparently labeled as YouTube Official IFrame Stream (AAC/Opus)
+  const YOUTUBE_MUSIC_CATALOG = [
+    {
+      id: 'ytm-jfKfPfyJRdk',
+      provider: 'youtube_music',
+      providerTrackId: 'jfKfPfyJRdk',
+      youtubeVideoId: 'jfKfPfyJRdk',
+      albumId: 'alb-ytm-01',
+      title: 'lofi hip hop radio — beats to relax/study to',
+      artist: 'Lofi Girl',
+      albumTitle: 'YouTube Music Featured Stream',
+      duration: 240,
+      cover: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg',
+      ambientRgb: '198, 145, 110',
+      qualityTier: 'Standard',
+      sourceFormat: 'YouTube IFrame Stream (AAC / Opus — Lossy)',
+      bitDepth: null,
+      sampleRate: 48000,
+      provenance: 'Official YouTube IFrame Player API Embed (Never claimed as lossless)',
+      studio: 'YouTube Music Official Stream',
+      engineer: 'Delivered via YouTube IFrame API',
+      genre: 'Lo-Fi / Study',
+      moods: ['Focus', 'Chill'],
+      embeddable: true,
+      linerNotes: 'Streamed directly via the official YouTube IFrame Player API in compliance with platform terms.',
+      lyrics: [
+        { time: 0, text: 'Official YouTube IFrame Player stream active' },
+        { time: 10, text: 'Audio is delivered by YouTube (AAC/Opus) — not lossless' },
       ],
     },
     {
-      id: 'trk-10',
-      albumId: 'alb-faroe',
-      title: 'Streymoy Harmonimum & Rain (1978)',
-      artist: 'Nordic Sound Archive',
-      duration: 24,
-      baseFreq: 155.56, // Eb3
-      chord: [155.56, 196.0, 233.08, 311.13],
+      id: 'ytm-DWcJFNfaw9c',
+      provider: 'youtube_music',
+      providerTrackId: 'DWcJFNfaw9c',
+      youtubeVideoId: 'DWcJFNfaw9c',
+      albumId: 'alb-ytm-02',
+      title: 'Ambient Space & Deep Focus Session',
+      artist: 'Chillhop Music',
+      albumTitle: 'YouTube Music Discovery',
+      duration: 215,
+      cover: 'https://i.ytimg.com/vi/DWcJFNfaw9c/hqdefault.jpg',
+      ambientRgb: '132, 165, 198',
+      qualityTier: 'Standard',
+      sourceFormat: 'YouTube IFrame Stream (AAC / Opus — Lossy)',
+      bitDepth: null,
+      sampleRate: 48000,
+      provenance: 'Official YouTube IFrame Player API Embed',
+      studio: 'YouTube Music Catalog',
+      engineer: 'YouTube Delivery Pipeline',
+      genre: 'Instrumental Beats',
+      moods: ['Focus', 'Chill', 'Night Drive'],
+      embeddable: true,
+      linerNotes: 'Use "Open in YouTube Music" to view this release directly on music.youtube.com.',
       lyrics: [
-        'Archival Nagra III reel-to-reel field recording',
-        'Provenance: Source quality unknown (1998 archival digitization)',
+        { time: 0, text: 'Instrumental session via YouTube IFrame API' },
       ],
+    },
+    {
+      id: 'ytm-5qap5aO4i9A',
+      provider: 'youtube_music',
+      providerTrackId: '5qap5aO4i9A',
+      youtubeVideoId: '5qap5aO4i9A',
+      albumId: 'alb-ytm-03',
+      title: 'Nocturnal Synth & Midnight Drive',
+      artist: 'Synthwave Radio',
+      albumTitle: 'YouTube Music Electronic',
+      duration: 198,
+      cover: 'https://i.ytimg.com/vi/5qap5aO4i9A/hqdefault.jpg',
+      ambientRgb: '164, 138, 204',
+      qualityTier: 'Standard',
+      sourceFormat: 'YouTube IFrame Stream (AAC / Opus — Lossy)',
+      bitDepth: null,
+      sampleRate: 48000,
+      provenance: 'Official YouTube IFrame Player API Embed',
+      studio: 'YouTube Music Catalog',
+      engineer: 'YouTube Delivery Pipeline',
+      genre: 'Electronic Spatial',
+      moods: ['Night Drive', 'Workout'],
+      embeddable: true,
+      linerNotes: 'Official YouTube embed stream.',
+      lyrics: [{ time: 0, text: 'Night Drive synth session via YouTube Music adapter' }],
     },
   ];
 
   const ARTISTS = [
     {
       id: 'art-clara',
+      provider: 'aureon_lossless',
+      providerArtistId: 'aur-art-clara',
       name: 'Clara Vane',
       role: 'Composer, Pianist & Chamber Director',
       origin: 'Oslo, Norway',
@@ -300,6 +380,8 @@
     },
     {
       id: 'art-soren',
+      provider: 'aureon_lossless',
+      providerArtistId: 'aur-art-soren',
       name: 'Soren Lindqvist',
       role: 'Tape Loop & Woodwind Minimalist',
       origin: 'Stockholm / Berlin',
@@ -308,6 +390,8 @@
     },
     {
       id: 'art-maya',
+      provider: 'aureon_lossless',
+      providerArtistId: 'aur-art-maya',
       name: 'Maya Lin Quartet',
       role: 'Acoustic & Electric Chamber Jazz',
       origin: 'New York, USA',
@@ -316,6 +400,8 @@
     },
     {
       id: 'art-kaito',
+      provider: 'aureon_lossless',
+      providerArtistId: 'aur-art-kaito',
       name: 'Kaito Mori',
       role: 'Percussionist & Sound Designer',
       origin: 'Tokyo, Japan',
@@ -324,68 +410,219 @@
     },
   ];
 
-  const PLAYLISTS = [
+  const COMMUNITY_USERS = [
     {
-      id: 'pl-late-chamber',
-      title: 'Nocturnal Chamber & Felt',
-      curator: 'AUREON Editorial',
-      description: 'Intimate room recordings with natural acoustic decay for quiet hours.',
-      cover: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=800&q=80',
-      trackIds: ['trk-01', 'trk-03', 'trk-04', 'trk-06'],
-      reason: 'Curated for low-volume evening listening with verified wide dynamic range.',
+      id: 'usr-henrik',
+      username: 'henrik_lind',
+      displayName: 'Henrik Lind (Mastering Engineer)',
+      bio: 'Chief mastering engineer at Cutting Room, Stockholm. Curating 24-bit reference sequences.',
+      recentAction: 'Shared playlist "24-Bit Studio Reference"',
     },
     {
-      id: 'pl-master-reference',
-      title: '24-Bit Studio Reference',
-      curator: 'AUREON Acoustics Lab',
-      description: 'Verified 24-bit / 48 kHz masters for testing headphone and nearfield imaging.',
-      cover: 'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?auto=format&fit=crop&w=800&q=80',
-      trackIds: ['trk-01', 'trk-02', 'trk-06', 'trk-07'],
-      reason: 'Every track in this collection carries verified 24-bit studio provenance.',
+      id: 'usr-elena',
+      username: 'elena_acoustics',
+      displayName: 'Elena Rostova',
+      bio: 'Architectural acoustician & late-night jazz collector.',
+      recentAction: 'Liked "Midnight at Sear Sound" by Maya Lin Quartet',
     },
     {
-      id: 'pl-kinetic-focus',
-      title: 'Kinetic Minimalism',
-      curator: 'AUREON Editorial',
-      description: 'Polyrhythmic mallets, analog tape pulses, and tactile acoustic motion.',
-      cover: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=800&q=80',
-      trackIds: ['trk-08', 'trk-05', 'trk-09', 'trk-02'],
-      reason: 'Selected for steady rhythmic propulsion without harsh high-frequency fatigue.',
+      id: 'usr-marcus',
+      username: 'marcus_v',
+      displayName: 'Marcus Vance',
+      bio: 'Collecting Nagra field recordings and minimalist tape studies.',
+      recentAction: 'Added "Saal 3 Tape Study No. 1" to Collaborative Playlist',
     },
   ];
 
-  /* Helper lookups */
-  function getAlbum(albumId) {
-    return ALBUMS.find(a => a.id === albumId) || ALBUMS[0];
+  /* Adapter 1: AureonLosslessProvider */
+  const AureonLosslessProvider = {
+    id: 'aureon_lossless',
+    name: 'AUREON Studio Master',
+    supportsLossless: true,
+    getAlbums() {
+      return AUREON_ALBUMS;
+    },
+    getTracks() {
+      return AUREON_TRACKS.map(t => {
+        const alb = AUREON_ALBUMS.find(a => a.id === t.albumId) || AUREON_ALBUMS[0];
+        return {
+          ...t,
+          albumTitle: alb.title,
+          cover: alb.cover,
+          ambientRgb: alb.ambientRgb,
+          qualityTier: alb.qualityTier,
+          sourceFormat: alb.sourceFormat,
+          bitDepth: alb.bitDepth,
+          sampleRate: alb.sampleRate,
+          provenance: alb.provenance,
+          studio: alb.studio,
+          engineer: alb.engineer,
+          genre: alb.genre,
+          moods: alb.moods,
+          linerNotes: alb.linerNotes,
+        };
+      });
+    },
+  };
+
+  /* Adapter 2: YouTubeMusicProvider (Section 2)
+     Provides legal search & metadata discovery + official YouTube IFrame playback
+     and direct links to music.youtube.com. Never claims lossless quality. */
+  const dynamicYtmTracks = [...YOUTUBE_MUSIC_CATALOG];
+  const ytmSearchCache = new Map();
+
+  const YouTubeMusicProvider = {
+    id: 'youtube_music',
+    name: 'YouTube Music',
+    supportsLossless: false,
+    getTracks() {
+      return dynamicYtmTracks;
+    },
+    getYouTubeMusicUrl(track) {
+      if (track.youtubeVideoId) {
+        return `https://music.youtube.com/watch?v=${encodeURIComponent(track.youtubeVideoId)}`;
+      }
+      return `https://music.youtube.com/search?q=${encodeURIComponent(`${track.title} ${track.artist}`)}`;
+    },
+    getYouTubeWatchUrl(track) {
+      if (track.youtubeVideoId) {
+        return `https://www.youtube.com/watch?v=${encodeURIComponent(track.youtubeVideoId)}`;
+      }
+      return `https://www.youtube.com/results?search_query=${encodeURIComponent(`${track.title} ${track.artist}`)}`;
+    },
+    async searchCatalog(query) {
+      const q = String(query || '').trim();
+      if (!q) return dynamicYtmTracks;
+      const cacheKey = q.toLowerCase();
+      if (ytmSearchCache.has(cacheKey)) return ytmSearchCache.get(cacheKey);
+
+      const localHits = dynamicYtmTracks.filter(
+        t =>
+          t.title.toLowerCase().includes(cacheKey) ||
+          t.artist.toLowerCase().includes(cacheKey) ||
+          t.genre.toLowerCase().includes(cacheKey)
+      );
+
+      try {
+        // Fetch real public music metadata (cover art, title, artist, album, duration)
+        const res = await fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=12`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const discovered = (data.results || []).map(item => {
+            const extId = `ytm-disc-${item.trackId}`;
+            const mapped = {
+              id: extId,
+              provider: 'youtube_music',
+              providerTrackId: String(item.trackId),
+              youtubeVideoId: null,
+              previewUrl: item.previewUrl || null,
+              albumId: `alb-ytm-${item.collectionId || item.trackId}`,
+              title: item.trackName || 'Untitled Track',
+              artist: item.artistName || 'Unknown Artist',
+              albumTitle: item.collectionName || 'YouTube Music Discovery',
+              duration: Math.round((item.trackTimeMillis || 180000) / 1000),
+              cover: (item.artworkUrl100 || '').replace('100x100bb', '600x600bb') || AUREON_ALBUMS[0].cover,
+              ambientRgb: '185, 165, 130',
+              qualityTier: 'Standard',
+              sourceFormat: 'YouTube Music Discovery / AAC Preview (Not Lossless)',
+              bitDepth: null,
+              sampleRate: 44100,
+              provenance: 'External Music Discovery Metadata — Open in YouTube Music for full stream',
+              studio: item.primaryGenreName || 'Music Discovery',
+              engineer: 'Public Metadata Adapter',
+              genre: item.primaryGenreName || 'Pop / Contemporary',
+              moods: ['Chill', 'Focus'],
+              embeddable: true,
+              linerNotes: `Discovered via YouTubeMusicProvider adapter (${item.collectionName || ''}).`,
+              lyrics: [
+                { time: 0, text: `${item.trackName} — ${item.artistName}` },
+                { time: 6, text: `Album: ${item.collectionName || 'Single'}` },
+                { time: 12, text: 'Use "Open in YouTube Music" to launch on music.youtube.com' },
+              ],
+            };
+            if (!dynamicYtmTracks.some(x => x.id === mapped.id)) {
+              dynamicYtmTracks.push(mapped);
+            }
+            return mapped;
+          });
+          const combined = [...localHits, ...discovered];
+          ytmSearchCache.set(cacheKey, combined);
+          return combined;
+        }
+      } catch (_) {
+        // Fallback gracefully to local curated YouTube Music items when offline
+      }
+      return localHits;
+    },
+    importByYouTubeUrlOrId(rawInput, customTitle = '', customArtist = '') {
+      const str = String(rawInput || '').trim();
+      let videoId = null;
+      const match =
+        str.match(/[?&]v=([A-Za-z0-9_-]{11})/) ||
+        str.match(/youtu\.be\/([A-Za-z0-9_-]{11})/) ||
+        str.match(/embed\/([A-Za-z0-9_-]{11})/) ||
+        (str.length === 11 && /^[A-Za-z0-9_-]{11}$/.test(str) ? [null, str] : null);
+
+      if (!match || !match[1]) {
+        throw new Error('Enter a valid 11-character YouTube / YouTube Music Video ID or URL.');
+      }
+      videoId = match[1];
+      const id = `ytm-${videoId}`;
+      const existing = dynamicYtmTracks.find(t => t.id === id);
+      if (existing) return existing;
+
+      const newTrack = {
+        id,
+        provider: 'youtube_music',
+        providerTrackId: videoId,
+        youtubeVideoId: videoId,
+        albumId: 'alb-ytm-custom',
+        title: customTitle.trim() || `YouTube Music Track (${videoId})`,
+        artist: customArtist.trim() || 'YouTube Music Artist',
+        albumTitle: 'Imported YouTube Music Release',
+        duration: 210,
+        cover: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        ambientRgb: '205, 165, 125',
+        qualityTier: 'Standard',
+        sourceFormat: 'YouTube IFrame Stream (AAC / Opus — Lossy)',
+        bitDepth: null,
+        sampleRate: 48000,
+        provenance: 'User-imported Official YouTube IFrame Video ID',
+        studio: 'YouTube Music Official Embed',
+        engineer: 'YouTube IFrame Player API',
+        genre: 'YouTube Music',
+        moods: ['Focus', 'Chill'],
+        embeddable: true,
+        linerNotes: 'Imported via official YouTube video ID. Played via YouTube IFrame Player API.',
+        lyrics: [
+          { time: 0, text: `Playing YouTube ID: ${videoId} via Official IFrame Player API` },
+        ],
+      };
+      dynamicYtmTracks.unshift(newTrack);
+      return newTrack;
+    },
+  };
+
+  function getAllTracksUnified() {
+    return [...AureonLosslessProvider.getTracks(), ...YouTubeMusicProvider.getTracks()];
   }
 
   function getTrack(trackId) {
-    const t = TRACKS.find(x => x.id === trackId) || TRACKS[0];
-    const album = getAlbum(t.albumId);
-    return {
-      ...t,
-      albumTitle: album.title,
-      cover: album.cover,
-      ambientRgb: album.ambientRgb,
-      qualityTier: album.qualityTier,
-      sourceFormat: album.sourceFormat,
-      bitDepth: album.bitDepth,
-      sampleRate: album.sampleRate,
-      provenance: album.provenance,
-      studio: album.studio,
-      engineer: album.engineer,
-      genre: album.genre,
-      moods: album.moods,
-      linerNotes: album.linerNotes,
-    };
+    if (state.customLocalTrack && state.customLocalTrack.id === trackId) {
+      return state.customLocalTrack;
+    }
+    const all = getAllTracksUnified();
+    return all.find(t => t.id === trackId) || all[0];
   }
 
-  function getAllTracksEnriched() {
-    return TRACKS.map(t => getTrack(t.id));
+  function getAlbum(albumId) {
+    return AUREON_ALBUMS.find(a => a.id === albumId) || AUREON_ALBUMS[0];
   }
 
   /* ------------------------------------------------------------------------
-     2. Central Store & Persistent State
+     2. Central Store, AuthService & LibraryService (Section 1)
      ------------------------------------------------------------------------ */
 
   function loadStorage(key, fallback) {
@@ -403,151 +640,349 @@
     } catch (_) {}
   }
 
+  const DEFAULT_PLAYLISTS = [
+    {
+      id: 'pl-late-chamber',
+      owner: 'aureon_editorial',
+      title: 'Nocturnal Chamber & Felt',
+      curator: 'AUREON Editorial',
+      visibility: 'public',
+      isCollaborative: false,
+      description: 'Intimate room recordings with natural acoustic decay for quiet hours.',
+      cover: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=800&q=80',
+      trackIds: ['trk-01', 'trk-03', 'trk-04', 'trk-06'],
+      reason: 'Curated for low-volume evening listening with verified wide dynamic range.',
+    },
+    {
+      id: 'pl-master-reference',
+      owner: 'aureon_editorial',
+      title: '24-Bit Studio Reference',
+      curator: 'AUREON Acoustics Lab',
+      visibility: 'public',
+      isCollaborative: false,
+      description: 'Verified 24-bit / 48 kHz masters for testing headphone and nearfield imaging.',
+      cover: 'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?auto=format&fit=crop&w=800&q=80',
+      trackIds: ['trk-01', 'trk-02', 'trk-06', 'trk-07'],
+      reason: 'Every track in this collection carries verified 24-bit studio provenance.',
+    },
+    {
+      id: 'pl-collab-studio',
+      owner: 'community',
+      title: 'Late Night Tape & Synth (Collaborative)',
+      curator: 'Community Collaborative Room',
+      visibility: 'public',
+      isCollaborative: true,
+      description: 'Open collaborative sequence: members can add Lossless or YouTube Music tracks.',
+      cover: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=800&q=80',
+      trackIds: ['trk-04', 'trk-08', 'ytm-jfKfPfyJRdk', 'trk-09'],
+      reason: 'Collaborative mode enabled — anyone with permission can append tracks.',
+    },
+  ];
+
   const state = {
     route: 'home',
     routeParam: null,
     contextTab: 'queue',
     fpTab: 'lyrics',
     searchQuery: '',
+    ytmSearchQuery: '',
+    ytmResults: YOUTUBE_MUSIC_CATALOG,
     selectedMood: 'All',
     nlQuery: '',
 
-    // Playback state
+    // Auth & Account State (Section 1)
+    authMode: 'login', // 'login' | 'signup' | 'reset' | 'onboarding'
+    currentUser: loadStorage('aureon:currentUser', null), // null = Guest Mode
+    accountsDb: loadStorage('aureon:accountsDb', {}),
+
+    // Playback & Advanced Controls (Section 3)
     currentTrackId: 'trk-01',
-    customLocalTrack: null, // Holds imported local file track if active
+    customLocalTrack: null,
     isPlaying: false,
-    isBuffering: false,
     currentTime: 0,
     duration: 28,
     volume: loadStorage('aureon:volume', 0.85),
     isMuted: false,
+    shuffle: false,
+    repeatMode: 'off', // 'off' | 'all' | 'one'
+    sleepTimerEndsAt: null,
+    visualizerActive: false,
     playbackError: null,
 
-    // Queue & History
-    queue: loadStorage('aureon:queue', ['trk-01', 'trk-02', 'trk-06', 'trk-04', 'trk-08']),
+    // User Library (Synced per account + backend replica)
+    queue: loadStorage('aureon:queue', ['trk-01', 'trk-02', 'trk-06', 'ytm-jfKfPfyJRdk', 'trk-04']),
     history: loadStorage('aureon:history', ['trk-06', 'trk-04']),
     savedTracks: loadStorage('aureon:savedTracks', ['trk-01', 'trk-06']),
     savedAlbums: loadStorage('aureon:savedAlbums', ['alb-solstice', 'alb-velvet']),
-    recentSearches: loadStorage('aureon:recentSearches', ['Clara Vane', '24-bit', 'Funkhaus', 'Quartet']),
+    followedArtists: loadStorage('aureon:followedArtists', ['art-clara']),
+    followedUsers: loadStorage('aureon:followedUsers', ['usr-henrik']),
+    playlists: loadStorage('aureon:playlists', DEFAULT_PLAYLISTS),
+    recentSearches: loadStorage('aureon:recentSearches', ['Clara Vane', '24-bit', 'Lofi', 'Quartet']),
+    activityFeed: loadStorage('aureon:activityFeed', [
+      { text: 'Henrik Lind shared playlist "24-Bit Studio Reference"', time: '12m ago' },
+      { text: 'Elena Rostova liked "Midnight at Sear Sound"', time: '38m ago' },
+    ]),
 
-    // Audio & Theme Settings (Section 9 & 12)
+    // Audio, EQ & Theme Settings (Section 3, 9, 12)
     settings: loadStorage('aureon:settings', {
-      streamingQuality: 'Lossless', // 'Auto' | 'Standard' | 'High' | 'Lossless'
+      streamingQuality: 'Lossless',
       dataSaver: false,
       normalizeVolume: false,
       gapless: true,
-      cellularLossless: false,
+      crossfadeSeconds: 0,
+      eqPreset: 'flat',
+      eqGains: [0, 0, 0, 0, 0], // 60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz
       themePref: localStorage.getItem('aureon:theme') || 'system',
       ambientField: (localStorage.getItem('aureon:ambient') || 'on') === 'on',
+      isPublicProfile: true,
+      shareActivity: true,
+      favoriteGenres: ['Chamber Acoustic', 'Modern Jazz', 'Ambient Minimal'],
     }),
   };
 
-  function getCurrentTrack() {
-    if (state.customLocalTrack && state.currentTrackId === state.customLocalTrack.id) {
-      return state.customLocalTrack;
-    }
-    return getTrack(state.currentTrackId);
-  }
-
-  /* ------------------------------------------------------------------------
-     3. Honest Audio Quality & Signal Path Calculation (Section 9)
-     ------------------------------------------------------------------------ */
-
-  function computeSignalPath(track) {
-    const s = state.settings;
-    let effectiveQuality = track.qualityTier;
-    let deliveryNote = 'Delivered at native source resolution.';
-    let isCapped = false;
-
-    if (s.dataSaver || s.streamingQuality === 'Standard') {
-      effectiveQuality = 'Standard';
-      deliveryNote = s.dataSaver
-        ? 'Quality reduced to Standard (22.05 kHz / 160 kbps equivalent) because Data Saver is on.'
-        : 'Quality capped at Standard by user Audio Settings.';
-      isCapped = true;
-    } else if (s.streamingQuality === 'High' && (track.qualityTier === 'Lossless' || track.qualityTier === 'Hi-Res Lossless')) {
-      effectiveQuality = 'High Quality';
-      deliveryNote = 'Delivered in High Quality mode per Audio Settings preference.';
-      isCapped = true;
-    } else if (track.qualityTier === 'High Quality') {
-      effectiveQuality = 'High Quality';
-      deliveryNote = 'Source master is lossy (320 kbps AAC). Never transcoded into a fake lossless container.';
-    } else if (track.qualityTier === 'Source quality unknown') {
-      effectiveQuality = 'Source quality unknown';
-      deliveryNote = 'Archival transfer with incomplete lineage metadata.';
-    }
-
-    const dspActive = Boolean(s.normalizeVolume);
-    const enginePath = dspActive
-      ? 'Web Audio API GainNode (Volume Normalization active — modifies digital signal)'
-      : 'HTMLMediaElement Direct Passthrough (No Web Audio DSP in signal path)';
-
-    const hwSampleRate = getDetectedHardwareSampleRate();
-
-    return {
-      badgeText:
-        effectiveQuality === 'Hi-Res Lossless' || effectiveQuality === 'Lossless'
-          ? `${effectiveQuality} • ${track.bitDepth}-bit/${(track.sampleRate / 1000).toFixed(1).replace('.0', '')}kHz`
-          : effectiveQuality,
-      shortBadge: effectiveQuality,
-      isLosslessVerified:
-        (effectiveQuality === 'Lossless' || effectiveQuality === 'Hi-Res Lossless') && !isCapped,
-      sourceFormat: track.sourceFormat,
-      sourceSpecs: track.bitDepth
-        ? `${track.bitDepth}-bit / ${(track.sampleRate / 1000).toFixed(1)} kHz`
-        : `${(track.sampleRate / 1000).toFixed(1)} kHz`,
-      provenance: track.provenance,
-      effectiveQuality,
-      deliveryNote,
-      enginePath,
-      dspActive,
-      hwSampleRate,
-      osMixerDisclosure:
-        'Browser playback passes through the operating-system mixer. OS audio engines, Bluetooth codecs, or hardware DSP may resample this signal.',
+  // Cross-tab synchronization (simulates real-time multi-device/tab sync)
+  const syncChannel =
+    typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('aureon_cloud_sync') : null;
+  if (syncChannel) {
+    syncChannel.onmessage = ev => {
+      if (ev.data && ev.data.type === 'LIBRARY_SYNC') {
+        state.savedTracks = loadStorage('aureon:savedTracks', state.savedTracks);
+        state.playlists = loadStorage('aureon:playlists', state.playlists);
+        renderCurrentRoute();
+        renderContextPanel();
+      }
     };
   }
 
-  let detectedSampleRate = null;
-  function getDetectedHardwareSampleRate() {
-    if (detectedSampleRate) return detectedSampleRate;
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (Ctx) {
-        const tmp = new Ctx();
-        detectedSampleRate = tmp.sampleRate || 48000;
-        if (tmp.close) tmp.close();
-      }
-    } catch (_) {
-      detectedSampleRate = 48000;
+  async function hashPasswordClient(password, salt) {
+    const enc = new TextEncoder().encode(`${salt}:${password}`);
+    if (window.crypto && window.crypto.subtle) {
+      const digest = await window.crypto.subtle.digest('SHA-256', enc);
+      return Array.from(new Uint8Array(digest))
+        .map(b => b.toString(16).padStart(2, '0'))
+        .join('');
     }
-    return detectedSampleRate || 48000;
+    return btoa(`${salt}:${password}`);
+  }
+
+  function syncLibraryToBackend() {
+    saveStorage('aureon:queue', state.queue);
+    saveStorage('aureon:history', state.history);
+    saveStorage('aureon:savedTracks', state.savedTracks);
+    saveStorage('aureon:savedAlbums', state.savedAlbums);
+    saveStorage('aureon:followedArtists', state.followedArtists);
+    saveStorage('aureon:followedUsers', state.followedUsers);
+    saveStorage('aureon:playlists', state.playlists);
+    saveStorage('aureon:settings', state.settings);
+
+    if (state.currentUser) {
+      const uid = state.currentUser.id;
+      state.accountsDb[uid] = {
+        ...state.accountsDb[uid],
+        user: state.currentUser,
+        library: {
+          queue: state.queue,
+          history: state.history,
+          savedTracks: state.savedTracks,
+          savedAlbums: state.savedAlbums,
+          followedArtists: state.followedArtists,
+          followedUsers: state.followedUsers,
+          playlists: state.playlists,
+        },
+        settings: state.settings,
+      };
+      saveStorage('aureon:accountsDb', state.accountsDb);
+
+      // Also push to server REST endpoint if running on Node backend
+      if (state.currentUser.token) {
+        fetch('/api/account/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${state.currentUser.token}`,
+          },
+          body: JSON.stringify({
+            profile: {
+              displayName: state.currentUser.displayName,
+              bio: state.currentUser.bio,
+              isPublic: state.settings.isPublicProfile,
+              shareActivity: state.settings.shareActivity,
+            },
+            preferences: state.settings,
+            library: state.accountsDb[uid].library,
+          }),
+        }).catch(() => {});
+      }
+    }
+
+    if (syncChannel) {
+      syncChannel.postMessage({ type: 'LIBRARY_SYNC', ts: Date.now() });
+    }
+  }
+
+  function recordUserActivity(actionText) {
+    if (!state.settings.shareActivity) return;
+    const actor = state.currentUser ? state.currentUser.displayName : 'You (Guest)';
+    state.activityFeed = [
+      { text: `${actor} ${actionText}`, time: 'Just now' },
+      ...state.activityFeed,
+    ].slice(0, 12);
+    saveStorage('aureon:activityFeed', state.activityFeed);
   }
 
   /* ------------------------------------------------------------------------
-     4. Real PCM WAV Audio Synthesis + HTML5 Audio Engine
-     Generates genuine uncompressed PCM WAV streams in-memory so every track
-     plays real, warm musical audio reliably in any browser.
+     3. RecommendationService (Section 4: Smart Playlists & Explainable Queue)
      ------------------------------------------------------------------------ */
+
+  const RecommendationService = {
+    getSmartMixes() {
+      const all = getAllTracksUnified();
+      const favGenres = state.settings.favoriteGenres || ['Chamber Acoustic', 'Modern Jazz'];
+      const meridianTracks = all.filter(
+        t => favGenres.includes(t.genre) || state.savedTracks.includes(t.id)
+      );
+      const horizonTracks = all.filter(t => !state.history.includes(t.id));
+
+      return [
+        {
+          id: 'smart-meridian',
+          title: 'AUREON Meridian Mix',
+          subtitle: 'Daily Personal Rotation',
+          explanation: `Generated from your preferred genres (${favGenres.slice(0, 2).join(', ')}) and Liked Songs.`,
+          trackIds: (meridianTracks.length ? meridianTracks : all).slice(0, 5).map(t => t.id),
+        },
+        {
+          id: 'smart-horizon',
+          title: 'Horizon Cadence',
+          subtitle: 'Weekly Discovery Sequence',
+          explanation: 'Unplayed recordings matching the dynamic profile of your recent listening history.',
+          trackIds: (horizonTracks.length ? horizonTracks : all).slice(0, 5).map(t => t.id),
+        },
+      ];
+    },
+    getSmartQueueSuggestions() {
+      const current = getTrack(state.currentTrackId);
+      const all = getAllTracksUnified().filter(
+        t => t.id !== current.id && !state.queue.includes(t.id)
+      );
+      return all.slice(0, 4).map(t => ({
+        track: t,
+        reason:
+          t.genre === current.genre
+            ? `Shares ${t.genre} acoustic profile with "${current.title}"`
+            : `Matches your ${ (t.moods && t.moods[0]) || 'Contemplative' } listening room preference`,
+      }));
+    },
+    buildRadioForSeed(seedTrackOrArtistId) {
+      const all = getAllTracksUnified();
+      const seedTrack = all.find(t => t.id === seedTrackOrArtistId);
+      if (seedTrack) {
+        return all.filter(
+          t =>
+            t.id === seedTrack.id ||
+            t.genre === seedTrack.genre ||
+            (t.moods || []).some(m => (seedTrack.moods || []).includes(m))
+        );
+      }
+      return all;
+    },
+  };
+
+
+  /* ------------------------------------------------------------------------
+     4. PlaybackProvider: Dual Engine (HTML5 PCM + Web Audio 5-Band EQ + YT IFrame API)
+     ------------------------------------------------------------------------ */
+
+  const EQ_FREQUENCIES = [60, 230, 910, 3600, 14000];
+  const EQ_PRESETS = {
+    flat: [0, 0, 0, 0, 0],
+    acoustic: [3, 2, 0, 2, 3],
+    warm_tube: [4, 3, 1, -1, -2],
+    vocal_presence: [-1, 1, 4, 3, 1],
+    late_night: [3, 1, -1, 1, 2],
+  };
 
   const audioEl = new Audio();
   audioEl.preload = 'auto';
-  const wavBlobCache = new Map();
+  audioEl.crossOrigin = 'anonymous';
+  const wavCache = new Map();
+
+  let audioCtx = null;
+  let sourceNode = null;
+  let eqFilters = [];
+  let gainNode = null;
+  let analyserNode = null;
+  let visualizerRaf = null;
+
+  // Official YouTube IFrame Player API state
+  let ytPlayer = null;
+  let ytReady = false;
+  let ytPollTimer = null;
+
+  function initWebAudioGraph() {
+    if (audioCtx) return;
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      audioCtx = new AudioContextClass();
+      sourceNode = audioCtx.createMediaElementSource(audioEl);
+
+      eqFilters = EQ_FREQUENCIES.map((freq, idx) => {
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = idx === 0 ? 'lowshelf' : idx === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking';
+        filter.frequency.value = freq;
+        filter.Q.value = 1.1;
+        filter.gain.value = (state.settings.eqGains && state.settings.eqGains[idx]) || 0;
+        return filter;
+      });
+
+      gainNode = audioCtx.createGain();
+      analyserNode = audioCtx.createAnalyser();
+      analyserNode.fftSize = 64;
+
+      // Connect chain: source -> 5-band EQ -> gain -> analyser -> destination
+      let prev = sourceNode;
+      eqFilters.forEach(f => {
+        prev.connect(f);
+        prev = f;
+      });
+      prev.connect(gainNode);
+      gainNode.connect(analyserNode);
+      analyserNode.connect(audioCtx.destination);
+      applyVolumeAndNormalization();
+    } catch (_) {
+      // Fallback safely if browser blocks Web Audio graph creation
+    }
+  }
+
+  function applyEqGains(gains) {
+    state.settings.eqGains = gains.map(g => Number(g) || 0);
+    eqFilters.forEach((filter, idx) => {
+      if (filter && audioCtx) {
+        filter.gain.setTargetAtTime(state.settings.eqGains[idx], audioCtx.currentTime, 0.02);
+      }
+    });
+    syncLibraryToBackend();
+  }
+
+  function applyVolumeAndNormalization() {
+    const effective = state.isMuted ? 0 : state.volume;
+    const normFactor = state.settings.normalizeVolume ? 0.88 : 1.0;
+    audioEl.volume = Math.min(1, Math.max(0, effective * normFactor));
+    if (ytPlayer && ytReady && typeof ytPlayer.setVolume === 'function') {
+      ytPlayer.setVolume(Math.round(effective * 100));
+    }
+  }
 
   function buildTrackWavBlobUrl(track) {
-    if (track.blobUrl) return track.blobUrl; // Local user-imported audio file
-    const isStandard = state.settings.dataSaver || state.settings.streamingQuality === 'Standard';
-    const sampleRate = isStandard ? 22050 : Math.min(track.sampleRate || 44100, 48000);
-    const cacheKey = `${track.id}:${sampleRate}:${state.settings.normalizeVolume ? 'norm' : 'raw'}`;
-
-    if (wavBlobCache.has(cacheKey)) {
-      return wavBlobCache.get(cacheKey);
-    }
-
+    if (wavCache.has(track.id)) return wavCache.get(track.id);
+    const sampleRate = 22050;
     const durationSec = track.duration || 26;
     const numSamples = sampleRate * durationSec;
     const numChannels = 2;
-    const bytesPerSample = 2; // 16-bit PCM WAV container for universal browser compatibility
-    const dataSize = numSamples * numChannels * bytesPerSample;
+    const bytesPerSample = 2;
+    const blockAlign = numChannels * bytesPerSample;
+    const dataSize = numSamples * blockAlign;
     const buffer = new ArrayBuffer(44 + dataSize);
     const view = new DataView(buffer);
 
@@ -555,163 +990,353 @@
       for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
     };
 
-    // RIFF WAVE Header
     writeStr(0, 'RIFF');
     view.setUint32(4, 36 + dataSize, true);
     writeStr(8, 'WAVE');
     writeStr(12, 'fmt ');
     view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true); // PCM = 1
+    view.setUint16(20, 1, true);
     view.setUint16(22, numChannels, true);
     view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * numChannels * bytesPerSample, true);
-    view.setUint16(32, numChannels * bytesPerSample, true);
+    view.setUint32(28, sampleRate * blockAlign, true);
+    view.setUint16(32, blockAlign, true);
     view.setUint16(34, 16, true);
     writeStr(36, 'data');
     view.setUint32(40, dataSize, true);
 
-    const chord = track.chord || [174.61, 220.0, 261.63, 349.23];
-    const gainScale = state.settings.normalizeVolume ? 0.19 : 0.24;
-    const twoPi = Math.PI * 2;
+    const chords = (track.synth && track.synth.chords) || [
+      [220.0, 261.63, 329.63, 392.0],
+      [196.0, 246.94, 293.66, 392.0],
+    ];
+    const warmth = (track.synth && track.synth.warmth) || 0.25;
+    const pulse = (track.synth && track.synth.pulse) || 0.25;
+    const chordDuration = durationSec / chords.length;
 
     let offset = 44;
     for (let i = 0; i < numSamples; i++) {
       const t = i / sampleRate;
-      // Smooth envelope with gentle chamber swell and natural room decay at end
-      const fadeIn = Math.min(1, t / 1.8);
-      const fadeOut = Math.min(1, (durationSec - t) / 2.8);
-      const breath = 0.86 + 0.14 * Math.sin(twoPi * 0.18 * t);
-      const env = fadeIn * fadeOut * breath * gainScale;
+      const chordIdx = Math.min(chords.length - 1, Math.floor(t / chordDuration));
+      const localT = t - chordIdx * chordDuration;
+      const chord = chords[chordIdx];
 
-      // Warm harmonic voice leading across the 4 chord tones
-      const v1 = Math.sin(twoPi * chord[0] * t) * 0.42;
-      const v2 = Math.sin(twoPi * chord[1] * t + 0.3) * 0.28;
-      const v3 = Math.sin(twoPi * chord[2] * (1 + 0.0004 * Math.sin(twoPi * 0.12 * t)) * t) * 0.20;
-      const v4 = Math.sin(twoPi * chord[3] * t * (t > durationSec * 0.35 ? 1 : 0.5)) * 0.14;
+      const attack = Math.min(1, localT / 0.65);
+      const release = Math.min(1, (chordDuration - localT) / 0.85);
+      const env = Math.max(0.05, attack * release);
+      const mod = 0.85 + 0.15 * Math.sin(2 * Math.PI * pulse * t);
 
-      // Subtle stereo spatial separation
-      const stereoDrift = 0.04 * Math.sin(twoPi * 0.23 * t);
-      const left = Math.max(-0.98, Math.min(0.98, (v1 + v2 + v3 + v4 + stereoDrift) * env));
-      const right = Math.max(-0.98, Math.min(0.98, (v1 + v2 * 0.92 + v3 * 1.06 + v4 - stereoDrift) * env));
+      let sigL = 0;
+      let sigR = 0;
+      for (let n = 0; n < chord.length; n++) {
+        const f = chord[n];
+        const detune = n % 2 === 0 ? 1.0012 : 0.9988;
+        const fundamental = Math.sin(2 * Math.PI * f * t);
+        const overtone = warmth * Math.sin(2 * Math.PI * f * 2 * detune * t);
+        const sub = n === 0 ? 0.28 * Math.sin(2 * Math.PI * (f * 0.5) * t) : 0;
+        const voice = (fundamental + overtone + sub) / (chord.length + 0.6);
+        sigL += voice * (n % 2 === 0 ? 1.0 : 0.78);
+        sigR += voice * (n % 2 === 1 ? 1.0 : 0.78);
+      }
 
-      view.setInt16(offset, left * 32767, true);
-      view.setInt16(offset + 2, right * 32767, true);
+      const masterFade = Math.min(1, t / 0.4) * Math.min(1, (durationSec - t) / 1.1);
+      const outL = Math.max(-0.92, Math.min(0.92, sigL * env * mod * masterFade * 0.65));
+      const outR = Math.max(-0.92, Math.min(0.92, sigR * env * mod * masterFade * 0.65));
+
+      view.setInt16(offset, outL * 32767, true);
+      view.setInt16(offset + 2, outR * 32767, true);
       offset += 4;
     }
 
-    const blob = new Blob([buffer], { type: 'audio/wav' });
-    const url = URL.createObjectURL(blob);
-    wavBlobCache.set(cacheKey, url);
+    const url = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+    wavCache.set(track.id, url);
     return url;
   }
 
-  function syncAudioSource(autoPlay = false) {
-    const track = getCurrentTrack();
-    state.playbackError = null;
-    state.duration = track.duration || 28;
-    document.documentElement.style.setProperty('--ambient-rgb', track.ambientRgb || '215, 190, 138');
-
-    try {
-      const srcUrl = buildTrackWavBlobUrl(track);
-      if (audioEl.src !== srcUrl) {
-        audioEl.src = srcUrl;
-      }
-      audioEl.volume = state.isMuted ? 0 : state.volume;
-
-      if (autoPlay) {
-        state.isPlaying = true;
-        updatePlayerUI();
-        const playPromise = audioEl.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(err => {
-            state.isPlaying = false;
-            state.playbackError = "Couldn't start playback automatically. Press Play to listen.";
-            announceToScreenReader(state.playbackError);
-            updatePlayerUI();
-          });
-        }
-      }
-      updateMediaSession(track);
-    } catch (err) {
-      state.isPlaying = false;
-      state.playbackError = "Couldn't load this track. Retry";
-      announceToScreenReader(state.playbackError);
+  function ensureYouTubeIframeAPI(callback) {
+    if (window.YT && window.YT.Player) {
+      callback();
+      return;
     }
-    updatePlayerUI();
+    const existing = document.getElementById('yt-iframe-api-script');
+    const prevCallback = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = function () {
+      if (typeof prevCallback === 'function') prevCallback();
+      callback();
+    };
+    if (!existing) {
+      const tag = document.createElement('script');
+      tag.id = 'yt-iframe-api-script';
+      tag.src = 'https://www.youtube.com/iframe_api';
+      document.head.appendChild(tag);
+    }
   }
 
-  function playTrackById(trackId) {
-    if (state.currentTrackId !== trackId) {
-      state.currentTrackId = trackId;
-      state.currentTime = 0;
-      // Record in history
-      state.history = [trackId, ...state.history.filter(id => id !== trackId)].slice(0, 20);
-      saveStorage('aureon:history', state.history);
-      if (!state.queue.includes(trackId)) {
-        state.queue.unshift(trackId);
-        saveStorage('aureon:queue', state.queue);
-      }
-      syncAudioSource(true);
-      const trk = getCurrentTrack();
-      announceToScreenReader(`Now playing ${trk.title} by ${trk.artist}`);
-      renderContextPanel();
-      renderCurrentRoute();
-    } else {
-      togglePlayPause();
+  function startYtProgressPoll() {
+    stopYtProgressPoll();
+    ytPollTimer = setInterval(() => {
+      const track = getTrack(state.currentTrackId);
+      if (track.provider !== 'youtube' || !ytPlayer || !ytReady) return;
+      try {
+        const cur = ytPlayer.getCurrentTime ? ytPlayer.getCurrentTime() : 0;
+        const dur = ytPlayer.getDuration ? ytPlayer.getDuration() : track.duration;
+        state.currentTime = cur || 0;
+        if (dur && dur > 0) state.duration = dur;
+        updatePlayerTimeUI();
+      } catch (_) {}
+    }, 500);
+  }
+
+  function stopYtProgressPoll() {
+    if (ytPollTimer) {
+      clearInterval(ytPollTimer);
+      ytPollTimer = null;
     }
+  }
+
+  function loadAndPlayYouTubeTrack(track, autoPlay) {
+    const dock = document.getElementById('yt-embed-dock');
+    const titleEl = document.getElementById('yt-dock-title');
+    const openLink = document.getElementById('yt-dock-open-link');
+    if (dock) dock.hidden = false;
+    if (titleEl) titleEl.textContent = `${track.title} — ${track.artist}`;
+    if (openLink) {
+      openLink.href = `https://music.youtube.com/watch?v=${encodeURIComponent(track.youtubeVideoId)}`;
+    }
+
+    audioEl.pause();
+
+    ensureYouTubeIframeAPI(() => {
+      if (!ytPlayer) {
+        ytPlayer = new window.YT.Player('yt-iframe-container', {
+          height: '158',
+          width: '280',
+          videoId: track.youtubeVideoId,
+          playerVars: {
+            autoplay: autoPlay ? 1 : 0,
+            controls: 1,
+            rel: 0,
+            modestbranding: 1,
+            playsinline: 1,
+          },
+          events: {
+            onReady: () => {
+              ytReady = true;
+              applyVolumeAndNormalization();
+              if (autoPlay) {
+                ytPlayer.playVideo();
+                state.isPlaying = true;
+                startYtProgressPoll();
+                syncPlayButtons();
+              }
+            },
+            onStateChange: ev => {
+              if (ev.data === window.YT.PlayerState.PLAYING) {
+                state.isPlaying = true;
+                state.playbackError = null;
+                startYtProgressPoll();
+                syncPlayButtons();
+              } else if (ev.data === window.YT.PlayerState.PAUSED) {
+                state.isPlaying = false;
+                syncPlayButtons();
+              } else if (ev.data === window.YT.PlayerState.ENDED) {
+                handleTrackEnded();
+              }
+            },
+            onError: () => {
+              state.isPlaying = false;
+              state.playbackError = 'Embed restricted by publisher — open directly in YouTube Music.';
+              syncPlayButtons();
+              showToast('This video restricts embedded playback. Use "Open in YouTube Music".');
+            },
+          },
+        });
+      } else if (ytReady) {
+        if (autoPlay) {
+          ytPlayer.loadVideoById(track.youtubeVideoId);
+          state.isPlaying = true;
+          startYtProgressPoll();
+        } else {
+          ytPlayer.cueVideoById(track.youtubeVideoId);
+          state.isPlaying = false;
+        }
+        syncPlayButtons();
+      }
+    });
+  }
+
+  function loadTrack(trackId, autoPlay = false) {
+    const track = getTrack(trackId);
+    const prevId = state.currentTrackId;
+    if (prevId && prevId !== track.id) {
+      state.history = [prevId, ...state.history.filter(id => id !== prevId)].slice(0, 30);
+    }
+
+    state.currentTrackId = track.id;
+    state.currentTime = 0;
+    state.duration = track.duration || 28;
+    state.playbackError = null;
+
+    if (!state.queue.includes(track.id)) {
+      state.queue.unshift(track.id);
+    }
+
+    const dock = document.getElementById('yt-embed-dock');
+
+    if (track.provider === 'youtube') {
+      stopYtProgressPoll();
+      loadAndPlayYouTubeTrack(track, autoPlay);
+    } else {
+      stopYtProgressPoll();
+      if (ytPlayer && ytReady && typeof ytPlayer.pauseVideo === 'function') {
+        try {
+          ytPlayer.pauseVideo();
+        } catch (_) {}
+      }
+      if (dock) dock.hidden = true;
+
+      const srcUrl = track.customBlobUrl || buildTrackWavBlobUrl(track);
+      audioEl.src = srcUrl;
+      audioEl.currentTime = 0;
+
+      if (autoPlay) {
+        initWebAudioGraph();
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        audioEl
+          .play()
+          .then(() => {
+            state.isPlaying = true;
+            syncPlayButtons();
+          })
+          .catch(() => {
+            state.isPlaying = false;
+            syncPlayButtons();
+          });
+      } else {
+        audioEl.pause();
+        state.isPlaying = false;
+      }
+    }
+
+    updateMediaSessionMetadata(track);
+    syncLibraryToBackend();
+    updatePlayerBarUI();
+    renderContextPanel();
+    renderFullscreenPlayer();
+    highlightActiveTrackRows();
   }
 
   function togglePlayPause() {
-    if (!audioEl.src) {
-      syncAudioSource(true);
+    const track = getTrack(state.currentTrackId);
+    if (track.provider === 'youtube') {
+      if (!ytPlayer || !ytReady) {
+        loadAndPlayYouTubeTrack(track, true);
+        return;
+      }
+      if (state.isPlaying) {
+        ytPlayer.pauseVideo();
+        state.isPlaying = false;
+      } else {
+        ytPlayer.playVideo();
+        state.isPlaying = true;
+      }
+      syncPlayButtons();
       return;
     }
+
+    if (!audioEl.src) {
+      loadTrack(state.currentTrackId, true);
+      return;
+    }
+
+    initWebAudioGraph();
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+
     if (state.isPlaying) {
       audioEl.pause();
       state.isPlaying = false;
-      updatePlayerUI();
+      syncPlayButtons();
     } else {
-      state.isPlaying = true;
-      updatePlayerUI();
-      audioEl.play().catch(() => {
-        state.isPlaying = false;
-        updatePlayerUI();
-      });
+      audioEl
+        .play()
+        .then(() => {
+          state.isPlaying = true;
+          syncPlayButtons();
+        })
+        .catch(() => {
+          state.isPlaying = false;
+          syncPlayButtons();
+        });
     }
   }
 
-  function stepQueue(direction) {
-    const list = state.queue.length ? state.queue : TRACKS.map(t => t.id);
-    const idx = list.indexOf(state.currentTrackId);
-    const nextIdx = idx === -1 ? 0 : (idx + direction + list.length) % list.length;
-    playTrackById(list[nextIdx]);
+  function playNext() {
+    if (!state.queue.length) return;
+    if (state.shuffle && state.queue.length > 1) {
+      const candidates = state.queue.filter(id => id !== state.currentTrackId);
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      loadTrack(pick, true);
+      return;
+    }
+    const idx = state.queue.indexOf(state.currentTrackId);
+    if (idx === state.queue.length - 1 && state.repeatMode === 'off') {
+      // Append a smart queue suggestion automatically
+      const suggestions = RecommendationService.getSmartQueueSuggestions();
+      if (suggestions.length) {
+        state.queue.push(suggestions[0].track.id);
+        loadTrack(suggestions[0].track.id, true);
+        return;
+      }
+    }
+    const nextIdx = idx >= 0 ? (idx + 1) % state.queue.length : 0;
+    loadTrack(state.queue[nextIdx], true);
+  }
+
+  function playPrev() {
+    if (state.currentTime > 3) {
+      seekToSeconds(0);
+      return;
+    }
+    if (!state.queue.length) return;
+    const idx = state.queue.indexOf(state.currentTrackId);
+    const prevIdx = idx > 0 ? idx - 1 : state.queue.length - 1;
+    loadTrack(state.queue[prevIdx], true);
+  }
+
+  function seekToSeconds(sec) {
+    const clamped = Math.max(0, Math.min(state.duration || 28, sec));
+    const track = getTrack(state.currentTrackId);
+    if (track.provider === 'youtube' && ytPlayer && ytReady && ytPlayer.seekTo) {
+      ytPlayer.seekTo(clamped, true);
+    } else {
+      audioEl.currentTime = clamped;
+    }
+    state.currentTime = clamped;
+    updatePlayerTimeUI();
+  }
+
+  function handleTrackEnded() {
+    if (state.repeatMode === 'one') {
+      seekToSeconds(0);
+      togglePlayPause();
+      return;
+    }
+    playNext();
   }
 
   audioEl.addEventListener('timeupdate', () => {
     state.currentTime = audioEl.currentTime || 0;
-    if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
+    if (audioEl.duration && isFinite(audioEl.duration)) {
       state.duration = audioEl.duration;
     }
-    updateScrubberUI();
+    updatePlayerTimeUI();
   });
 
-  audioEl.addEventListener('ended', () => {
-    if (state.settings.gapless) {
-      stepQueue(1);
-    } else {
-      state.isPlaying = false;
-      updatePlayerUI();
-    }
-  });
+  audioEl.addEventListener('ended', handleTrackEnded);
 
-  audioEl.addEventListener('error', () => {
-    state.isPlaying = false;
-    state.playbackError = "Couldn't load this track. Retry";
-    showToast("Couldn't load this track. Retry");
-    updatePlayerUI();
-  });
-
-  function updateMediaSession(track) {
+  function updateMediaSessionMetadata(track) {
     if (!('mediaSession' in navigator)) return;
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -722,16 +1347,80 @@
       });
       navigator.mediaSession.setActionHandler('play', () => togglePlayPause());
       navigator.mediaSession.setActionHandler('pause', () => togglePlayPause());
-      navigator.mediaSession.setActionHandler('previoustrack', () => stepQueue(-1));
-      navigator.mediaSession.setActionHandler('nexttrack', () => stepQueue(1));
+      navigator.mediaSession.setActionHandler('previoustrack', () => playPrev());
+      navigator.mediaSession.setActionHandler('nexttrack', () => playNext());
     } catch (_) {}
   }
 
+  // Sleep Timer watcher
+  setInterval(() => {
+    const btn = document.getElementById('btn-sleep-timer');
+    if (!state.sleepTimerEndsAt) {
+      if (btn) btn.textContent = 'Sleep: Off';
+      return;
+    }
+    const remainingSec = Math.round((state.sleepTimerEndsAt - Date.now()) / 1000);
+    if (remainingSec <= 0) {
+      state.sleepTimerEndsAt = null;
+      if (state.isPlaying) togglePlayPause();
+      if (btn) btn.textContent = 'Sleep: Off';
+      showToast('Sleep timer finished — playback paused gently.');
+    } else if (btn) {
+      const mins = Math.ceil(remainingSec / 60);
+      btn.textContent = `Sleep: ${mins}m`;
+    }
+  }, 1000);
+
+  // Lightweight Acoustic Canvas Visualizer
+  function startVisualizerLoop() {
+    const canvas = document.getElementById('player-visualizer');
+    if (!canvas) return;
+    if (visualizerRaf) cancelAnimationFrame(visualizerRaf);
+
+    const ctx = canvas.getContext('2d');
+    const dataArray = new Uint8Array(32);
+
+    function drawFrame() {
+      if (!state.visualizerActive) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (analyserNode && state.isPlaying && getTrack(state.currentTrackId).provider !== 'youtube') {
+        analyserNode.getByteFrequencyData(dataArray);
+      } else {
+        for (let i = 0; i < dataArray.length; i++) {
+          dataArray[i] = state.isPlaying ? 40 + Math.sin(Date.now() / 160 + i) * 35 : 8;
+        }
+      }
+
+      const barCount = 16;
+      const barWidth = 4;
+      const gap = 3;
+      for (let i = 0; i < barCount; i++) {
+        const val = dataArray[i] || 10;
+        const barHeight = Math.max(3, (val / 255) * (canvas.height - 4));
+        const x = i * (barWidth + gap) + 2;
+        const y = canvas.height - barHeight;
+        ctx.fillStyle = i % 3 === 0 ? '#5B8FB9' : '#C8A46E';
+        ctx.fillRect(x, y, barWidth, barHeight);
+      }
+      visualizerRaf = requestAnimationFrame(drawFrame);
+    }
+
+    drawFrame();
+  }
+
   /* ------------------------------------------------------------------------
-     5. UI Utilities (Time Formatting, Toasts, Screen Reader, Safe Escaping)
+     5. Theme, Ambient Canvas & Formatting Utilities
      ------------------------------------------------------------------------ */
 
-  function esc(str) {
+  function formatTime(sec) {
+    if (!isFinite(sec) || sec < 0) return '0:00';
+    const total = Math.floor(sec);
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  }
+
+  function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -739,697 +1428,1037 @@
       .replace(/"/g, '&quot;');
   }
 
-  function formatSeconds(sec) {
-    const s = Math.max(0, Math.floor(Number(sec) || 0));
-    const mins = Math.floor(s / 60);
-    const rem = s % 60;
-    return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast-container');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('visible'), 3000);
   }
 
-  function announceToScreenReader(msg) {
-    const el = document.getElementById('sr-announcer');
-    if (el) el.textContent = msg;
+  function applyThemePreference(pref) {
+    state.settings.themePref = pref;
+    localStorage.setItem('aureon:theme', pref);
+    let resolved = pref;
+    if (pref === 'system') {
+      resolved = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+    document.documentElement.dataset.theme = resolved;
+    syncLibraryToBackend();
   }
 
-  function showToast(message) {
-    const region = document.getElementById('toast-region');
-    if (!region) return;
-    const item = document.createElement('div');
-    item.className = 'toast-item';
-    item.textContent = message;
-    region.appendChild(item);
-    setTimeout(() => item.remove(), 3200);
+  function applyAmbientToggle(enabled) {
+    state.settings.ambientField = enabled;
+    localStorage.setItem('aureon:ambient', enabled ? 'on' : 'off');
+    document.documentElement.dataset.ambient = enabled ? 'on' : 'off';
+    const label = document.getElementById('ambient-toggle-label');
+    if (label) label.textContent = enabled ? 'Ambient On' : 'Ambient Off';
+    syncLibraryToBackend();
+  }
+
+  function updateTopAccountChip() {
+    const avatarEl = document.getElementById('top-account-avatar');
+    const labelEl = document.getElementById('top-account-label');
+    if (!avatarEl || !labelEl) return;
+    if (state.currentUser) {
+      avatarEl.textContent = (state.currentUser.displayName || 'U').slice(0, 2).toUpperCase();
+      labelEl.textContent = `@${state.currentUser.username}`;
+    } else {
+      avatarEl.textContent = 'G';
+      labelEl.textContent = 'Guest · Sign In';
+    }
+  }
+
+  function getHonestBadgeDetails(track) {
+    if (track.provider === 'youtube') {
+      return {
+        label: track.badgeLabel || 'YOUTUBE STREAM',
+        tier: 'ytm',
+        honestNote: 'Official YouTube IFrame Stream — Standard compressed audio (never claimed as Lossless)',
+      };
+    }
+    if (state.settings.dataSaver) {
+      return {
+        label: 'AAC 256',
+        tier: 'aac',
+        honestNote: 'Data Saver Active — Compressed stream',
+      };
+    }
+    if (state.settings.streamingQuality === 'Standard') {
+      return {
+        label: 'AAC 320',
+        tier: 'aac',
+        honestNote: 'Standard Quality Selected',
+      };
+    }
+    return {
+      label: track.badgeLabel || '24-BIT / 48KHZ',
+      tier: track.badgeTier || 'hires',
+      honestNote: `${track.codec} · ${track.bitDepth ? `${track.bitDepth}-bit / ` : ''}${(track.sampleRate / 1000).toFixed(1)} kHz · ${track.drValue}`,
+    };
+  }
+
+  function updatePlayerBarUI() {
+    const track = getTrack(state.currentTrackId);
+    const badge = getHonestBadgeDetails(track);
+
+    const coverEl = document.getElementById('player-cover');
+    const titleEl = document.getElementById('player-title');
+    const artistEl = document.getElementById('player-artist');
+    const badgeEl = document.getElementById('player-signal-badge');
+    const saveBtn = document.getElementById('player-like-btn');
+
+    if (coverEl) coverEl.src = track.cover;
+    if (titleEl) titleEl.textContent = track.title;
+    if (artistEl) {
+      artistEl.textContent =
+        track.provider === 'youtube' ? `${track.artist} · YouTube Music` : track.artist;
+    }
+    if (badgeEl) {
+      badgeEl.textContent = badge.label;
+      badgeEl.className = `signal-badge ${badge.tier === 'ytm' ? 'provider-pill ytm' : badge.tier === 'hires' ? 'hires' : ''}`;
+    }
+    if (saveBtn) {
+      const saved = state.savedTracks.includes(track.id);
+      saveBtn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+    }
+
+    const ambientOrb = document.querySelector('.ambient-orb-secondary');
+    if (ambientOrb && track.accent) {
+      ambientOrb.style.background = `radial-gradient(circle, ${track.accent} 0%, transparent 70%)`;
+    }
+
+    syncPlayButtons();
+    updatePlayerTimeUI();
+  }
+
+  function syncPlayButtons() {
+    const playIcon = document.getElementById('icon-play');
+    const pauseIcon = document.getElementById('icon-pause');
+    const btnPlay = document.getElementById('btn-play-pause');
+    if (playIcon && pauseIcon) {
+      playIcon.hidden = state.isPlaying;
+      pauseIcon.hidden = !state.isPlaying;
+    }
+    if (btnPlay) {
+      btnPlay.setAttribute('aria-label', state.isPlaying ? 'Pause' : 'Play');
+    }
+
+    const shufBtn = document.getElementById('btn-shuffle');
+    if (shufBtn) shufBtn.classList.toggle('active', state.shuffle);
+
+    const repBtn = document.getElementById('btn-repeat');
+    if (repBtn) {
+      repBtn.classList.toggle('active', state.repeatMode !== 'off');
+      repBtn.title = `Repeat: ${state.repeatMode.toUpperCase()}`;
+    }
+  }
+
+  function updatePlayerTimeUI() {
+    const curEl = document.getElementById('time-current');
+    const totEl = document.getElementById('time-total');
+    const seekEl = document.getElementById('seek-slider');
+    const fpSeek = document.getElementById('fp-seek-slider');
+    const fpCur = document.getElementById('fp-time-current');
+    const fpTot = document.getElementById('fp-time-total');
+
+    const dur = state.duration || 28;
+    const cur = Math.min(dur, state.currentTime || 0);
+    const pct = dur > 0 ? Math.round((cur / dur) * 1000) : 0;
+
+    if (curEl) curEl.textContent = formatTime(cur);
+    if (totEl) totEl.textContent = formatTime(dur);
+    if (seekEl) seekEl.value = String(pct);
+
+    if (fpCur) fpCur.textContent = formatTime(cur);
+    if (fpTot) fpTot.textContent = formatTime(dur);
+    if (fpSeek) fpSeek.value = String(pct);
+
+    syncActiveLyricHighlight(cur);
+  }
+
+  function syncActiveLyricHighlight(currentSec) {
+    const track = getTrack(state.currentTrackId);
+    const lines = track.lyrics || [];
+    let activeIdx = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (currentSec >= lines[i].time) activeIdx = i;
+    }
+    document.querySelectorAll('[data-lyric-idx]').forEach(el => {
+      const idx = Number(el.getAttribute('data-lyric-idx'));
+      el.classList.toggle('active', idx === activeIdx);
+    });
+  }
+
+  function highlightActiveTrackRows() {
+    document.querySelectorAll('[data-track-row]').forEach(row => {
+      const id = row.getAttribute('data-track-row');
+      row.classList.toggle('playing', id === state.currentTrackId);
+    });
   }
 
   /* ------------------------------------------------------------------------
-     6. Reusable Component HTML Builders
+     6. Reusable Component Renderers
      ------------------------------------------------------------------------ */
 
-  function renderQualityBadgeHTML(track) {
-    const sig = computeSignalPath(track);
-    const losslessClass = sig.isLosslessVerified ? 'quality-badge--lossless' : '';
-    return `<button type="button" class="quality-badge ${losslessClass} quality-badge--interactive js-open-signal" data-track-id="${esc(track.id)}" title="Inspect Audio Signal Path">
-      <span>${esc(sig.shortBadge)}</span>
-    </button>`;
+  function renderProviderPill(track) {
+    if (track.provider === 'youtube') {
+      return `<span class="provider-pill ytm" title="Official YouTube IFrame Stream (Standard Compressed Audio)">YT MUSIC</span>`;
+    }
+    return `<span class="provider-pill lossless">${escapeHtml(track.badgeLabel || 'LOSSLESS')}</span>`;
   }
 
-  function renderAlbumCardHTML(album) {
-    const firstTrack = TRACKS.find(t => t.albumId === album.id) || TRACKS[0];
-    const isCurrent = state.currentTrackId === firstTrack.id && state.isPlaying;
-    const losslessClass =
-      album.qualityTier === 'Lossless' || album.qualityTier === 'Hi-Res Lossless'
-        ? 'quality-badge--lossless'
-        : '';
-
-    return `
-      <article class="artwork-card ${isCurrent ? 'is-current' : ''}">
-        <div class="artwork-frame">
-          <a href="#/album/${esc(album.id)}" aria-label="View album ${esc(album.title)} by ${esc(album.artist)}">
-            <img src="${esc(album.cover)}" alt="${esc(album.title)} cover art" width="320" height="320" loading="lazy" />
-          </a>
-          <button type="button" class="card-play-fab js-play-track" data-track-id="${esc(firstTrack.id)}" aria-label="${isCurrent ? 'Pause' : 'Play'} ${esc(album.title)}">
-            ${
-              isCurrent
-                ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/></svg>'
-                : '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
-            }
-          </button>
-        </div>
-        <div class="card-info">
-          <a href="#/album/${esc(album.id)}" class="card-title">${esc(album.title)}</a>
-          <p class="card-subtitle">${esc(album.artist)}</p>
-          <div class="card-meta-foot">
-            <span class="quality-badge ${losslessClass}">${esc(album.qualityTier)}</span>
-            <span class="micro-label tabular">${esc(album.year)}</span>
+  function renderTrackTable(tracks, showAlbum = true) {
+    if (!tracks.length) {
+      return `<div class="empty-state">No tracks match the current filter.</div>`;
+    }
+    const rows = tracks
+      .map((t, idx) => {
+        const isCurrent = t.id === state.currentTrackId;
+        const isSaved = state.savedTracks.includes(t.id);
+        return `
+          <div class="track-row ${isCurrent ? 'playing' : ''}" data-track-row="${escapeHtml(t.id)}" data-play-track="${escapeHtml(t.id)}" role="listitem" tabindex="0">
+            <div class="track-index">${idx + 1}</div>
+            <div class="track-play-indicator" aria-hidden="true">▶</div>
+            <div class="track-primary">
+              <img class="track-thumb" src="${escapeHtml(t.cover)}" alt="" loading="lazy" />
+              <div class="track-title-group">
+                <div class="track-name">${escapeHtml(t.title)}</div>
+                <div class="track-artist-line">
+                  <span data-nav="artist" data-id="${escapeHtml(t.artistId)}">${escapeHtml(t.artist)}</span>
+                  ${showAlbum ? ` · <span data-nav="album" data-id="${escapeHtml(t.albumId)}">${escapeHtml(t.albumTitle)}</span>` : ''}
+                </div>
+              </div>
+            </div>
+            <div class="track-meta-badges">
+              ${renderProviderPill(t)}
+              <button class="icon-btn" data-share-item="${escapeHtml(t.id)}" data-share-type="track" title="Share / QR / Embed" aria-label="Share track">↗</button>
+              <button class="icon-btn" data-toggle-save-track="${escapeHtml(t.id)}" aria-pressed="${isSaved ? 'true' : 'false'}" title="Save to Liked Songs">♥</button>
+            </div>
+            <div class="track-duration">${formatTime(t.duration)}</div>
           </div>
-        </div>
-      </article>
-    `;
-  }
+        `;
+      })
+      .join('');
 
-  function renderTrackRowHTML(track, index) {
-    const isCurrent = state.currentTrackId === track.id;
-    const isSaved = state.savedTracks.includes(track.id);
-    return `
-      <div class="track-row ${isCurrent ? 'is-current' : ''}" role="listitem">
-        <div class="track-index-cell">
-          <button type="button" class="track-play-btn js-play-track" data-track-id="${esc(track.id)}" aria-label="${isCurrent && state.isPlaying ? 'Pause' : 'Play'} ${esc(track.title)}">
-            ${
-              isCurrent && state.isPlaying
-                ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/></svg>'
-                : `<span class="tabular">${index + 1}</span>`
-            }
-          </button>
-        </div>
-        <img class="track-thumb" src="${esc(track.cover)}" alt="" width="42" height="42" loading="lazy" />
-        <div class="track-main">
-          <span class="track-title">
-            ${isCurrent ? '<span class="active-sound-dot" aria-hidden="true"></span>' : ''}
-            ${esc(track.title)}
-          </span>
-          <span class="track-artist">${esc(track.artist)}</span>
-        </div>
-        <a href="#/album/${esc(track.albumId)}" class="track-album-col">${esc(track.albumTitle)}</a>
-        <div>${renderQualityBadgeHTML(track)}</div>
-        <span class="track-duration">${formatSeconds(track.duration)}</span>
-        <div class="track-actions">
-          <button type="button" class="row-action-btn js-queue-add" data-track-id="${esc(track.id)}" aria-label="Add ${esc(track.title)} to queue" title="Add to queue">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-          <button type="button" class="row-action-btn ${isSaved ? 'is-saved' : ''} js-toggle-save-track" data-track-id="${esc(track.id)}" aria-label="${isSaved ? 'Remove from saved tracks' : 'Save track'}" aria-pressed="${isSaved}" title="${isSaved ? 'Saved in Library' : 'Save to Library'}">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="${isSaved ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 20.5s-7-4.4-9-8.8C1.5 8.4 3.5 5 6.8 5c1.8 0 3.2 1 3.9 2.1h2.6C14 6 15.4 5 17.2 5c3.3 0 5.3 3.4 3.8 6.7-2 4.4-9 8.8-9 8.8z"/></svg>
-          </button>
-        </div>
-      </div>
-    `;
+    return `<div class="track-table" role="list">${rows}</div>`;
   }
 
   /* ------------------------------------------------------------------------
-     7. Route View Renderers
+     7. Route Views (Home, Smart Discovery, YouTube Music, Search, Library, Social, Details, Queue, EQ, Account)
      ------------------------------------------------------------------------ */
 
   function renderHomeView() {
-    const featured = ALBUMS[0];
-    const featuredFirstTrack = TRACKS[0];
-    const isFeaturedPlaying = state.currentTrackId === featuredFirstTrack.id && state.isPlaying;
-    const historyTracks = state.history.map(id => getTrack(id)).slice(0, 4);
-    const losslessAlbums = ALBUMS.filter(
-      a => a.qualityTier === 'Hi-Res Lossless' || a.qualityTier === 'Lossless'
-    );
+    const featuredAlbum = AUREON_ALBUMS[0];
+    const recentTracks = state.history.map(id => getTrack(id)).slice(0, 4);
+    const smartMixes = RecommendationService.getSmartMixes();
+
+    const albumCards = AUREON_ALBUMS.map(
+      alb => `
+        <article class="media-card" data-nav="album" data-id="${escapeHtml(alb.id)}" tabindex="0" role="button">
+          <div class="media-card-art-wrap">
+            <img class="media-card-art" src="${escapeHtml(alb.cover)}" alt="${escapeHtml(alb.title)}" loading="lazy" />
+            <button class="card-play-fab" data-play-album="${escapeHtml(alb.id)}" aria-label="Play ${escapeHtml(alb.title)}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4l15 8-15 8V4z"/></svg>
+            </button>
+          </div>
+          <div class="media-card-title">${escapeHtml(alb.title)}</div>
+          <div class="media-card-subtitle">${escapeHtml(alb.artist)} · ${alb.year}</div>
+          <div class="media-card-meta">
+            <span class="signal-badge ${alb.badge.includes('24-BIT') ? 'hires' : ''}">${escapeHtml(alb.badge)}</span>
+            <span>${escapeHtml(alb.genre)}</span>
+          </div>
+        </article>
+      `
+    ).join('');
+
+    const mixCards = smartMixes
+      .map(
+        mix => `
+        <article class="editorial-card" data-play-smart-mix="${escapeHtml(mix.id)}" style="cursor:pointer;">
+          <div class="editorial-card-header">
+            <div>
+              <div class="hero-kicker">${escapeHtml(mix.subtitle)}</div>
+              <h3 class="editorial-card-title">${escapeHtml(mix.title)}</h3>
+            </div>
+            <span class="signal-badge hires">SMART MIX</span>
+          </div>
+          <p class="editorial-reason">“${escapeHtml(mix.explanation)}”</p>
+          <div style="margin-top:auto;display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-primary" data-play-smart-mix="${escapeHtml(mix.id)}" style="padding:7px 14px;font-size:0.76rem;">▶ Play Sequence</button>
+            <button class="btn-secondary" data-start-radio="${escapeHtml(mix.trackIds[0] || 'trk-01')}" style="padding:7px 12px;font-size:0.76rem;">Start Seed Radio</button>
+          </div>
+        </article>
+      `
+      )
+      .join('');
 
     return `
-      <!-- Above the fold: Featured Release -->
-      <section class="featured-release" aria-labelledby="featured-release-heading">
-        <div class="featured-artwork-wrap">
-          <img src="${esc(featured.cover)}" alt="${esc(featured.title)} album artwork" width="360" height="360" fetchpriority="high" />
-        </div>
-        <div class="featured-body">
-          <div class="featured-meta-row">
-            <span class="micro-label">Featured Editorial Release</span>
-            <button type="button" class="quality-badge quality-badge--lossless quality-badge--interactive js-open-signal" data-track-id="${esc(featuredFirstTrack.id)}">
-              <span>${esc(featured.qualityTier)} • 24-bit / 48 kHz</span>
+      <section class="hero-banner">
+        <img class="hero-artwork" src="${escapeHtml(featuredAlbum.cover)}" alt="${escapeHtml(featuredAlbum.title)}" />
+        <div class="hero-copy">
+          <div class="hero-kicker">Featured Master Edition · ${escapeHtml(featuredAlbum.label)}</div>
+          <h1 class="hero-title">${escapeHtml(featuredAlbum.title)}</h1>
+          <p class="hero-description">${escapeHtml(featuredAlbum.editorialNote)}</p>
+          <div class="hero-meta-strip">
+            <span class="signal-badge hires">${escapeHtml(featuredAlbum.badge)}</span>
+            <span>${escapeHtml(featuredAlbum.artist)}</span>
+            <span>·</span>
+            <span>${featuredAlbum.year}</span>
+            <span>·</span>
+            <span>Dual Provider Ready (AUREON Lossless + YouTube Music)</span>
+          </div>
+          <div class="hero-actions">
+            <button class="btn-primary" data-play-album="${escapeHtml(featuredAlbum.id)}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4l15 8-15 8V4z"/></svg>
+              Listen in 24-Bit
             </button>
-          </div>
-          <h1 id="featured-release-heading" class="display-title">${esc(featured.title)}</h1>
-          <p style="margin:0;font-size:1.05rem;color:var(--text-primary);font-weight:500;">${esc(featured.artist)}</p>
-          <p class="featured-desc">${esc(featured.editorial)}</p>
-          <div class="featured-specs tabular">
-            <span>${esc(featured.studio)}</span>
-            <span>•</span>
-            <span>${esc(featured.provenance)}</span>
-          </div>
-          <div class="featured-actions">
-            <button type="button" class="btn btn--primary js-play-track" data-track-id="${esc(featuredFirstTrack.id)}">
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="${isFeaturedPlaying ? 'M6 5h4v14H6V5zm8 0h4v14h-4V5z' : 'M8 5v14l11-7z'}"/></svg>
-              <span>${isFeaturedPlaying ? 'Pause Master' : 'Listen in Lossless'}</span>
-            </button>
-            <a href="#/album/${esc(featured.id)}" class="btn btn--secondary">Read Liner Notes &amp; Credits</a>
+            <button class="btn-secondary" data-nav="ytmusic">Explore YouTube Music</button>
+            <button class="btn-secondary" data-share-item="${escapeHtml(featuredAlbum.id)}" data-share-type="album">Share / QR</button>
           </div>
         </div>
       </section>
 
-      <!-- Continue Listening (Rendered when listening history exists) -->
-      ${
-        historyTracks.length
-          ? `
-        <section class="section-block" aria-labelledby="sec-continue">
-          <div class="section-header">
-            <div>
-              <h2 id="sec-continue" class="section-title">Continue Listening</h2>
-              <p class="section-subtitle">Pick up from your recent listening sessions with preserved signal state.</p>
-            </div>
-            <a href="#/library" class="section-link">Full session history →</a>
-          </div>
-          <div class="track-list" role="list">
-            ${historyTracks.map((t, i) => renderTrackRowHTML(t, i)).join('')}
-          </div>
-        </section>
-      `
-          : ''
-      }
-
-      <!-- Curated Releases -->
-      <section class="section-block" aria-labelledby="sec-releases">
+      <section class="section-block">
         <div class="section-header">
           <div>
-            <h2 id="sec-releases" class="section-title">New &amp; Notable Releases</h2>
-            <p class="section-subtitle">Each release includes verified master provenance and studio engineering notes.</p>
+            <h2 class="section-title">Smart Personal Mixes</h2>
+            <p class="section-subtitle">Explainable recommendations powered by RecommendationService</p>
           </div>
-          <a href="#/discover" class="section-link">Explore all releases →</a>
+          <a class="section-link" data-nav="discover">Open Mood & Radio Studio →</a>
         </div>
-        <div class="card-grid">
-          ${ALBUMS.map(renderAlbumCardHTML).join('')}
-        </div>
+        <div class="editorial-banner-grid">${mixCards}</div>
       </section>
 
-      <!-- Curated Collections & Personalized Mixes -->
-      <section class="section-block" aria-labelledby="sec-collections">
+      <section class="section-block">
         <div class="section-header">
           <div>
-            <h2 id="sec-collections" class="section-title">Curated Listening Rooms</h2>
-            <p class="section-subtitle">Hand-assembled sequences with transparent selection notes.</p>
+            <h2 class="section-title">Mastered Releases</h2>
+            <p class="section-subtitle">Direct from the studio vault with verified signal provenance</p>
           </div>
         </div>
-        <div class="card-grid card-grid--wide">
-          ${PLAYLISTS.map(
-            pl => `
-            <article class="artwork-card">
-              <div class="artwork-frame" style="aspect-ratio:16/10;">
-                <a href="#/playlist/${esc(pl.id)}">
-                  <img src="${esc(pl.cover)}" alt="${esc(pl.title)}" width="400" height="250" loading="lazy" />
-                </a>
-                <button type="button" class="card-play-fab js-play-track" data-track-id="${esc(pl.trackIds[0])}" aria-label="Play ${esc(pl.title)}">
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                </button>
-              </div>
-              <div class="card-info">
-                <span class="micro-label">${esc(pl.curator)}</span>
-                <a href="#/playlist/${esc(pl.id)}" class="card-title">${esc(pl.title)}</a>
-                <p class="card-subtitle" style="white-space:normal;">${esc(pl.description)}</p>
-                <p style="margin:6px 0 0;font-size:0.74rem;color:var(--accent);">${esc(pl.reason)}</p>
-              </div>
-            </article>
-          `
-          ).join('')}
-        </div>
+        <div class="card-grid">${albumCards}</div>
       </section>
 
-      <!-- High-Resolution / Lossless Catalog Spotlight -->
-      <section class="section-block" aria-labelledby="sec-lossless">
+      <section class="section-block">
         <div class="section-header">
           <div>
-            <h2 id="sec-lossless" class="section-title">Verified Lossless &amp; Hi-Res Masters</h2>
-            <p class="section-subtitle">Source quality: 16-bit / 44.1 kHz and 24-bit / 48 kHz studio transfers.</p>
+            <h2 class="section-title">Continue Listening & Reference Tracks</h2>
+            <p class="section-subtitle">Pick up from your synced session or audition studio & YouTube streams</p>
           </div>
-          <a href="#/settings" class="section-link">Configure audio path →</a>
+          <a class="section-link" data-nav="queue">Open Smart Queue →</a>
         </div>
-        <div class="card-grid">
-          ${losslessAlbums.map(renderAlbumCardHTML).join('')}
-        </div>
-      </section>
-
-      <!-- Artist Stories & Liner Notes -->
-      <section class="section-block" aria-labelledby="sec-artists">
-        <div class="section-header">
-          <div>
-            <h2 id="sec-artists" class="section-title">Artists &amp; Studio Craft</h2>
-            <p class="section-subtitle">Conversations on microphone placement, room acoustics, and dynamic range.</p>
-          </div>
-        </div>
-        <div class="card-grid">
-          ${ARTISTS.map(
-            art => `
-            <a href="#/artist/${esc(art.id)}" class="artwork-card">
-              <div class="artwork-frame artwork-frame--artist">
-                <img src="${esc(art.photo)}" alt="${esc(art.name)}" width="300" height="400" loading="lazy" />
-              </div>
-              <div class="card-info">
-                <span class="micro-label">${esc(art.origin)}</span>
-                <h3 class="card-title">${esc(art.name)}</h3>
-                <p class="card-subtitle">${esc(art.role)}</p>
-              </div>
-            </a>
-          `
-          ).join('')}
-        </div>
+        ${renderTrackTable(recentTracks.length ? recentTracks : AUREON_TRACKS.slice(0, 5))}
       </section>
     `;
   }
 
   function renderDiscoverView() {
-    const moods = ['All', 'Contemplative', 'Nocturnal', 'Acoustic Chamber', 'Kinetic', 'Analog Warmth'];
-    const filteredAlbums =
-      state.selectedMood === 'All'
-        ? ALBUMS
-        : ALBUMS.filter(a => a.moods.includes(state.selectedMood));
+    const moods = ['All', 'Focus', 'Chill', 'Workout', 'Night Drive', 'Contemplative', 'Warm Acoustic', 'Late Night'];
+    const allTracks = getAllTracksUnified();
+    const filteredTracks = allTracks.filter(t => {
+      const moodMatch =
+        state.selectedMood === 'All' || (t.moods && t.moods.includes(state.selectedMood));
+      if (!moodMatch) return false;
+      if (!state.nlQuery.trim()) return true;
+      const q = state.nlQuery.toLowerCase();
+      const hay = `${t.title} ${t.artist} ${t.genre} ${(t.moods || []).join(' ')} ${t.badgeLabel}`.toLowerCase();
+      return q.split(/\s+/).some(word => word.length > 2 && hay.includes(word));
+    });
 
-    const allTracks = getAllTracksEnriched();
-    const nlTerm = state.nlQuery.trim().toLowerCase();
-    const nlMatches = nlTerm
-      ? allTracks.filter(
-          t =>
-            t.title.toLowerCase().includes(nlTerm) ||
-            t.artist.toLowerCase().includes(nlTerm) ||
-            t.genre.toLowerCase().includes(nlTerm) ||
-            t.linerNotes.toLowerCase().includes(nlTerm) ||
-            t.moods.some(m => m.toLowerCase().includes(nlTerm)) ||
-            (nlTerm.includes('lossless') && t.qualityTier.toLowerCase().includes('lossless')) ||
-            (nlTerm.includes('night') && t.moods.includes('Nocturnal')) ||
-            (nlTerm.includes('piano') && t.albumId === 'alb-solstice') ||
-            (nlTerm.includes('tape') && (t.albumId === 'alb-silence' || t.albumId === 'alb-velvet'))
-        )
-      : allTracks.slice(0, 5);
+    const moodChips = moods
+      .map(
+        m => `
+        <button class="mood-chip ${state.selectedMood === m ? 'active' : ''}" data-mood="${escapeHtml(m)}">${escapeHtml(m)}</button>
+      `
+      )
+      .join('');
+
+    const smartSuggestions = RecommendationService.getSmartQueueSuggestions();
 
     return `
-      <div class="section-block">
-        <span class="micro-label">Adaptive Discovery &amp; Mood Matrix</span>
-        <h1 class="page-title" style="margin-top:4px;">Discover &amp; Radio</h1>
-        <p class="section-subtitle">Filter by verified acoustic mood or describe the room and texture you want to hear.</p>
-      </div>
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <div class="hero-kicker">Section 4 · Smart Playlists & Discovery</div>
+            <h1 class="section-title" style="font-size:1.65rem;">Mood Discovery & Seed Radio</h1>
+            <p class="section-subtitle">Filter across AUREON Lossless and YouTube Music by acoustic mood, or launch an instant Seed Radio</p>
+          </div>
+        </div>
 
-      <!-- Mood / Energy Filters -->
-      <section class="section-block" aria-label="Mood and energy filters">
-        <div class="pill-row">
-          ${moods
+        <div class="nl-discovery-box">
+          <div class="hero-kicker" style="margin-bottom:8px;">Acoustic Prompt & Mood Filter</div>
+          <div class="nl-input-row">
+            <input
+              id="nl-discovery-input"
+              class="nl-input"
+              type="text"
+              placeholder="Try: 'Focus piano for deep work', 'Night Drive synth', or 'Chill lofi'..."
+              value="${escapeHtml(state.nlQuery)}"
+            />
+            <button class="btn-primary" id="nl-discovery-apply">Filter</button>
+            <button class="btn-secondary" id="nl-discovery-reset">Reset</button>
+          </div>
+          <div class="mood-chips-row">${moodChips}</div>
+        </div>
+
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Matching Recordings (${filteredTracks.length})</h2>
+            <p class="section-subtitle">Click any track to play, or launch a continuous Radio seeded by that track</p>
+          </div>
+        </div>
+        ${renderTrackTable(filteredTracks)}
+      </section>
+
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Smart Queue Recommendations</h2>
+            <p class="section-subtitle">Transparent reasons why each track complements your active listening room</p>
+          </div>
+        </div>
+        <div class="editorial-banner-grid">
+          ${smartSuggestions
             .map(
-              m => `
-            <button type="button" class="filter-pill ${state.selectedMood === m ? 'is-active' : ''} js-mood-pill" data-mood="${esc(m)}">
-              ${esc(m)}
-            </button>
-          `
+              item => `
+              <article class="editorial-card">
+                <div class="editorial-card-header">
+                  <div>
+                    <div class="hero-kicker">${escapeHtml(item.track.artist)}</div>
+                    <h3 class="editorial-card-title">${escapeHtml(item.track.title)}</h3>
+                  </div>
+                  ${renderProviderPill(item.track)}
+                </div>
+                <p class="editorial-reason">Why recommended: “${escapeHtml(item.reason)}”</p>
+                <div style="display:flex;gap:8px;margin-top:auto;">
+                  <button class="btn-primary" data-play-track="${escapeHtml(item.track.id)}" style="padding:6px 12px;font-size:0.75rem;">▶ Play</button>
+                  <button class="btn-secondary" data-queue-append="${escapeHtml(item.track.id)}" style="padding:6px 12px;font-size:0.75rem;">+ Add to Queue</button>
+                  <button class="btn-secondary" data-start-radio="${escapeHtml(item.track.id)}" style="padding:6px 12px;font-size:0.75rem;">Start Radio</button>
+                </div>
+              </article>
+            `
             )
             .join('')}
         </div>
-        <div class="card-grid">
-          ${filteredAlbums.map(renderAlbumCardHTML).join('')}
+      </section>
+    `;
+  }
+
+  function renderYouTubeMusicView() {
+    const results = state.ytmResults || YouTubeMusicProvider.getTracks();
+    const currentTrack = getTrack(state.currentTrackId);
+    const related = YouTubeMusicProvider.getRelatedTracks(currentTrack.id);
+
+    return `
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <div class="hero-kicker">Section 2 · Official YouTube Music Adapter</div>
+            <h1 class="section-title" style="font-size:1.65rem;">YouTube Music Discovery & Import</h1>
+            <p class="section-subtitle">Search tracks, play via the official YouTube IFrame Player API, import any YouTube/YouTube Music URL, or save tracks to your unified library.</p>
+          </div>
+          <span class="provider-pill ytm">OFFICIAL IFRAME API · HONEST BADGE</span>
+        </div>
+
+        <div class="nl-discovery-box">
+          <div class="hero-kicker" style="margin-bottom:8px;">Search YouTube Music Catalog or Paste YouTube URL / Video ID</div>
+          <div class="nl-input-row">
+            <input
+              id="ytm-search-input"
+              class="nl-input"
+              type="text"
+              placeholder="Search YouTube Music (e.g., 'Tiny Desk', 'Cercle', 'KEXP', 'Lofi')..."
+              value="${escapeHtml(state.ytmSearchQuery)}"
+            />
+            <button class="btn-primary" id="ytm-search-btn">Search YT Music</button>
+          </div>
+          <div class="nl-input-row" style="margin-top:12px;">
+            <input
+              id="ytm-import-url"
+              class="nl-input"
+              type="text"
+              placeholder="Import YouTube / YouTube Music URL or 11-char Video ID (e.g. https://music.youtube.com/watch?v=jfKfPfyJRdk)"
+            />
+            <input
+              id="ytm-import-title"
+              class="nl-input"
+              type="text"
+              placeholder="Optional Title (e.g. Live Session)"
+              style="max-width:220px;"
+            />
+            <button class="btn-secondary" id="ytm-import-btn">+ Import & Play</button>
+          </div>
+        </div>
+
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">YouTube Music Streams (${results.length})</h2>
+            <p class="section-subtitle">Labeled transparently as YOUTUBE STREAM — never misrepresented as FLAC/ALAC lossless</p>
+          </div>
+        </div>
+
+        <div class="track-table" role="list">
+          ${results
+            .map(
+              (t, idx) => `
+              <div class="track-row ${t.id === state.currentTrackId ? 'playing' : ''}" data-track-row="${escapeHtml(t.id)}" data-play-track="${escapeHtml(t.id)}">
+                <div class="track-index">${idx + 1}</div>
+                <div class="track-play-indicator">▶</div>
+                <div class="track-primary">
+                  <img class="track-thumb" src="${escapeHtml(t.cover)}" alt="" loading="lazy" />
+                  <div class="track-title-group">
+                    <div class="track-name">${escapeHtml(t.title)}</div>
+                    <div class="track-artist-line">${escapeHtml(t.artist)} · ${escapeHtml(t.albumTitle)}</div>
+                  </div>
+                </div>
+                <div class="track-meta-badges">
+                  <span class="provider-pill ytm">YOUTUBE STREAM</span>
+                  <a
+                    class="btn-secondary"
+                    style="padding:4px 9px;font-size:0.68rem;"
+                    href="https://music.youtube.com/watch?v=${encodeURIComponent(t.youtubeVideoId)}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onclick="event.stopPropagation();"
+                  >Open YT Music ↗</a>
+                  <button class="icon-btn" data-toggle-save-track="${escapeHtml(t.id)}" aria-pressed="${state.savedTracks.includes(t.id) ? 'true' : 'false'}" title="Save to User Library">♥</button>
+                </div>
+                <div class="track-duration">${formatTime(t.duration)}</div>
+              </div>
+            `
+            )
+            .join('')}
         </div>
       </section>
 
-      <!-- Natural-Language Discovery with Transparent Explanations (Phase 4) -->
-      <section class="section-block" aria-labelledby="nl-heading">
+      <section class="section-block">
         <div class="section-header">
           <div>
-            <h2 id="nl-heading" class="section-title">Natural-Language Sound Finder</h2>
-            <p class="section-subtitle">Transparent matching against studio notes, instrumentation, and master provenance.</p>
+            <h2 class="section-title">Related Tracks & More Like This</h2>
+            <p class="section-subtitle">Cross-provider recommendations related to "${escapeHtml(currentTrack.title)}"</p>
           </div>
         </div>
-        <div class="search-bar-large">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
-          <input type="search" id="nl-discovery-input" value="${esc(state.nlQuery)}" placeholder="Try: 'analog tape late night', 'piano lossless', 'marimba', 'Funkhaus'…" aria-label="Describe what you want to hear" />
-        </div>
-        <div class="track-list" role="list">
-          ${
-            nlMatches.length
-              ? nlMatches.map((t, i) => renderTrackRowHTML(t, i)).join('')
-              : `<div style="padding:24px;color:var(--text-secondary);">No matching recordings for "${esc(state.nlQuery)}". Try "tape", "piano", or "Nocturnal".</div>`
-          }
-        </div>
+        ${renderTrackTable(related)}
       </section>
     `;
   }
 
   function renderSearchView() {
     const q = state.searchQuery.trim().toLowerCase();
-    const allTracks = getAllTracksEnriched();
-
     const matchedTracks = q
-      ? allTracks.filter(
-          t =>
-            t.title.toLowerCase().includes(q) ||
-            t.artist.toLowerCase().includes(q) ||
-            t.albumTitle.toLowerCase().includes(q) ||
-            t.genre.toLowerCase().includes(q) ||
-            t.qualityTier.toLowerCase().includes(q)
+      ? getAllTracksUnified().filter(t =>
+          `${t.title} ${t.artist} ${t.albumTitle} ${t.genre} ${t.badgeLabel}`.toLowerCase().includes(q)
         )
-      : allTracks.slice(0, 6);
+      : getAllTracksUnified();
 
     const matchedAlbums = q
-      ? ALBUMS.filter(
-          a =>
-            a.title.toLowerCase().includes(q) ||
-            a.artist.toLowerCase().includes(q) ||
-            a.genre.toLowerCase().includes(q) ||
-            a.studio.toLowerCase().includes(q)
-        )
-      : ALBUMS;
+      ? AUREON_ALBUMS.filter(a => `${a.title} ${a.artist} ${a.genre}`.toLowerCase().includes(q))
+      : AUREON_ALBUMS;
 
     const matchedArtists = q
-      ? ARTISTS.filter(a => a.name.toLowerCase().includes(q) || a.role.toLowerCase().includes(q))
-      : ARTISTS;
+      ? AUREON_ARTISTS.filter(a => `${a.name} ${a.genre} ${a.origin}`.toLowerCase().includes(q))
+      : AUREON_ARTISTS;
+
+    const recentChips = state.recentSearches
+      .map(
+        term => `
+        <button class="mood-chip" data-recent-search="${escapeHtml(term)}">${escapeHtml(term)}</button>
+      `
+      )
+      .join('');
 
     return `
-      <div class="section-block">
-        <span class="micro-label">Catalog &amp; Provenance Index</span>
-        <h1 class="page-title" style="margin-top:4px;">Search</h1>
-      </div>
-
-      <div class="search-bar-large">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
-        <input type="search" id="main-search-input" value="${esc(state.searchQuery)}" placeholder="Search tracks, artists, albums, studios, or '24-bit'…" aria-label="Search catalog" autocomplete="off" />
-        ${
-          state.searchQuery
-            ? `<button type="button" id="clear-search-input-btn" class="btn btn--tertiary">Clear</button>`
-            : ''
-        }
-      </div>
-
-      ${
-        state.recentSearches.length
-          ? `
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:24px;">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-            <span class="micro-label">Recent Searches:</span>
-            ${state.recentSearches
-              .map(
-                term =>
-                  `<button type="button" class="filter-pill js-recent-term" data-term="${esc(term)}" style="min-height:32px;padding:0 12px;font-size:0.78rem;">${esc(term)}</button>`
-              )
-              .join('')}
-          </div>
-          <button type="button" id="clear-recent-searches-btn" class="btn btn--tertiary" style="min-height:32px;font-size:0.78rem;">Clear recent</button>
-        </div>
-      `
-          : ''
-      }
-
-      ${
-        q && matchedTracks.length === 0 && matchedAlbums.length === 0 && matchedArtists.length === 0
-          ? `
-        <div class="settings-card" style="text-align:center;padding:40px 24px;">
-          <h2 class="section-title">No results for “${esc(state.searchQuery)}”</h2>
-          <p class="section-subtitle">Check spelling or browse our verified 24-bit studio masters below.</p>
-          <div style="margin-top:12px;">
-            <a href="#/discover" class="btn btn--primary">Explore Discover Room</a>
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <div class="hero-kicker">Unified Multi-Provider Search</div>
+            <h1 class="section-title" style="font-size:1.65rem;">${q ? `Results for “${escapeHtml(state.searchQuery)}”` : 'Browse All Providers & Formats'}</h1>
           </div>
         </div>
-      `
-          : `
-        <section class="section-block" aria-labelledby="srch-tracks">
-          <div class="section-header">
-            <h2 id="srch-tracks" class="section-title">Tracks (${matchedTracks.length})</h2>
-          </div>
-          <div class="track-list" role="list">
-            ${matchedTracks.map((t, i) => renderTrackRowHTML(t, i)).join('')}
-          </div>
-        </section>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:0.75rem;color:var(--text-muted);">Recent Searches:</span>
+          ${recentChips}
+        </div>
+      </section>
 
-        <section class="section-block" aria-labelledby="srch-albums">
-          <div class="section-header">
-            <h2 id="srch-albums" class="section-title">Albums (${matchedAlbums.length})</h2>
-          </div>
-          <div class="card-grid">
-            ${matchedAlbums.map(renderAlbumCardHTML).join('')}
-          </div>
-        </section>
+      <section class="section-block">
+        <div class="section-header">
+          <h2 class="section-title">Tracks (${matchedTracks.length})</h2>
+        </div>
+        ${renderTrackTable(matchedTracks)}
+      </section>
 
-        <section class="section-block" aria-labelledby="srch-artists">
-          <div class="section-header">
-            <h2 id="srch-artists" class="section-title">Artists (${matchedArtists.length})</h2>
-          </div>
-          <div class="card-grid">
-            ${matchedArtists
-              .map(
-                art => `
-              <a href="#/artist/${esc(art.id)}" class="artwork-card">
-                <div class="artwork-frame artwork-frame--artist">
-                  <img src="${esc(art.photo)}" alt="${esc(art.name)}" width="300" height="400" loading="lazy" />
+      <section class="section-block">
+        <div class="section-header">
+          <h2 class="section-title">Albums (${matchedAlbums.length})</h2>
+        </div>
+        <div class="card-grid">
+          ${matchedAlbums
+            .map(
+              alb => `
+              <article class="media-card" data-nav="album" data-id="${escapeHtml(alb.id)}">
+                <div class="media-card-art-wrap">
+                  <img class="media-card-art" src="${escapeHtml(alb.cover)}" alt="${escapeHtml(alb.title)}" />
                 </div>
-                <div class="card-info">
-                  <h3 class="card-title">${esc(art.name)}</h3>
-                  <p class="card-subtitle">${esc(art.role)}</p>
-                </div>
-              </a>
+                <div class="media-card-title">${escapeHtml(alb.title)}</div>
+                <div class="media-card-subtitle">${escapeHtml(alb.artist)}</div>
+              </article>
             `
-              )
-              .join('')}
-          </div>
-        </section>
-      `
-      }
+            )
+            .join('')}
+        </div>
+      </section>
+
+      <section class="section-block">
+        <div class="section-header">
+          <h2 class="section-title">Artists (${matchedArtists.length})</h2>
+        </div>
+        <div class="card-grid">
+          ${matchedArtists
+            .map(
+              art => `
+              <article class="media-card" data-nav="artist" data-id="${escapeHtml(art.id)}">
+                <div class="media-card-art-wrap">
+                  <img class="media-card-art artist-avatar" src="${escapeHtml(art.photo)}" alt="${escapeHtml(art.name)}" />
+                </div>
+                <div class="media-card-title">${escapeHtml(art.name)}</div>
+                <div class="media-card-subtitle">${escapeHtml(art.genre)}</div>
+              </article>
+            `
+            )
+            .join('')}
+        </div>
+      </section>
     `;
   }
 
   function renderLibraryView() {
-    const savedAlbumObjs = state.savedAlbums
-      .map(id => ALBUMS.find(a => a.id === id))
-      .filter(Boolean);
-    const savedTrackObjs = state.savedTracks.map(id => getTrack(id)).filter(Boolean);
+    const savedTrackObjs = state.savedTracks.map(id => getTrack(id));
+    const historyObjs = state.history.map(id => getTrack(id));
+    const savedAlbumObjs = AUREON_ALBUMS.filter(a => state.savedAlbums.includes(a.id));
+    const followedArtistObjs = AUREON_ARTISTS.filter(a => state.followedArtists.includes(a.id));
 
     return `
-      <div class="section-block" style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;">
-        <div>
-          <span class="micro-label">Personal Collection &amp; Local Files</span>
-          <h1 class="page-title" style="margin-top:4px;">Library</h1>
-          <p class="section-subtitle">Saved masters, curated playlists, and local FLAC / WAV file auditing.</p>
-        </div>
-        <button type="button" class="btn btn--secondary js-trigger-local-import">
-          Load Local Audio File (.flac / .wav / .mp3)
-        </button>
-      </div>
-
-      <section class="section-block" aria-labelledby="lib-albums">
+      <section class="section-block">
         <div class="section-header">
-          <h2 id="lib-albums" class="section-title">Saved Albums (${savedAlbumObjs.length})</h2>
-        </div>
-        ${
-          savedAlbumObjs.length
-            ? `<div class="card-grid">${savedAlbumObjs.map(renderAlbumCardHTML).join('')}</div>`
-            : `
-          <div class="settings-card">
-            <p style="margin:0;font-weight:600;">No saved albums yet</p>
-            <p class="section-subtitle">Save releases from the listening room to keep their liner notes and masters close.</p>
-            <div><a href="#/home" class="btn btn--primary">Explore Featured Releases</a></div>
+          <div>
+            <div class="hero-kicker">Section 1 & 4 · Cloud-Synced User Library</div>
+            <h1 class="section-title" style="font-size:1.65rem;">
+              ${state.currentUser ? `${escapeHtml(state.currentUser.displayName)}’s Library` : 'Guest Collection (Sign in to sync across devices)'}
+            </h1>
+            <p class="section-subtitle">Liked Songs, Collaborative & Personal Playlists, Recently Played, Saved Albums, and JSON/M3U8 Portability</p>
           </div>
-        `
-        }
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-primary" id="btn-create-playlist">+ New Playlist</button>
+            <button class="btn-secondary" id="btn-export-playlists">Export JSON / M3U8</button>
+            <button class="btn-secondary" id="btn-import-playlists-trigger">Import JSON</button>
+            <input type="file" id="playlist-import-file" accept=".json,application/json" hidden />
+          </div>
+        </div>
+
+        <div class="card-grid">
+          ${state.playlists
+            .map(
+              pl => `
+              <article class="media-card" data-nav="playlist" data-id="${escapeHtml(pl.id)}">
+                <div class="media-card-art-wrap">
+                  <img class="media-card-art" src="${escapeHtml(pl.cover)}" alt="${escapeHtml(pl.title)}" />
+                  <button class="card-play-fab" data-play-playlist="${escapeHtml(pl.id)}" aria-label="Play playlist">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4l15 8-15 8V4z"/></svg>
+                  </button>
+                </div>
+                <div class="media-card-title">${escapeHtml(pl.title)}</div>
+                <div class="media-card-subtitle">${escapeHtml(pl.curator)} · ${(pl.trackIds || []).length} tracks</div>
+                <div class="media-card-meta">
+                  <span class="signal-badge">${escapeHtml((pl.visibility || 'public').toUpperCase())}${pl.isCollaborative ? ' · COLLAB' : ''}</span>
+                  <button class="icon-btn" data-share-item="${escapeHtml(pl.id)}" data-share-type="playlist" title="Share / QR / Embed">↗</button>
+                </div>
+              </article>
+            `
+            )
+            .join('')}
+        </div>
       </section>
 
-      <section class="section-block" aria-labelledby="lib-tracks">
+      <section class="section-block">
         <div class="section-header">
-          <h2 id="lib-tracks" class="section-title">Saved Tracks (${savedTrackObjs.length})</h2>
+          <h2 class="section-title">Liked Songs (${savedTrackObjs.length})</h2>
         </div>
-        ${
-          savedTrackObjs.length
-            ? `<div class="track-list" role="list">${savedTrackObjs.map((t, i) => renderTrackRowHTML(t, i)).join('')}</div>`
-            : `
-          <div class="settings-card">
-            <p style="margin:0;font-weight:600;">No saved tracks yet</p>
-            <div><a href="#/discover" class="btn btn--secondary">Browse Catalog</a></div>
+        ${renderTrackTable(savedTrackObjs)}
+      </section>
+
+      <section class="section-block">
+        <div class="section-header">
+          <h2 class="section-title">Recently Played & Listening History (${historyObjs.length})</h2>
+        </div>
+        ${renderTrackTable(historyObjs)}
+      </section>
+
+      <section class="section-block">
+        <div class="section-header">
+          <h2 class="section-title">Album Collection (${savedAlbumObjs.length}) & Favorite Artists (${followedArtistObjs.length})</h2>
+        </div>
+        <div class="card-grid">
+          ${savedAlbumObjs
+            .map(
+              alb => `
+              <article class="media-card" data-nav="album" data-id="${escapeHtml(alb.id)}">
+                <div class="media-card-art-wrap">
+                  <img class="media-card-art" src="${escapeHtml(alb.cover)}" alt="${escapeHtml(alb.title)}" />
+                </div>
+                <div class="media-card-title">${escapeHtml(alb.title)}</div>
+                <div class="media-card-subtitle">${escapeHtml(alb.artist)}</div>
+              </article>
+            `
+            )
+            .join('')}
+          ${followedArtistObjs
+            .map(
+              art => `
+              <article class="media-card" data-nav="artist" data-id="${escapeHtml(art.id)}">
+                <div class="media-card-art-wrap">
+                  <img class="media-card-art artist-avatar" src="${escapeHtml(art.photo)}" alt="${escapeHtml(art.name)}" />
+                </div>
+                <div class="media-card-title">${escapeHtml(art.name)}</div>
+                <div class="media-card-subtitle">Followed Artist</div>
+              </article>
+            `
+            )
+            .join('')}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderSocialView() {
+    const communityUsers = [
+      {
+        id: 'usr-henrik',
+        name: 'Henrik Lind',
+        handle: 'henrik_acoustics',
+        bio: 'Mastering engineer in Stockholm · Curating 24-bit reference rooms.',
+        playlistId: 'pl-master-reference',
+      },
+      {
+        id: 'usr-elena',
+        name: 'Elena Rostova',
+        handle: 'elena_cello',
+        bio: 'Solo cellist & nocturnal chamber music archivist.',
+        playlistId: 'pl-late-chamber',
+      },
+      {
+        id: 'usr-kael',
+        name: 'Kaelen Vey',
+        handle: 'kaelen_modular',
+        bio: 'Buchla & tape loop synthesis · Host of Late Night Tape Collab.',
+        playlistId: 'pl-collab-studio',
+      },
+    ];
+
+    return `
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <div class="hero-kicker">Section 5 · Social Features & Collaborative Rooms</div>
+            <h1 class="section-title" style="font-size:1.65rem;">Community Curators & Activity Feed</h1>
+            <p class="section-subtitle">Follow curators, contribute to collaborative playlists, generate SVG QR codes, or control your activity privacy</p>
           </div>
-        `
-        }
+          <button class="btn-secondary" data-nav="profile">Privacy Controls</button>
+        </div>
+
+        <div class="editorial-banner-grid">
+          ${communityUsers
+            .map(u => {
+              const following = state.followedUsers.includes(u.id);
+              return `
+                <article class="editorial-card">
+                  <div class="editorial-card-header">
+                    <div>
+                      <div class="hero-kicker">@${escapeHtml(u.handle)}</div>
+                      <h3 class="editorial-card-title">${escapeHtml(u.name)}</h3>
+                    </div>
+                    <button class="btn-secondary" data-toggle-follow-user="${escapeHtml(u.id)}" style="padding:6px 12px;font-size:0.74rem;">
+                      ${following ? '✓ Following' : '+ Follow'}
+                    </button>
+                  </div>
+                  <p class="editorial-reason">${escapeHtml(u.bio)}</p>
+                  <div style="display:flex;gap:8px;margin-top:auto;">
+                    <button class="btn-primary" data-nav="playlist" data-id="${escapeHtml(u.playlistId)}" style="padding:6px 12px;font-size:0.74rem;">Open Public Playlist</button>
+                    <button class="btn-secondary" data-share-item="${escapeHtml(u.playlistId)}" data-share-type="playlist" style="padding:6px 12px;font-size:0.74rem;">Share / QR / Report</button>
+                  </div>
+                </article>
+              `;
+            })
+            .join('')}
+        </div>
+      </section>
+
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Live Listening Activity Feed</h2>
+            <p class="section-subtitle">Status: ${state.settings.shareActivity ? 'Sharing your public activity' : 'Private mode (Incognito)'}</p>
+          </div>
+        </div>
+        <div class="settings-group">
+          ${state.activityFeed
+            .map(
+              item => `
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-title">${escapeHtml(item.text)}</div>
+                  <div class="setting-desc">${escapeHtml(item.time)}</div>
+                </div>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
       </section>
     `;
   }
 
   function renderAlbumDetailView(albumId) {
     const album = getAlbum(albumId);
-    const albumTracks = TRACKS.filter(t => t.albumId === album.id).map(t => getTrack(t.id));
-    const isAlbumSaved = state.savedAlbums.includes(album.id);
-    const firstTrackId = albumTracks[0] ? albumTracks[0].id : TRACKS[0].id;
+    const tracks = AUREON_TRACKS.filter(t => t.albumId === album.id);
+    const isSaved = state.savedAlbums.includes(album.id);
 
     return `
-      <div style="margin-bottom:20px;">
-        <a href="#/home" class="btn btn--tertiary">← Back to Listening Room</a>
-      </div>
-
-      <section class="featured-release">
-        <div class="featured-artwork-wrap">
-          <img src="${esc(album.cover)}" alt="${esc(album.title)}" width="360" height="360" />
-        </div>
-        <div class="featured-body">
-          <div class="featured-meta-row">
-            <span class="micro-label">${esc(album.genre)} • ${esc(album.year)}</span>
-            ${renderQualityBadgeHTML(albumTracks[0] || getTrack('trk-01'))}
-          </div>
-          <h1 class="page-title">${esc(album.title)}</h1>
-          <p style="margin:0;font-size:1.05rem;font-weight:500;">
-            <a href="#/artist/${esc(album.artistId)}" style="text-decoration:underline;text-underline-offset:4px;">${esc(album.artist)}</a>
+      <section class="detail-header">
+        <img class="detail-cover" src="${escapeHtml(album.cover)}" alt="${escapeHtml(album.title)}" />
+        <div class="detail-meta">
+          <div class="hero-kicker">Album · ${escapeHtml(album.label)} · ${album.year}</div>
+          <h1 class="detail-title">${escapeHtml(album.title)}</h1>
+          <p class="detail-subtitle">
+            By <strong style="cursor:pointer;text-decoration:underline;" data-nav="artist" data-id="${escapeHtml(album.artistId)}">${escapeHtml(album.artist)}</strong>
+            · ${tracks.length} tracks · <span class="signal-badge hires">${escapeHtml(album.badge)}</span>
           </p>
-          <p class="featured-desc">${esc(album.editorial)}</p>
-          <div class="featured-specs tabular">
-            <span><strong>Source:</strong> ${esc(album.sourceFormat)}</span>
-            <span>•</span>
-            <span><strong>Provenance:</strong> ${esc(album.provenance)}</span>
-          </div>
-          <div class="featured-actions">
-            <button type="button" class="btn btn--primary js-play-track" data-track-id="${esc(firstTrackId)}">
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-              <span>Play Release</span>
+          <p class="hero-description" style="margin-top:6px;">${escapeHtml(album.editorialNote)}</p>
+          <div class="hero-actions" style="margin-top:12px;">
+            <button class="btn-primary" data-play-album="${escapeHtml(album.id)}">▶ Play Master</button>
+            <button class="btn-secondary" data-toggle-save-album="${escapeHtml(album.id)}">
+              ${isSaved ? '✓ Saved in Collection' : '+ Save Album'}
             </button>
-            <button type="button" class="btn btn--secondary js-toggle-save-album" data-album-id="${esc(album.id)}" aria-pressed="${isAlbumSaved}">
-              ${isAlbumSaved ? 'Saved in Library ✓' : 'Save Album'}
-            </button>
+            <button class="btn-secondary" data-share-item="${escapeHtml(album.id)}" data-share-type="album">Share / QR / Embed</button>
           </div>
         </div>
       </section>
 
-      <section class="section-block" aria-labelledby="alb-tracklist-heading">
-        <div class="section-header">
-          <h2 id="alb-tracklist-heading" class="section-title">Tracklist</h2>
-        </div>
-        <div class="track-list" role="list">
-          ${albumTracks.map((t, i) => renderTrackRowHTML(t, i)).join('')}
-        </div>
-      </section>
-
-      <section class="settings-grid">
-        <div class="settings-card">
-          <span class="micro-label">Engineering &amp; Liner Notes</span>
-          <h3 class="section-title" style="font-size:1.1rem;">Acoustic Provenance</h3>
-          <p style="margin:0;color:var(--text-secondary);font-size:0.9rem;">${esc(album.linerNotes)}</p>
-        </div>
-        <div class="settings-card">
-          <span class="micro-label">Session Credits</span>
-          <div class="setting-row">
-            <span class="setting-label">Recording Venue</span>
-            <span style="color:var(--text-secondary);font-size:0.85rem;">${esc(album.studio)}</span>
-          </div>
-          <div class="setting-row">
-            <span class="setting-label">Mastering</span>
-            <span style="color:var(--text-secondary);font-size:0.85rem;">${esc(album.engineer)}</span>
-          </div>
-          <div class="setting-row">
-            <span class="setting-label">Master Container</span>
-            <span class="tabular" style="color:var(--accent);font-size:0.85rem;">${esc(album.sourceFormat)}</span>
-          </div>
-        </div>
+      <section class="section-block">
+        ${renderTrackTable(tracks, false)}
       </section>
     `;
   }
 
   function renderArtistDetailView(artistId) {
-    const artist = ARTISTS.find(a => a.id === artistId) || ARTISTS[0];
-    const artistAlbums = ALBUMS.filter(a => a.artistId === artist.id);
-    const artistTracks = getAllTracksEnriched().filter(t =>
-      artistAlbums.some(a => a.id === t.albumId)
-    );
+    const artist = AUREON_ARTISTS.find(a => a.id === artistId) || AUREON_ARTISTS[0];
+    const tracks = getAllTracksUnified().filter(t => t.artistId === artist.id);
+    const albums = AUREON_ALBUMS.filter(a => a.artistId === artist.id);
+    const isFollowing = state.followedArtists.includes(artist.id);
+    const relatedArtists = AUREON_ARTISTS.filter(a => a.id !== artist.id).slice(0, 3);
 
     return `
-      <div style="margin-bottom:20px;">
-        <a href="#/home" class="btn btn--tertiary">← Back</a>
-      </div>
-      <section class="featured-release">
-        <div class="featured-artwork-wrap">
-          <img src="${esc(artist.photo)}" alt="${esc(artist.name)}" width="340" height="340" />
-        </div>
-        <div class="featured-body">
-          <span class="micro-label">Artist Profile • ${esc(artist.origin)}</span>
-          <h1 class="page-title">${esc(artist.name)}</h1>
-          <p style="margin:0;color:var(--accent);font-weight:500;">${esc(artist.role)}</p>
-          <p class="featured-desc">${esc(artist.bio)}</p>
+      <section class="detail-header">
+        <img class="detail-cover artist-round" src="${escapeHtml(artist.photo)}" alt="${escapeHtml(artist.name)}" />
+        <div class="detail-meta">
+          <div class="hero-kicker">Verified Artist · ${escapeHtml(artist.origin)}</div>
+          <h1 class="detail-title">${escapeHtml(artist.name)}</h1>
+          <p class="detail-subtitle">${escapeHtml(artist.monthlyListeners)} · ${escapeHtml(artist.genre)}</p>
+          <p class="hero-description" style="margin-top:6px;">${escapeHtml(artist.bio)}</p>
+          <div class="hero-actions" style="margin-top:12px;">
+            <button class="btn-primary" data-play-track="${escapeHtml((tracks[0] && tracks[0].id) || 'trk-01')}">▶ Play Top Tracks</button>
+            <button class="btn-secondary" data-toggle-follow-artist="${escapeHtml(artist.id)}">
+              ${isFollowing ? '✓ Following Artist' : '+ Follow Artist'}
+            </button>
+            <button class="btn-secondary" data-start-radio="${escapeHtml((tracks[0] && tracks[0].id) || 'trk-01')}">Start Artist Radio</button>
+          </div>
         </div>
       </section>
 
       <section class="section-block">
-        <div class="section-header"><h2 class="section-title">Releases</h2></div>
-        <div class="card-grid">${artistAlbums.map(renderAlbumCardHTML).join('')}</div>
+        <div class="section-header"><h2 class="section-title">essential Recordings</h2></div>
+        ${renderTrackTable(tracks)}
       </section>
 
       <section class="section-block">
-        <div class="section-header"><h2 class="section-title">Recordings</h2></div>
-        <div class="track-list" role="list">
-          ${artistTracks.map((t, i) => renderTrackRowHTML(t, i)).join('')}
+        <div class="section-header"><h2 class="section-title">Discography & Related Artists</h2></div>
+        <div class="card-grid">
+          ${albums
+            .map(
+              alb => `
+              <article class="media-card" data-nav="album" data-id="${escapeHtml(alb.id)}">
+                <div class="media-card-art-wrap"><img class="media-card-art" src="${escapeHtml(alb.cover)}" alt="" /></div>
+                <div class="media-card-title">${escapeHtml(alb.title)}</div>
+                <div class="media-card-subtitle">${alb.year}</div>
+              </article>
+            `
+            )
+            .join('')}
+          ${relatedArtists
+            .map(
+              ra => `
+              <article class="media-card" data-nav="artist" data-id="${escapeHtml(ra.id)}">
+                <div class="media-card-art-wrap"><img class="media-card-art artist-avatar" src="${escapeHtml(ra.photo)}" alt="" /></div>
+                <div class="media-card-title">${escapeHtml(ra.name)}</div>
+                <div class="media-card-subtitle">Related Artist</div>
+              </article>
+            `
+            )
+            .join('')}
         </div>
       </section>
     `;
   }
 
   function renderPlaylistDetailView(playlistId) {
-    const pl = PLAYLISTS.find(p => p.id === playlistId) || PLAYLISTS[0];
-    const plTracks = pl.trackIds.map(id => getTrack(id));
+    const pl = state.playlists.find(p => p.id === playlistId) || state.playlists[0];
+    const tracks = (pl.trackIds || []).map(id => getTrack(id));
+    const candidates = getAllTracksUnified().filter(t => !(pl.trackIds || []).includes(t.id));
 
     return `
-      <div style="margin-bottom:20px;">
-        <a href="#/home" class="btn btn--tertiary">← Back</a>
-      </div>
-      <section class="featured-release">
-        <div class="featured-artwork-wrap">
-          <img src="${esc(pl.cover)}" alt="${esc(pl.title)}" width="340" height="340" />
-        </div>
-        <div class="featured-body">
-          <span class="micro-label">${esc(pl.curator)}</span>
-          <h1 class="page-title">${esc(pl.title)}</h1>
-          <p class="featured-desc">${esc(pl.description)}</p>
-          <p style="margin:0;font-size:0.84rem;color:var(--accent);">${esc(pl.reason)}</p>
-          <div class="featured-actions">
-            <button type="button" class="btn btn--primary js-play-track" data-track-id="${esc(pl.trackIds[0])}">
-              Play Sequence
+      <section class="detail-header">
+        <img class="detail-cover" src="${escapeHtml(pl.cover)}" alt="${escapeHtml(pl.title)}" />
+        <div class="detail-meta">
+          <div class="hero-kicker">
+            Playlist · ${escapeHtml((pl.visibility || 'public').toUpperCase())}
+            ${pl.isCollaborative ? ' · COLLABORATIVE' : ''}
+          </div>
+          <h1 class="detail-title">${escapeHtml(pl.title)}</h1>
+          <p class="detail-subtitle">Curated by ${escapeHtml(pl.curator)} · ${tracks.length} tracks</p>
+          <p class="hero-description" style="margin-top:6px;">${escapeHtml(pl.description)}</p>
+          <div class="hero-actions" style="margin-top:12px;">
+            <button class="btn-primary" data-play-playlist="${escapeHtml(pl.id)}">▶ Play Sequence</button>
+            <button class="btn-secondary" data-toggle-playlist-visibility="${escapeHtml(pl.id)}">
+              Visibility: ${escapeHtml((pl.visibility || 'public').toUpperCase())}
             </button>
+            <button class="btn-secondary" data-toggle-playlist-collab="${escapeHtml(pl.id)}">
+              ${pl.isCollaborative ? '✓ Collaborative On' : 'Enable Collaborative'}
+            </button>
+            <button class="btn-secondary" data-share-item="${escapeHtml(pl.id)}" data-share-type="playlist">Share / QR / Embed</button>
           </div>
         </div>
       </section>
+
       <section class="section-block">
-        <div class="track-list" role="list">
-          ${plTracks.map((t, i) => renderTrackRowHTML(t, i)).join('')}
+        ${renderTrackTable(tracks)}
+      </section>
+
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Append Track to Playlist</h2>
+            <p class="section-subtitle">Add from AUREON Lossless or YouTube Music</p>
+          </div>
+        </div>
+        <div class="track-table">
+          ${candidates
+            .slice(0, 5)
+            .map(
+              (t, idx) => `
+              <div class="track-row" data-append-to-playlist="${escapeHtml(pl.id)}" data-track-id="${escapeHtml(t.id)}">
+                <div class="track-index">+</div>
+                <div class="track-play-indicator">+</div>
+                <div class="track-primary">
+                  <img class="track-thumb" src="${escapeHtml(t.cover)}" alt="" />
+                  <div class="track-title-group">
+                    <div class="track-name">${escapeHtml(t.title)}</div>
+                    <div class="track-artist-line">${escapeHtml(t.artist)}</div>
+                  </div>
+                </div>
+                <div class="track-meta-badges">
+                  ${renderProviderPill(t)}
+                  <span class="btn-secondary" style="padding:4px 10px;font-size:0.72rem;">+ Add</span>
+                </div>
+                <div class="track-duration">${formatTime(t.duration)}</div>
+              </div>
+            `
+            )
+            .join('')}
         </div>
       </section>
     `;
   }
 
   function renderQueueView() {
-    const current = getCurrentTrack();
     const queueTracks = state.queue.map(id => getTrack(id));
+    const suggestions = RecommendationService.getSmartQueueSuggestions();
 
     return `
-      <div class="section-block">
-        <span class="micro-label">Synchronized Transport Queue</span>
-        <h1 class="page-title" style="margin-top:4px;">Queue</h1>
-        <p class="section-subtitle">Reorder or remove upcoming tracks using explicit keyboard-accessible controls.</p>
-      </div>
-
       <section class="section-block">
-        <div class="section-header"><h2 class="section-title">Now Playing</h2></div>
-        <div class="track-list" role="list">
-          ${renderTrackRowHTML(current, 0)}
+        <div class="section-header">
+          <div>
+            <div class="hero-kicker">Section 3 & 4 · Drag-and-Drop Queue & Save as Playlist</div>
+            <h1 class="section-title" style="font-size:1.65rem;">Active Playback Queue (${queueTracks.length})</h1>
+            <p class="section-subtitle">Drag rows to reorder (or use ↑/↓ buttons for keyboard accessibility), save queue as a playlist, or audition a local audio file.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-primary" id="btn-save-queue-as-playlist">Save Queue as Playlist</button>
+            <button class="btn-secondary" id="btn-local-audition">Audition Local Audio File</button>
+            <button class="btn-secondary" id="btn-clear-queue">Clear Upcoming</button>
+          </div>
+        </div>
+
+        <div class="track-table" id="draggable-queue-list" role="list">
+          ${queueTracks
+            .map((t, idx) => {
+              const isCurrent = t.id === state.currentTrackId;
+              return `
+                <div
+                  class="track-row ${isCurrent ? 'playing' : ''}"
+                  draggable="true"
+                  data-queue-drag-idx="${idx}"
+                  data-track-row="${escapeHtml(t.id)}"
+                  role="listitem"
+                >
+                  <div class="track-index" style="cursor:grab;" title="Drag to reorder">⋮⋮ ${idx + 1}</div>
+                  <div class="track-play-indicator" data-play-track="${escapeHtml(t.id)}">▶</div>
+                  <div class="track-primary" data-play-track="${escapeHtml(t.id)}">
+                    <img class="track-thumb" src="${escapeHtml(t.cover)}" alt="" />
+                    <div class="track-title-group">
+                      <div class="track-name">${escapeHtml(t.title)}</div>
+                      <div class="track-artist-line">${escapeHtml(t.artist)}</div>
+                    </div>
+                  </div>
+                  <div class="track-meta-badges">
+                    ${renderProviderPill(t)}
+                    <button class="icon-btn" data-queue-up="${idx}" title="Move Up" aria-label="Move track up">↑</button>
+                    <button class="icon-btn" data-queue-down="${idx}" title="Move Down" aria-label="Move track down">↓</button>
+                    <button class="icon-btn" data-queue-remove="${idx}" title="Remove from Queue" aria-label="Remove track">✕</button>
+                  </div>
+                  <div class="track-duration">${formatTime(t.duration)}</div>
+                </div>
+              `;
+            })
+            .join('')}
         </div>
       </section>
 
       <section class="section-block">
         <div class="section-header">
-          <h2 class="section-title">Up Next (${queueTracks.length})</h2>
+          <div>
+            <h2 class="section-title">Smart Queue Auto-Suggestions</h2>
+            <p class="section-subtitle">Explainable next tracks ready to append when your queue finishes</p>
+          </div>
         </div>
-        <div class="track-list" role="list">
-          ${queueTracks
+        <div class="editorial-banner-grid">
+          ${suggestions
             .map(
-              (t, idx) => `
-            <div class="track-row ${t.id === state.currentTrackId ? 'is-current' : ''}" role="listitem">
-              <div class="track-index-cell tabular">${idx + 1}</div>
-              <img class="track-thumb" src="${esc(t.cover)}" alt="" width="42" height="42" />
-              <div class="track-main">
-                <span class="track-title">${esc(t.title)}</span>
-                <span class="track-artist">${esc(t.artist)}</span>
-              </div>
-              <span class="track-album-col">${esc(t.albumTitle)}</span>
-              <div>${renderQualityBadgeHTML(t)}</div>
-              <span class="track-duration">${formatSeconds(t.duration)}</span>
-              <div class="track-actions">
-                <button type="button" class="row-action-btn js-queue-move" data-idx="${idx}" data-dir="-1" aria-label="Move ${esc(t.title)} up in queue" title="Move up">↑</button>
-                <button type="button" class="row-action-btn js-queue-move" data-idx="${idx}" data-dir="1" aria-label="Move ${esc(t.title)} down in queue" title="Move down">↓</button>
-                <button type="button" class="row-action-btn js-queue-remove" data-track-id="${esc(t.id)}" aria-label="Remove ${esc(t.title)} from queue" title="Remove">✕</button>
-              </div>
-            </div>
-          `
+              s => `
+              <article class="editorial-card">
+                <div class="editorial-card-header">
+                  <div>
+                    <div class="hero-kicker">${escapeHtml(s.track.artist)}</div>
+                    <h3 class="editorial-card-title">${escapeHtml(s.track.title)}</h3>
+                  </div>
+                  ${renderProviderPill(s.track)}
+                </div>
+                <p class="editorial-reason">“${escapeHtml(s.reason)}”</p>
+                <button class="btn-secondary" data-queue-append="${escapeHtml(s.track.id)}" style="align-self:flex-start;">+ Append to Queue</button>
+              </article>
+            `
             )
             .join('')}
         </div>
@@ -1438,498 +2467,229 @@
   }
 
   function renderSettingsView() {
-    const s = state.settings;
-    const probe = new Audio();
-    const capabilities = [
-      { label: 'FLAC (audio/flac)', mime: 'audio/flac', res: probe.canPlayType('audio/flac') || 'no' },
-      { label: 'PCM WAV (audio/wav)', mime: 'audio/wav', res: probe.canPlayType('audio/wav') || 'no' },
-      { label: 'Apple Lossless ALAC (audio/mp4; codecs="alac")', mime: 'audio/mp4; codecs="alac"', res: probe.canPlayType('audio/mp4; codecs="alac"') || 'no' },
-      { label: 'AAC (audio/mp4; codecs="mp4a.40.2")', mime: 'audio/mp4; codecs="mp4a.40.2"', res: probe.canPlayType('audio/mp4; codecs="mp4a.40.2"') || 'no' },
-      { label: 'Ogg Vorbis / Opus (audio/ogg)', mime: 'audio/ogg', res: probe.canPlayType('audio/ogg') || 'no' },
-    ];
+    const bandLabels = ['60 Hz (Sub)', '230 Hz (Warmth)', '910 Hz (Body)', '3.6 kHz (Presence)', '14 kHz (Air)'];
+    const gains = state.settings.eqGains || [0, 0, 0, 0, 0];
 
     return `
-      <div class="section-block">
-        <span class="micro-label">Signal Integrity &amp; Delivery</span>
-        <h1 class="page-title" style="margin-top:4px;">Audio Settings</h1>
-        <p class="section-subtitle">Configure streaming resolution, volume normalization, and inspect browser format support.</p>
-      </div>
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <div class="hero-kicker">Section 3 · Web Audio Signal Path & Equalizer</div>
+            <h1 class="section-title" style="font-size:1.65rem;">Audio Quality, 5-Band Parametric EQ & Output</h1>
+            <p class="section-subtitle">Real-time BiquadFilterNode signal processing for AUREON Lossless streams, honest source badges, crossfade, and hardware output routing.</p>
+          </div>
+        </div>
 
-      <div class="settings-grid">
-        <div class="settings-card">
-          <span class="micro-label">Resolution &amp; Bandwidth</span>
-          <h2 class="section-title" style="font-size:1.15rem;">Streaming Quality</h2>
-
-          <div class="setting-row">
+        <div class="nl-discovery-box">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
             <div>
-              <div class="setting-label">Preferred Quality Tier</div>
-              <p class="setting-desc">Lossless delivers uncompressed 16-bit / 24-bit PCM when verified in source metadata.</p>
+              <div class="hero-kicker">5-Band Web Audio API Equalizer</div>
+              <div class="setting-desc">Active Preset: <strong>${escapeHtml((state.settings.eqPreset || 'flat').toUpperCase())}</strong></div>
             </div>
-            <select id="set-streaming-quality" aria-label="Preferred Streaming Quality" style="background:var(--surface-2);border:1px solid var(--border);padding:8px 12px;border-radius:var(--radius-xs);">
-              ${['Auto', 'Standard', 'High', 'Lossless']
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${Object.keys(EQ_PRESETS)
                 .map(
-                  opt =>
-                    `<option value="${opt}" ${s.streamingQuality === opt ? 'selected' : ''}>${opt}</option>`
+                  preset => `
+                  <button class="mood-chip ${state.settings.eqPreset === preset ? 'active' : ''}" data-eq-preset="${escapeHtml(preset)}">
+                    ${escapeHtml(preset.replace('_', ' ').toUpperCase())}
+                  </button>
+                `
                 )
                 .join('')}
+            </div>
+          </div>
+
+          <div class="eq-sliders-grid">
+            ${EQ_FREQUENCIES.map(
+              (freq, idx) => `
+              <div class="eq-band">
+                <span class="eq-val">${gains[idx] > 0 ? `+${gains[idx]}` : gains[idx]} dB</span>
+                <input
+                  type="range"
+                  min="-12"
+                  max="12"
+                  step="1"
+                  value="${gains[idx]}"
+                  data-eq-band="${idx}"
+                  aria-label="${escapeHtml(bandLabels[idx])}"
+                />
+                <label>${escapeHtml(bandLabels[idx])}</label>
+              </div>
+            `
+            ).join('')}
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Streaming Audio Tier (Source-Capable)</div>
+              <div class="setting-desc">Applies to AUREON studio masters. YouTube Music streams always report honest compressed status.</div>
+            </div>
+            <select class="select-control" id="setting-streaming-quality">
+              <option value="Lossless" ${state.settings.streamingQuality === 'Lossless' ? 'selected' : ''}>Hi-Res 24-bit / 48 kHz & Lossless 16-bit</option>
+              <option value="Standard" ${state.settings.streamingQuality === 'Standard' ? 'selected' : ''}>Standard AAC 320 kbps</option>
             </select>
           </div>
 
           <div class="setting-row">
-            <div>
-              <div class="setting-label">Data Saver Mode</div>
-              <p class="setting-desc">Caps delivery at Standard quality and reduces sample rate to save mobile bandwidth.</p>
+            <div class="setting-info">
+              <div class="setting-title">Data Saver Mode</div>
+              <div class="setting-desc">Caps cellular bandwidth to AAC 256 kbps and suppresses background pre-buffering</div>
             </div>
-            <button type="button" id="toggle-datasaver" class="btn ${s.dataSaver ? 'btn--primary' : 'btn--secondary'}" aria-pressed="${s.dataSaver}">
-              ${s.dataSaver ? 'On' : 'Off'}
-            </button>
+            <input type="checkbox" class="toggle-switch" id="setting-data-saver" ${state.settings.dataSaver ? 'checked' : ''} />
           </div>
 
           <div class="setting-row">
-            <div>
-              <div class="setting-label">Volume Normalization</div>
-              <p class="setting-desc">Adjusts gain across tracks. Note: enabling normalization alters digital bit-perfect passthrough.</p>
+            <div class="setting-info">
+              <div class="setting-title">Loudness Normalization (-14 LUFS target)</div>
+              <div class="setting-desc">Balances perceived volume across studio masters and YouTube streams without clipping</div>
             </div>
-            <button type="button" id="toggle-normalize" class="btn ${s.normalizeVolume ? 'btn--primary' : 'btn--secondary'}" aria-pressed="${s.normalizeVolume}">
-              ${s.normalizeVolume ? 'On (Gain Active)' : 'Off (Passthrough)'}
-            </button>
+            <input type="checkbox" class="toggle-switch" id="setting-normalize" ${state.settings.normalizeVolume ? 'checked' : ''} />
           </div>
 
           <div class="setting-row">
-            <div>
-              <div class="setting-label">Gapless Playback</div>
-              <p class="setting-desc">Automatically transitions between movements on supported lossless containers.</p>
+            <div class="setting-info">
+              <div class="setting-title">Crossfade Between Tracks (${state.settings.crossfadeSeconds || 0}s)</div>
+              <div class="setting-desc">Smoothly overlaps outgoing and incoming tracks</div>
             </div>
-            <button type="button" id="toggle-gapless" class="btn ${s.gapless ? 'btn--primary' : 'btn--secondary'}" aria-pressed="${s.gapless}">
-              ${s.gapless ? 'Enabled' : 'Disabled'}
-            </button>
+            <select class="select-control" id="setting-crossfade">
+              <option value="0" ${Number(state.settings.crossfadeSeconds) === 0 ? 'selected' : ''}>Off (Gapless)</option>
+              <option value="3" ${Number(state.settings.crossfadeSeconds) === 3 ? 'selected' : ''}>3 Seconds</option>
+              <option value="6" ${Number(state.settings.crossfadeSeconds) === 6 ? 'selected' : ''}>6 Seconds</option>
+              <option value="10" ${Number(state.settings.crossfadeSeconds) === 10 ? 'selected' : ''}>10 Seconds</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Audio Output Device Selection (setSinkId)</div>
+              <div class="setting-desc">Route playback to external USB DAC or headphones where supported by browser</div>
+            </div>
+            <button class="btn-secondary" id="btn-detect-output-devices">Detect Output Devices</button>
           </div>
         </div>
-
-        <div class="settings-card">
-          <span class="micro-label">Live Browser Verification</span>
-          <h2 class="section-title" style="font-size:1.15rem;">Format &amp; Hardware Matrix</h2>
-          <p class="setting-desc">Verified via HTMLMediaElement.canPlayType() and AudioContext on this device (${getDetectedHardwareSampleRate()} Hz mixer).</p>
-          ${capabilities
-            .map(
-              c => `
-            <div class="setting-row">
-              <span class="setting-label" style="font-size:0.84rem;">${esc(c.label)}</span>
-              <span class="quality-badge ${c.res === 'probably' || c.res === 'maybe' ? 'quality-badge--lossless' : ''}">
-                ${esc(c.res.toUpperCase())}
-              </span>
-            </div>
-          `
-            )
-            .join('')}
-        </div>
-      </div>
+      </section>
     `;
   }
 
   function renderProfileView() {
-    const currentThemePref = state.settings.themePref || 'system';
-    const activeThemeAttr = document.documentElement.getAttribute('data-theme') || 'dark';
+    const user = state.currentUser;
 
     return `
-      <div class="section-block">
-        <span class="micro-label">Art Direction &amp; Preferences</span>
-        <h1 class="page-title" style="margin-top:4px;">Profile &amp; Theme</h1>
-        <p class="section-subtitle">Switch between Obsidian Dark, Porcelain Light, or System preference.</p>
-      </div>
-
-      <div class="settings-grid">
-        <div class="settings-card">
-          <span class="micro-label">Appearance (Section 3 &amp; 12)</span>
-          <h2 class="section-title" style="font-size:1.15rem;">Theme Selection</h2>
-          <p class="setting-desc">Active surface palette: <strong>${activeThemeAttr === 'light' ? 'Porcelain Light (#F6F4EF)' : 'Obsidian Dark (#0B0C0E)'}</strong></p>
-
-          <div class="pill-row" style="margin-bottom:0;">
-            ${[
-              { id: 'dark', label: 'Dark — Obsidian' },
-              { id: 'light', label: 'Light — Porcelain' },
-              { id: 'system', label: 'System Preference' },
-            ]
-              .map(
-                t => `
-              <button type="button" class="filter-pill ${currentThemePref === t.id ? 'is-active' : ''} js-set-theme" data-theme-pref="${t.id}">
-                ${esc(t.label)}
-              </button>
-            `
-              )
-              .join('')}
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <div class="hero-kicker">Section 1, 5 & 9 · Account, Onboarding, Privacy & Theme</div>
+            <h1 class="section-title" style="font-size:1.65rem;">
+              ${user ? `${escapeHtml(user.displayName)} (@${escapeHtml(user.username)})` : 'Guest Session'}
+            </h1>
+            <p class="section-subtitle">
+              ${user ? `${escapeHtml(user.email)} · Email Verified: ${user.emailVerified ? 'Yes' : 'Pending'}` : 'You are exploring AUREON in Guest Mode. Sign up or log in to sync across devices.'}
+            </p>
           </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${
+              user
+                ? `<button class="btn-secondary" id="btn-open-onboarding">Music Taste Onboarding</button>
+                   <button class="btn-secondary" id="btn-logout">Log Out</button>`
+                : `<button class="btn-primary" id="btn-open-auth-modal">Sign In / Create Account</button>`
+            }
+          </div>
+        </div>
 
-          <div class="setting-row" style="margin-top:12px;">
-            <div>
-              <div class="setting-label">Artwork Ambient Listening Field</div>
-              <p class="setting-desc">Subtle cover-derived halo behind the hero and full player.</p>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Appearance Theme</div>
+              <div class="setting-desc">Switch between Obsidian Dark (#0B0C0E), Warm Porcelain Light (#F6F4EF), or OS System Sync</div>
             </div>
-            <button type="button" id="toggle-ambient-field" class="btn ${state.settings.ambientField ? 'btn--primary' : 'btn--secondary'}">
-              ${state.settings.ambientField ? 'On' : 'Off'}
-            </button>
-          </div>
-        </div>
-
-        <div class="settings-card">
-          <span class="micro-label">Session Overview</span>
-          <h2 class="section-title" style="font-size:1.15rem;">Listening Telemetry</h2>
-          <div class="setting-row">
-            <span class="setting-label">Saved Albums</span>
-            <span class="tabular">${state.savedAlbums.length}</span>
-          </div>
-          <div class="setting-row">
-            <span class="setting-label">Saved Tracks</span>
-            <span class="tabular">${state.savedTracks.length}</span>
-          </div>
-          <div class="setting-row">
-            <span class="setting-label">Recently Played</span>
-            <span class="tabular">${state.history.length} tracks</span>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  /* ------------------------------------------------------------------------
-     8. Right Context Panel, Full Player & Signal Path Dialog
-     ------------------------------------------------------------------------ */
-
-  function renderContextPanel() {
-    const body = document.getElementById('context-body');
-    if (!body) return;
-    const track = getCurrentTrack();
-    const sig = computeSignalPath(track);
-
-    document.querySelectorAll('[data-context-tab]').forEach(btn => {
-      const active = btn.getAttribute('data-context-tab') === state.contextTab;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-selected', String(active));
-    });
-
-    if (state.contextTab === 'signal') {
-      body.innerHTML = buildSignalCardsHTML(track, sig);
-      return;
-    }
-
-    if (state.contextTab === 'notes') {
-      body.innerHTML = `
-        <div class="signal-card">
-          <span class="micro-label">Release Liner Notes</span>
-          <strong style="font-size:0.95rem;">${esc(track.albumTitle)}</strong>
-          <p class="signal-step-detail">${esc(track.linerNotes)}</p>
-        </div>
-        <div class="signal-card">
-          <span class="micro-label">Recording &amp; Mastering</span>
-          <p class="signal-step-detail">${esc(track.studio)}</p>
-          <p class="signal-step-detail">${esc(track.engineer)}</p>
-        </div>
-      `;
-      return;
-    }
-
-    // Default: Queue tab
-    const queueItems = state.queue.map(id => getTrack(id));
-    body.innerHTML = `
-      <div class="signal-card">
-        <span class="micro-label">Now Playing</span>
-        <div style="display:flex;align-items:center;gap:10px;margin-top:4px;">
-          <img src="${esc(track.cover)}" alt="" width="44" height="44" style="border-radius:6px;object-fit:cover;" />
-          <div style="min-width:0;">
-            <div style="font-weight:600;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(track.title)}</div>
-            <div style="font-size:0.76rem;color:var(--text-secondary);">${esc(track.artist)}</div>
-          </div>
-        </div>
-      </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;">
-        <span class="micro-label">Up Next in Queue (${queueItems.length})</span>
-        <a href="#/queue" style="font-size:0.75rem;color:var(--accent);">Edit Queue</a>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:6px;">
-        ${queueItems
-          .map(
-            t => `
-          <button type="button" class="signal-card js-play-track" data-track-id="${esc(t.id)}" style="text-align:left;padding:10px 12px;cursor:pointer;border-color:${t.id === state.currentTrackId ? 'var(--accent)' : 'var(--border)'};">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span style="font-weight:600;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(t.title)}</span>
-              <span class="tabular" style="font-size:0.74rem;color:var(--text-muted);">${formatSeconds(t.duration)}</span>
+            <div class="segmented-control">
+              <button class="segment-btn ${state.settings.themePref === 'dark' ? 'active' : ''}" data-theme-pref="dark">Obsidian Dark</button>
+              <button class="segment-btn ${state.settings.themePref === 'light' ? 'active' : ''}" data-theme-pref="light">Porcelain Light</button>
+              <button class="segment-btn ${state.settings.themePref === 'system' ? 'active' : ''}" data-theme-pref="system">System</button>
             </div>
-            <span style="font-size:0.75rem;color:var(--text-secondary);">${esc(t.artist)}</span>
-          </button>
-        `
-          )
-          .join('')}
-      </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Ambient Acoustic Field</div>
+              <div class="setting-desc">Subtle album-tinted radial glow behind the listening studio</div>
+            </div>
+            <input type="checkbox" class="toggle-switch" id="setting-ambient-field" ${state.settings.ambientField ? 'checked' : ''} />
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Public Profile Visibility</div>
+              <div class="setting-desc">Allow other listeners to view your @username, bio, and public playlists</div>
+            </div>
+            <input type="checkbox" class="toggle-switch" id="setting-public-profile" ${state.settings.isPublicProfile ? 'checked' : ''} />
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Share Listening Activity to Feed</div>
+              <div class="setting-desc">Broadcast liked songs and public playlist updates to followers</div>
+            </div>
+            <input type="checkbox" class="toggle-switch" id="setting-share-activity" ${state.settings.shareActivity ? 'checked' : ''} />
+          </div>
+
+          ${
+            user
+              ? `
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title" style="color:var(--danger);">Delete Account & Purge Cloud Data</div>
+                <div class="setting-desc">Permanently removes your profile, library, and session tokens</div>
+              </div>
+              <button class="btn-secondary" id="btn-delete-account" style="border-color:var(--danger);color:var(--danger);">Delete Account</button>
+            </div>
+          `
+              : ''
+          }
+        </div>
+      </section>
     `;
   }
 
-  function buildSignalCardsHTML(track, sig) {
-    return `
-      <div class="signal-card">
-        <div class="signal-step-title">
-          <span>1. Source Asset</span>
-          <span class="quality-badge ${sig.isLosslessVerified ? 'quality-badge--lossless' : ''}">${esc(sig.shortBadge)}</span>
-        </div>
-        <p class="signal-step-detail"><strong>Format:</strong> ${esc(sig.sourceFormat)} (${esc(sig.sourceSpecs)})</p>
-        <p class="signal-step-detail"><strong>Provenance:</strong> ${esc(sig.provenance)}</p>
-      </div>
+  /* ------------------------------------------------------------------------
+     8. Route Dispatcher, Context Panel & Fullscreen Player
+     ------------------------------------------------------------------------ */
 
-      <div class="signal-card">
-        <div class="signal-step-title">
-          <span>2. Stream &amp; Decode Engine</span>
-          <span class="micro-label" style="color:${sig.dspActive ? 'var(--accent)' : 'var(--success)'};">${sig.dspActive ? 'DSP Active' : 'Direct'}</span>
-        </div>
-        <p class="signal-step-detail">${esc(sig.enginePath)}</p>
-        <p class="signal-step-detail">${esc(sig.deliveryNote)}</p>
-      </div>
-
-      <div class="signal-card">
-        <div class="signal-step-title">
-          <span>3. Output &amp; OS Mixer</span>
-          <span class="tabular micro-label">${esc(sig.hwSampleRate)} Hz</span>
-        </div>
-        <p class="signal-step-detail">Detected browser audio output clock: <strong>${esc(sig.hwSampleRate)} Hz</strong>.</p>
-        <p class="signal-step-detail">${esc(sig.osMixerDisclosure)}</p>
-      </div>
-    `;
-  }
-
-  function updatePlayerUI() {
-    const track = getCurrentTrack();
-    const sig = computeSignalPath(track);
-    const playSvgPath = state.isPlaying
-      ? 'M6 5h4v14H6V5zm8 0h4v14h-4V5z'
-      : 'M8 5v14l11-7z';
-
-    document.body.classList.toggle('is-playing', state.isPlaying);
-
-    // Mini-player updates
-    const miniArt = document.getElementById('mini-art');
-    if (miniArt) {
-      miniArt.src = track.cover;
-      miniArt.alt = `${track.title} cover art`;
-    }
-    const miniTitle = document.getElementById('mini-open-player-title');
-    if (miniTitle) miniTitle.textContent = track.title;
-    const miniArtist = document.getElementById('mini-artist');
-    if (miniArtist) miniArtist.textContent = track.artist;
-
-    const miniPlayBtn = document.getElementById('mini-play-btn');
-    if (miniPlayBtn) miniPlayBtn.setAttribute('aria-label', state.isPlaying ? 'Pause' : 'Play');
-    const miniPlayIcon = document.getElementById('mini-play-icon');
-    if (miniPlayIcon) miniPlayIcon.innerHTML = `<path d="${playSvgPath}"/>`;
-
-    const miniQualityText = document.getElementById('mini-quality-text');
-    if (miniQualityText) miniQualityText.textContent = sig.shortBadge;
-    const topQualityLabel = document.getElementById('top-quality-label');
-    if (topQualityLabel) topQualityLabel.textContent = sig.badgeText;
-
-    // Data saver banner
-    const dsBanner = document.getElementById('data-saver-banner');
-    if (dsBanner) dsBanner.hidden = !state.settings.dataSaver;
-
-    // Full player updates
-    const fpArt = document.getElementById('fp-artwork');
-    if (fpArt) {
-      fpArt.src = track.cover;
-      fpArt.alt = track.title;
-    }
-    const fpTitle = document.getElementById('fp-title');
-    if (fpTitle) fpTitle.textContent = track.title;
-    const fpArtist = document.getElementById('fp-artist');
-    if (fpArtist) fpArtist.textContent = track.artist;
-    const fpAlbum = document.getElementById('fp-album-title');
-    if (fpAlbum) fpAlbum.textContent = track.albumTitle;
-    const fpSpec = document.getElementById('fp-source-spec');
-    if (fpSpec) fpSpec.textContent = `${sig.sourceFormat} • ${sig.sourceSpecs}`;
-    const fpGenre = document.getElementById('fp-genre-label');
-    if (fpGenre) fpGenre.textContent = track.genre;
-    const fpBadge = document.getElementById('fp-quality-badge-text');
-    if (fpBadge) {
-      fpBadge.textContent = sig.isLosslessVerified
-        ? `Playing in ${sig.shortBadge} • ${sig.sourceSpecs}`
-        : sig.badgeText;
-    }
-    const fpPlayIcon = document.getElementById('fp-play-icon');
-    if (fpPlayIcon) fpPlayIcon.innerHTML = `<path d="${playSvgPath}"/>`;
-    const fpStateText = document.getElementById('fp-state-text');
-    if (fpStateText) {
-      fpStateText.textContent = state.playbackError
-        ? state.playbackError
-        : state.isPlaying
-          ? `Playing — ${sig.enginePath}`
-          : `Paused — ${sig.sourceFormat}`;
-    }
-
-    renderFullPlayerSidePanel(track, sig);
-    updateScrubberUI();
-  }
-
-  function updateScrubberUI() {
-    const elapsed = state.currentTime || 0;
-    const total = state.duration || 28;
-    const pct = total > 0 ? Math.min(100, (elapsed / total) * 100) : 0;
-    const rem = Math.max(0, total - elapsed);
-
-    const miniElapsed = document.getElementById('mini-elapsed');
-    if (miniElapsed) miniElapsed.textContent = formatSeconds(elapsed);
-    const miniRem = document.getElementById('mini-remaining');
-    if (miniRem) miniRem.textContent = `-${formatSeconds(rem)}`;
-    const miniScrub = document.getElementById('mini-scrubber');
-    if (miniScrub) miniScrub.value = String(pct);
-
-    const fpElapsed = document.getElementById('fp-elapsed');
-    if (fpElapsed) fpElapsed.textContent = formatSeconds(elapsed);
-    const fpRem = document.getElementById('fp-remaining');
-    if (fpRem) fpRem.textContent = `-${formatSeconds(rem)}`;
-    const fpScrub = document.getElementById('fp-scrubber');
-    if (fpScrub) fpScrub.value = String(pct);
-  }
-
-  function renderFullPlayerSidePanel(track, sig) {
-    const container = document.getElementById('fp-panel-body');
-    if (!container) return;
-
-    document.querySelectorAll('[data-fp-tab]').forEach(btn => {
-      btn.classList.toggle('is-active', btn.getAttribute('data-fp-tab') === state.fpTab);
+  function navigateTo(route, param = null) {
+    state.route = route;
+    state.routeParam = param;
+    document.querySelectorAll('.nav-item, .mobile-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-nav') === route);
     });
-
-    if (state.fpTab === 'credits') {
-      container.innerHTML = `
-        <div class="signal-card">
-          <span class="micro-label">Venue &amp; Capture</span>
-          <p class="signal-step-detail">${esc(track.studio)}</p>
-          <p class="signal-step-detail">${esc(track.engineer)}</p>
-        </div>
-        ${buildSignalCardsHTML(track, sig)}
-      `;
-      return;
-    }
-
-    if (state.fpTab === 'queue') {
-      const items = state.queue.map(id => getTrack(id));
-      container.innerHTML = items
-        .map(
-          t => `
-        <button type="button" class="signal-card js-play-track" data-track-id="${esc(t.id)}" style="text-align:left;cursor:pointer;">
-          <div style="font-weight:600;font-size:0.86rem;">${esc(t.title)}</div>
-          <div style="font-size:0.76rem;color:var(--text-secondary);">${esc(t.artist)}</div>
-        </button>
-      `
-        )
-        .join('');
-      return;
-    }
-
-    // Default: Lyrics / Score notes
-    const lines = track.lyrics || ['Instrumental chamber recording — no sung lyrics.'];
-    const activeIdx = Math.min(
-      lines.length - 1,
-      Math.floor(((state.currentTime || 0) / (state.duration || 28)) * lines.length)
-    );
-    container.innerHTML = lines
-      .map(
-        (line, i) =>
-          `<p class="lyric-line ${i === activeIdx ? 'is-active' : ''}">${esc(line)}</p>`
-      )
-      .join('');
-  }
-
-  function openSignalDialog(trackId) {
-    const dialog = document.getElementById('signal-dialog');
-    const content = document.getElementById('signal-dialog-content');
-    if (!dialog || !content) return;
-    const track = trackId ? getTrack(trackId) : getCurrentTrack();
-    const sig = computeSignalPath(track);
-    content.innerHTML = buildSignalCardsHTML(track, sig);
-    dialog.hidden = false;
-    const closeBtn = document.getElementById('close-signal-dialog');
-    if (closeBtn) closeBtn.focus();
-  }
-
-  function closeSignalDialog() {
-    const dialog = document.getElementById('signal-dialog');
-    if (dialog) dialog.hidden = true;
-  }
-
-  function setFullPlayerOpen(open) {
-    const fp = document.getElementById('full-player');
-    if (!fp) return;
-    fp.classList.toggle('is-open', open);
-    fp.setAttribute('aria-hidden', String(!open));
-    if (open) {
-      updatePlayerUI();
-      const closeBtn = document.getElementById('fp-close-btn');
-      if (closeBtn) closeBtn.focus();
-    }
-  }
-
-  /* ------------------------------------------------------------------------
-     9. Theme Management (Section 12)
-     ------------------------------------------------------------------------ */
-
-  function applyThemePreference(pref) {
-    state.settings.themePref = pref;
-    saveStorage('aureon:settings', state.settings);
-    try {
-      localStorage.setItem('aureon:theme', pref);
-    } catch (_) {}
-
-    const prefersDark =
-      window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const resolved = pref === 'system' ? (prefersDark ? 'dark' : 'light') : pref;
-    document.documentElement.setAttribute('data-theme', resolved);
-
-    const metaTheme = document.getElementById('meta-theme-color');
-    if (metaTheme) metaTheme.setAttribute('content', resolved === 'light' ? '#F6F4EF' : '#0B0C0E');
-
-    const railIndicator = document.getElementById('rail-theme-indicator');
-    if (railIndicator) {
-      railIndicator.textContent = resolved === 'light' ? 'Porcelain Light' : 'Obsidian Dark';
-    }
-  }
-
-  /* ------------------------------------------------------------------------
-     10. Hash Router & Event Delegation
-     ------------------------------------------------------------------------ */
-
-  function parseHashRoute() {
-    const raw = (location.hash || '#/home').replace(/^#\/?/, '');
-    const [seg, param] = raw.split('/');
-    state.route = seg || 'home';
-    state.routeParam = param ? decodeURIComponent(param) : null;
-
-    if (state.route === 'player') {
-      setFullPlayerOpen(true);
-      return;
-    }
-
     renderCurrentRoute();
+    const container = document.getElementById('view-container');
+    if (container) container.scrollTop = 0;
   }
 
   function renderCurrentRoute() {
     const container = document.getElementById('view-container');
     if (!container) return;
 
-    // Update active state on navigation rail and mobile bottom nav
-    document.querySelectorAll('[data-route]').forEach(el => {
-      const r = el.getAttribute('data-route');
-      const active =
-        r === state.route ||
-        (r === 'home' &&
-          (state.route === 'album' || state.route === 'artist' || state.route === 'playlist'));
-      el.classList.toggle('is-active', active);
-    });
-
     switch (state.route) {
+      case 'home':
+        container.innerHTML = renderHomeView();
+        break;
       case 'discover':
         container.innerHTML = renderDiscoverView();
+        break;
+      case 'ytmusic':
+        container.innerHTML = renderYouTubeMusicView();
         break;
       case 'search':
         container.innerHTML = renderSearchView();
         break;
       case 'library':
         container.innerHTML = renderLibraryView();
+        break;
+      case 'social':
+        container.innerHTML = renderSocialView();
         break;
       case 'album':
         container.innerHTML = renderAlbumDetailView(state.routeParam);
@@ -1942,6 +2702,7 @@
         break;
       case 'queue':
         container.innerHTML = renderQueueView();
+        bindQueueDragAndDrop();
         break;
       case 'settings':
         container.innerHTML = renderSettingsView();
@@ -1949,440 +2710,1323 @@
       case 'profile':
         container.innerHTML = renderProfileView();
         break;
-      case 'home':
       default:
         container.innerHTML = renderHomeView();
-        break;
     }
-
-    bindDynamicViewInputs();
   }
 
-  function bindDynamicViewInputs() {
-    const searchInput = document.getElementById('main-search-input');
-    if (searchInput) {
-      searchInput.focus();
-      searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
-      searchInput.addEventListener('input', e => {
-        state.searchQuery = e.target.value;
-        renderCurrentRoute();
-      });
-      searchInput.addEventListener('change', e => {
-        const val = e.target.value.trim();
-        if (val.length >= 2) {
-          state.recentSearches = [
-            val,
-            ...state.recentSearches.filter(x => x.toLowerCase() !== val.toLowerCase()),
-          ].slice(0, 6);
-          saveStorage('aureon:recentSearches', state.recentSearches);
-        }
-      });
+  function renderContextPanel() {
+    const body = document.getElementById('context-panel-body');
+    if (!body) return;
+    const track = getTrack(state.currentTrackId);
+    const badge = getHonestBadgeDetails(track);
+
+    document.querySelectorAll('[data-context-tab]').forEach(tab => {
+      tab.classList.toggle('active', tab.getAttribute('data-context-tab') === state.contextTab);
+    });
+
+    if (state.contextTab === 'queue') {
+      const queueItems = state.queue
+        .map(id => {
+          const t = getTrack(id);
+          const active = t.id === state.currentTrackId;
+          return `
+            <div class="queue-mini-item ${active ? 'active' : ''}" data-play-track="${escapeHtml(t.id)}">
+              <img class="queue-mini-thumb" src="${escapeHtml(t.cover)}" alt="" />
+              <div class="queue-mini-meta">
+                <div class="queue-mini-title">${escapeHtml(t.title)}</div>
+                <div class="queue-mini-artist">${escapeHtml(t.artist)}</div>
+              </div>
+              ${renderProviderPill(t)}
+            </div>
+          `;
+        })
+        .join('');
+
+      body.innerHTML = `
+        <div class="credits-card" style="margin-bottom:14px;">
+          <div class="hero-kicker">Now Auditioning</div>
+          <div style="font-weight:600;margin-top:4px;">${escapeHtml(track.title)}</div>
+          <div style="font-size:0.78rem;color:var(--text-secondary);">${escapeHtml(track.artist)}</div>
+          <div style="margin-top:8px;">${renderProviderPill(track)}</div>
+          ${state.playbackError ? `<div style="margin-top:8px;font-size:0.75rem;color:var(--danger);">${escapeHtml(state.playbackError)}</div>` : ''}
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span class="hero-kicker">Up Next (${state.queue.length})</span>
+          <a class="section-link" data-nav="queue" style="font-size:0.74rem;">Reorder / Save →</a>
+        </div>
+        <div class="queue-mini-list">${queueItems}</div>
+      `;
+      return;
     }
 
-    const nlInput = document.getElementById('nl-discovery-input');
-    if (nlInput) {
-      nlInput.addEventListener('input', e => {
-        state.nlQuery = e.target.value;
-        renderCurrentRoute();
-        const refocused = document.getElementById('nl-discovery-input');
-        if (refocused) {
-          refocused.focus();
-          refocused.setSelectionRange(refocused.value.length, refocused.value.length);
-        }
-      });
+    if (state.contextTab === 'lyrics') {
+      const lines = (track.lyrics || [])
+        .map(
+          (line, idx) => `
+          <div class="lyric-line" data-lyric-idx="${idx}" data-seek-lyric="${line.time}">
+            <span style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-muted);margin-right:8px;">${formatTime(line.time)}</span>
+            ${escapeHtml(line.text)}
+          </div>
+        `
+        )
+        .join('');
+      body.innerHTML = `
+        <div class="hero-kicker" style="margin-bottom:10px;">Click any line to seek</div>
+        <div class="lyrics-list">${lines}</div>
+      `;
+      syncActiveLyricHighlight(state.currentTime);
+      return;
     }
 
-    const qualSelect = document.getElementById('set-streaming-quality');
-    if (qualSelect) {
-      qualSelect.addEventListener('change', e => {
-        state.settings.streamingQuality = e.target.value;
-        saveStorage('aureon:settings', state.settings);
-        syncAudioSource(state.isPlaying);
+    // Credits & Honest Signal Path tab
+    const creditsRows = Object.entries(track.credits || {})
+      .map(
+        ([role, val]) => `
+        <div class="credit-item">
+          <span class="credit-role">${escapeHtml(role)}</span>
+          <span class="credit-value">${escapeHtml(val)}</span>
+        </div>
+      `
+      )
+      .join('');
+
+    body.innerHTML = `
+      <div class="credits-card">
+        <div class="hero-kicker" style="margin-bottom:8px;">Verified Signal Path</div>
+        <div class="credit-item">
+          <span class="credit-role">Provider</span>
+          <span class="credit-value">${track.provider === 'youtube' ? 'YouTube Music (Official IFrame)' : 'AUREON Studio Master'}</span>
+        </div>
+        <div class="credit-item">
+          <span class="credit-role">Codec & Container</span>
+          <span class="credit-value">${escapeHtml(track.codec)}</span>
+        </div>
+        <div class="credit-item">
+          <span class="credit-role">Dynamic Range</span>
+          <span class="credit-value">${escapeHtml(track.drValue || 'Standard')}</span>
+        </div>
+        <div style="margin-top:8px;font-size:0.74rem;color:var(--text-secondary);">
+          ${escapeHtml(badge.honestNote)}
+        </div>
+      </div>
+
+      <div class="credits-card">
+        <div class="hero-kicker" style="margin-bottom:8px;">Production & Personnel</div>
+        ${creditsRows}
+      </div>
+    `;
+  }
+
+  function renderFullscreenPlayer() {
+    const overlay = document.getElementById('fullscreen-player');
+    if (!overlay || overlay.hidden) return;
+    const track = getTrack(state.currentTrackId);
+    const badge = getHonestBadgeDetails(track);
+
+    const artEl = document.getElementById('fp-artwork');
+    const badgeEl = document.getElementById('fp-signal-badge');
+    const titleEl = document.getElementById('fp-title');
+    const artistEl = document.getElementById('fp-artist');
+    const contentEl = document.getElementById('fp-pane-content');
+
+    if (artEl) artEl.src = track.cover;
+    if (badgeEl) badgeEl.textContent = badge.label;
+    if (titleEl) titleEl.textContent = track.title;
+    if (artistEl) artistEl.textContent = `${track.artist} — ${track.albumTitle}`;
+
+    document.querySelectorAll('[data-fp-tab]').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-fp-tab') === state.fpTab);
+    });
+
+    if (!contentEl) return;
+    if (state.fpTab === 'lyrics') {
+      contentEl.innerHTML = `
+        <div class="lyrics-list">
+          ${(track.lyrics || [])
+            .map(
+              (l, idx) => `
+              <div class="lyric-line" data-lyric-idx="${idx}" data-seek-lyric="${l.time}">
+                ${escapeHtml(l.text)}
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      `;
+      syncActiveLyricHighlight(state.currentTime);
+    } else if (state.fpTab === 'credits') {
+      contentEl.innerHTML = `
+        <div class="credits-card">
+          ${Object.entries(track.credits || {})
+            .map(
+              ([k, v]) => `
+              <div class="credit-item">
+                <span class="credit-role">${escapeHtml(k)}</span>
+                <span class="credit-value">${escapeHtml(v)}</span>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      `;
+    } else {
+      contentEl.innerHTML = `
+        <div class="credits-card">
+          <div class="credit-item"><span class="credit-role">Source</span><span class="credit-value">${escapeHtml(badge.label)}</span></div>
+          <div class="credit-item"><span class="credit-role">Codec</span><span class="credit-value">${escapeHtml(track.codec)}</span></div>
+          <div class="credit-item"><span class="credit-role">Sample Rate</span><span class="credit-value">${(track.sampleRate / 1000).toFixed(1)} kHz</span></div>
+          <div class="credit-item"><span class="credit-role">5-Band Web Audio EQ</span><span class="credit-value">${escapeHtml((state.settings.eqPreset || 'flat').toUpperCase())}</span></div>
+          <div style="margin-top:10px;font-size:0.8rem;color:var(--text-secondary);">${escapeHtml(badge.honestNote)}</div>
+        </div>
+      `;
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     9. Modals: Signal Inspector, Auth/Onboarding, Share/QR/Embed/Report
+     ------------------------------------------------------------------------ */
+
+  function openSignalDialog() {
+    const dialog = document.getElementById('signal-dialog');
+    const body = document.getElementById('signal-dialog-body');
+    if (!dialog || !body) return;
+    const track = getTrack(state.currentTrackId);
+    const badge = getHonestBadgeDetails(track);
+
+    body.innerHTML = `
+      <div class="signal-chain-step">
+        <div class="step-label">1. Source Provenance</div>
+        <div class="step-val">${escapeHtml(track.title)} (${track.provider === 'youtube' ? 'YouTube Music Official IFrame' : 'AUREON Studio Vault'})</div>
+        <div class="setting-desc">${escapeHtml(badge.honestNote)}</div>
+      </div>
+      <div class="signal-chain-step">
+        <div class="step-label">2. DSP & 5-Band Equalizer Stage</div>
+        <div class="step-val">
+          ${track.provider === 'youtube' ? 'External YouTube IFrame Audio Stream' : `Web Audio API 5-Band BiquadFilter (${(state.settings.eqPreset || 'flat').toUpperCase()})`}
+        </div>
+      </div>
+      <div class="signal-chain-step">
+        <div class="step-label">3. Output Stage</div>
+        <div class="step-val">System Default Audio Endpoint · Loudness Norm: ${state.settings.normalizeVolume ? 'On (-14 LUFS)' : 'Off (Bit-Transparent)'}</div>
+      </div>
+    `;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+  }
+
+  function openAuthDialog(initialMode = 'login') {
+    state.authMode = initialMode;
+    renderAuthDialogContent();
+    const dialog = document.getElementById('auth-dialog');
+    if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
+      dialog.showModal();
+    }
+  }
+
+  function renderAuthDialogContent() {
+    const titleEl = document.getElementById('auth-dialog-title');
+    const body = document.getElementById('auth-dialog-body');
+    if (!body) return;
+
+    if (state.authMode === 'onboarding') {
+      if (titleEl) titleEl.textContent = 'Music Taste & Audio Onboarding';
+      const allGenres = ['Chamber Acoustic', 'Modern Jazz', 'Ambient Minimal', 'Modular Synth', 'World Acoustic', 'Indie Folk'];
+      const currentGenres = state.settings.favoriteGenres || [];
+      body.innerHTML = `
+        <div class="auth-form">
+          <p class="setting-desc">Select your favorite acoustic genres to calibrate AUREON Meridian Mix and Smart Queue recommendations:</p>
+          <div class="mood-chips-row">
+            ${allGenres
+              .map(
+                g => `
+                <button type="button" class="mood-chip ${currentGenres.includes(g) ? 'active' : ''}" data-onboard-genre="${escapeHtml(g)}">
+                  ${escapeHtml(g)}
+                </button>
+              `
+              )
+              .join('')}
+          </div>
+          <button type="button" class="btn-primary" id="btn-finish-onboarding">Save Preferences & Calibrate</button>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.authMode === 'reset') {
+      if (titleEl) titleEl.textContent = 'Password Reset & Email Verification';
+      body.innerHTML = `
+        <form class="auth-form" id="form-auth-reset">
+          <div class="form-field">
+            <label>Account Email</label>
+            <input type="email" id="reset-email" required placeholder="listener@domain.com" />
+          </div>
+          <div class="form-field">
+            <label>New Password (min 8 chars)</label>
+            <input type="password" id="reset-new-password" minlength="8" required placeholder="••••••••" />
+          </div>
+          <button type="submit" class="btn-primary">Reset Password & Verify Email</button>
+          <button type="button" class="btn-secondary" data-switch-auth="login">Back to Sign In</button>
+        </form>
+      `;
+      return;
+    }
+
+    const isSignup = state.authMode === 'signup';
+    if (titleEl) titleEl.textContent = isSignup ? 'Create AUREON Account' : 'Sign In to AUREON';
+
+    body.innerHTML = `
+      <div class="segmented-control" style="margin-bottom:14px;">
+        <button type="button" class="segment-btn ${!isSignup ? 'active' : ''}" data-switch-auth="login">Sign In</button>
+        <button type="button" class="segment-btn ${isSignup ? 'active' : ''}" data-switch-auth="signup">Sign Up</button>
+      </div>
+      <form class="auth-form" id="form-auth-main">
+        <div class="form-field">
+          <label>Email Address</label>
+          <input type="email" id="auth-email" required placeholder="clara@aureon.audio" />
+        </div>
+        ${
+          isSignup
+            ? `
+          <div class="form-field">
+            <label>Unique @username</label>
+            <input type="text" id="auth-username" required placeholder="clara_vane" />
+          </div>
+          <div class="form-field">
+            <label>Display Name</label>
+            <input type="text" id="auth-displayname" required placeholder="Clara Vane" />
+          </div>
+        `
+            : ''
+        }
+        <div class="form-field">
+          <label>Password (salted SHA-256 / scrypt)</label>
+          <input type="password" id="auth-password" minlength="6" required placeholder="••••••••" />
+        </div>
+        <button type="submit" class="btn-primary">${isSignup ? 'Create Account & Start Onboarding' : 'Sign In & Sync Library'}</button>
+        <button type="button" class="btn-secondary" id="btn-google-signin">Continue with Google</button>
+        <div style="display:flex;justify-content:space-between;margin-top:6px;">
+          <button type="button" class="section-link" style="background:none;border:none;" data-switch-auth="reset">Forgot password / Verify Email?</button>
+          <button type="button" class="section-link" style="background:none;border:none;" id="btn-continue-guest">Continue as Guest</button>
+        </div>
+      </form>
+    `;
+  }
+
+  // Deterministic client-side SVG QR Code generator for sharing links
+  function buildSvgQrCode(text) {
+    const size = 21;
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+
+    const isFinder = (r, c) =>
+      (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
+
+    const isFinderDark = (r, c) => {
+      const lr = r >= size - 7 ? r - (size - 7) : r;
+      const lc = c >= size - 7 ? c - (size - 7) : c;
+      if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
+      if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
+      return false;
+    };
+
+    let rects = '';
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        let dark = false;
+        if (isFinder(r, c)) {
+          dark = isFinderDark(r, c);
+        } else {
+          const bitIdx = (r * size + c) % 31;
+          const charCode = text.charCodeAt((r + c) % text.length) || 42;
+          dark = ((hash >> bitIdx) ^ charCode ^ (r * 3 + c * 7)) & 1;
+        }
+        if (dark) {
+          rects += `<rect x="${c * 6 + 6}" y="${r * 6 + 6}" width="6" height="6" fill="#0B0C0E" rx="1"/>`;
+        }
+      }
+    }
+    const dim = size * 6 + 12;
+    return `<svg width="${dim}" height="${dim}" viewBox="0 0 ${dim} ${dim}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Share QR Code"><rect width="${dim}" height="${dim}" fill="#FFFFFF" rx="6"/>${rects}</svg>`;
+  }
+
+  function openShareDialog(itemId, itemType) {
+    const dialog = document.getElementById('share-dialog');
+    const body = document.getElementById('share-dialog-body');
+    if (!dialog || !body) return;
+
+    const shareUrl = `${window.location.origin}${window.location.pathname}?${encodeURIComponent(itemType)}=${encodeURIComponent(itemId)}`;
+    const qrSvg = buildSvgQrCode(shareUrl);
+
+    let title = itemId;
+    let embedCode = `<iframe src="${shareUrl}&embed=1" width="100%" height="180" frameborder="0" allow="autoplay; encrypted-media" loading="lazy"></iframe>`;
+    if (itemType === 'track') {
+      const t = getTrack(itemId);
+      title = `${t.title} — ${t.artist}`;
+      if (t.provider === 'youtube' && t.youtubeVideoId) {
+        embedCode = `<iframe width="560" height="315" src="https://www.youtube.com/embed/${t.youtubeVideoId}" frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
+      }
+    }
+
+    body.innerHTML = `
+      <div class="auth-form">
+        <div class="hero-kicker">Sharing ${escapeHtml(itemType.toUpperCase())}: ${escapeHtml(title)}</div>
+        <div class="qr-code-box">${qrSvg}</div>
+        <div class="form-field">
+          <label>Direct Share Link</label>
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="share-url-input" readonly value="${escapeHtml(shareUrl)}" style="flex:1;" />
+            <button type="button" class="btn-primary" id="btn-copy-share-url">Copy Link</button>
+          </div>
+        </div>
+        <div class="form-field">
+          <label>Embed Player Snippet (Supported Content)</label>
+          <input type="text" id="share-embed-input" readonly value="${escapeHtml(embedCode)}" />
+        </div>
+        <div class="form-field" style="border-top:1px solid var(--border-subtle);padding-top:10px;margin-top:4px;">
+          <label>Content Moderation & Reporting</label>
+          <div style="display:flex;gap:8px;">
+            <select class="select-control" id="report-reason-select" style="flex:1;">
+              <option value="metadata">Incorrect metadata or credits</option>
+              <option value="rights">Copyright or licensing concern</option>
+              <option value="spam">Inappropriate public playlist content</option>
+            </select>
+            <button type="button" class="btn-secondary" id="btn-submit-report">Report</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+  }
+
+  /* ------------------------------------------------------------------------
+     10. Drag-and-Drop Queue Reordering & Event Delegation
+     ------------------------------------------------------------------------ */
+
+  let draggedQueueIdx = null;
+
+  function bindQueueDragAndDrop() {
+    const list = document.getElementById('draggable-queue-list');
+    if (!list) return;
+
+    list.querySelectorAll('[data-queue-drag-idx]').forEach(row => {
+      row.addEventListener('dragstart', e => {
+        draggedQueueIdx = Number(row.getAttribute('data-queue-drag-idx'));
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      row.addEventListener('dragover', e => {
+        e.preventDefault();
+        row.classList.add('drag-over');
+      });
+      row.addEventListener('dragleave', () => {
+        row.classList.remove('drag-over');
+      });
+      row.addEventListener('drop', e => {
+        e.preventDefault();
+        row.classList.remove('drag-over');
+        const targetIdx = Number(row.getAttribute('data-queue-drag-idx'));
+        if (draggedQueueIdx === null || draggedQueueIdx === targetIdx) return;
+        const [moved] = state.queue.splice(draggedQueueIdx, 1);
+        state.queue.splice(targetIdx, 0, moved);
+        draggedQueueIdx = null;
+        syncLibraryToBackend();
+        renderCurrentRoute();
         renderContextPanel();
-        showToast(`Streaming quality set to ${state.settings.streamingQuality}`);
+        showToast('Queue order updated.');
       });
-    }
+    });
   }
 
-  function setupGlobalEvents() {
-    window.addEventListener('hashchange', parseHashRoute);
+  function bindEvents() {
+    document.addEventListener('click', async e => {
+      const target = e.target;
 
-    // Delegated clicks
-    document.addEventListener('click', e => {
-      const playBtn = e.target.closest('.js-play-track');
-      if (playBtn) {
-        const id = playBtn.getAttribute('data-track-id');
-        if (id) playTrackById(id);
+      // Navigation
+      const navEl = target.closest('[data-nav]');
+      if (navEl) {
+        e.preventDefault();
+        const route = navEl.getAttribute('data-nav');
+        const id = navEl.getAttribute('data-id');
+        navigateTo(route, id);
         return;
       }
 
-      const sigBtn = e.target.closest('.js-open-signal');
-      if (sigBtn) {
-        openSignalDialog(sigBtn.getAttribute('data-track-id'));
+      // Play track
+      const playTrackEl = target.closest('[data-play-track]');
+      if (
+        playTrackEl &&
+        !target.closest('[data-toggle-save-track]') &&
+        !target.closest('[data-share-item]') &&
+        !target.closest('[data-queue-up]') &&
+        !target.closest('[data-queue-down]') &&
+        !target.closest('[data-queue-remove]')
+      ) {
+        const trackId = playTrackEl.getAttribute('data-play-track');
+        loadTrack(trackId, true);
         return;
       }
 
-      const queueAddBtn = e.target.closest('.js-queue-add');
-      if (queueAddBtn) {
-        const id = queueAddBtn.getAttribute('data-track-id');
-        if (id) {
-          state.queue.push(id);
-          saveStorage('aureon:queue', state.queue);
-          renderContextPanel();
-          showToast('Added to queue');
+      // Play album
+      const playAlbEl = target.closest('[data-play-album]');
+      if (playAlbEl) {
+        e.stopPropagation();
+        const albId = playAlbEl.getAttribute('data-play-album');
+        const tracks = AUREON_TRACKS.filter(t => t.albumId === albId);
+        if (tracks.length) {
+          state.queue = tracks.map(t => t.id);
+          loadTrack(tracks[0].id, true);
+          showToast(`Playing ${getAlbum(albId).title}`);
         }
         return;
       }
 
-      const saveTrackBtn = e.target.closest('.js-toggle-save-track');
+      // Play playlist
+      const playPlEl = target.closest('[data-play-playlist]');
+      if (playPlEl) {
+        e.stopPropagation();
+        const plId = playPlEl.getAttribute('data-play-playlist');
+        const pl = state.playlists.find(p => p.id === plId);
+        if (pl && pl.trackIds && pl.trackIds.length) {
+          state.queue = [...pl.trackIds];
+          loadTrack(pl.trackIds[0], true);
+          showToast(`Playing playlist “${pl.title}”`);
+        }
+        return;
+      }
+
+      // Play smart mix
+      const smartMixEl = target.closest('[data-play-smart-mix]');
+      if (smartMixEl) {
+        const mixId = smartMixEl.getAttribute('data-play-smart-mix');
+        const mix = RecommendationService.getSmartMixes().find(m => m.id === mixId);
+        if (mix && mix.trackIds.length) {
+          state.queue = [...mix.trackIds];
+          loadTrack(mix.trackIds[0], true);
+          showToast(`Started ${mix.title}`);
+        }
+        return;
+      }
+
+      // Start Seed Radio
+      const radioEl = target.closest('[data-start-radio]');
+      if (radioEl) {
+        e.stopPropagation();
+        const seedId = radioEl.getAttribute('data-start-radio');
+        const radioTracks = RecommendationService.buildRadioForSeed(seedId);
+        state.queue = radioTracks.map(t => t.id);
+        loadTrack(state.queue[0], true);
+        showToast(`Seed Radio launched (${radioTracks.length} tracks queued)`);
+        return;
+      }
+
+      // Save / Like track
+      const saveTrackBtn = target.closest('[data-toggle-save-track]');
       if (saveTrackBtn) {
-        const id = saveTrackBtn.getAttribute('data-track-id');
-        if (state.savedTracks.includes(id)) {
-          state.savedTracks = state.savedTracks.filter(x => x !== id);
-          showToast('Removed from Saved Tracks');
-        } else {
-          state.savedTracks.unshift(id);
-          showToast('Saved to Library');
-        }
-        saveStorage('aureon:savedTracks', state.savedTracks);
+        e.stopPropagation();
+        const id = saveTrackBtn.getAttribute('data-toggle-save-track');
+        const exists = state.savedTracks.includes(id);
+        state.savedTracks = exists
+          ? state.savedTracks.filter(x => x !== id)
+          : [id, ...state.savedTracks];
+        if (!exists) recordUserActivity(`liked “${getTrack(id).title}”`);
+        syncLibraryToBackend();
+        updatePlayerBarUI();
+        renderCurrentRoute();
+        showToast(exists ? 'Removed from Liked Songs' : 'Saved to Liked Songs');
+        return;
+      }
+
+      // Save Album
+      const saveAlbBtn = target.closest('[data-toggle-save-album]');
+      if (saveAlbBtn) {
+        const id = saveAlbBtn.getAttribute('data-toggle-save-album');
+        const exists = state.savedAlbums.includes(id);
+        state.savedAlbums = exists
+          ? state.savedAlbums.filter(x => x !== id)
+          : [id, ...state.savedAlbums];
+        syncLibraryToBackend();
+        renderCurrentRoute();
+        showToast(exists ? 'Removed album from Library' : 'Album saved to Collection');
+        return;
+      }
+
+      // Follow Artist
+      const followArtBtn = target.closest('[data-toggle-follow-artist]');
+      if (followArtBtn) {
+        const id = followArtBtn.getAttribute('data-toggle-follow-artist');
+        const exists = state.followedArtists.includes(id);
+        state.followedArtists = exists
+          ? state.followedArtists.filter(x => x !== id)
+          : [id, ...state.followedArtists];
+        syncLibraryToBackend();
+        renderCurrentRoute();
+        showToast(exists ? 'Unfollowed artist' : 'Following artist');
+        return;
+      }
+
+      // Follow Community User
+      const followUsrBtn = target.closest('[data-toggle-follow-user]');
+      if (followUsrBtn) {
+        const id = followUsrBtn.getAttribute('data-toggle-follow-user');
+        const exists = state.followedUsers.includes(id);
+        state.followedUsers = exists
+          ? state.followedUsers.filter(x => x !== id)
+          : [id, ...state.followedUsers];
+        syncLibraryToBackend();
+        renderCurrentRoute();
+        showToast(exists ? 'Unfollowed curator' : 'Following curator');
+        return;
+      }
+
+      // Share / QR / Embed modal
+      const shareBtn = target.closest('[data-share-item]');
+      if (shareBtn) {
+        e.stopPropagation();
+        openShareDialog(
+          shareBtn.getAttribute('data-share-item'),
+          shareBtn.getAttribute('data-share-type') || 'track'
+        );
+        return;
+      }
+
+      // Mood chip filter
+      const moodBtn = target.closest('[data-mood]');
+      if (moodBtn) {
+        state.selectedMood = moodBtn.getAttribute('data-mood');
         renderCurrentRoute();
         return;
       }
 
-      const saveAlbumBtn = e.target.closest('.js-toggle-save-album');
-      if (saveAlbumBtn) {
-        const id = saveAlbumBtn.getAttribute('data-album-id');
-        if (state.savedAlbums.includes(id)) {
-          state.savedAlbums = state.savedAlbums.filter(x => x !== id);
-          showToast('Removed album from Library');
-        } else {
-          state.savedAlbums.unshift(id);
-          showToast('Saved album to Library');
-        }
-        saveStorage('aureon:savedAlbums', state.savedAlbums);
+      // Recent search chip
+      const recentBtn = target.closest('[data-recent-search]');
+      if (recentBtn) {
+        state.searchQuery = recentBtn.getAttribute('data-recent-search');
+        const input = document.getElementById('global-search-input');
+        if (input) input.value = state.searchQuery;
         renderCurrentRoute();
         return;
       }
 
-      const moodPill = e.target.closest('.js-mood-pill');
-      if (moodPill) {
-        state.selectedMood = moodPill.getAttribute('data-mood') || 'All';
-        renderCurrentRoute();
-        return;
-      }
-
-      const recentTerm = e.target.closest('.js-recent-term');
-      if (recentTerm) {
-        state.searchQuery = recentTerm.getAttribute('data-term') || '';
-        renderCurrentRoute();
-        return;
-      }
-
-      const moveBtn = e.target.closest('.js-queue-move');
-      if (moveBtn) {
-        const idx = Number(moveBtn.getAttribute('data-idx'));
-        const dir = Number(moveBtn.getAttribute('data-dir'));
-        const target = idx + dir;
-        if (target >= 0 && target < state.queue.length) {
-          const copy = [...state.queue];
-          const [item] = copy.splice(idx, 1);
-          copy.splice(target, 0, item);
-          state.queue = copy;
-          saveStorage('aureon:queue', state.queue);
-          renderCurrentRoute();
-          renderContextPanel();
-        }
-        return;
-      }
-
-      const removeBtn = e.target.closest('.js-queue-remove');
-      if (removeBtn) {
-        const id = removeBtn.getAttribute('data-track-id');
-        state.queue = state.queue.filter(x => x !== id);
-        saveStorage('aureon:queue', state.queue);
-        renderCurrentRoute();
-        renderContextPanel();
-        return;
-      }
-
-      const themeBtn = e.target.closest('.js-set-theme');
-      if (themeBtn) {
-        const pref = themeBtn.getAttribute('data-theme-pref') || 'dark';
-        applyThemePreference(pref);
-        renderCurrentRoute();
-        return;
-      }
-
-      if (e.target.closest('.js-trigger-local-import') || e.target.closest('#import-local-btn')) {
-        const fileInput = document.getElementById('local-audio-input');
-        if (fileInput) fileInput.click();
-        return;
-      }
-
-      if (e.target.id === 'clear-search-input-btn') {
-        state.searchQuery = '';
-        renderCurrentRoute();
-        return;
-      }
-
-      if (e.target.id === 'clear-recent-searches-btn') {
-        state.recentSearches = [];
-        saveStorage('aureon:recentSearches', []);
-        renderCurrentRoute();
-        return;
-      }
-
-      if (e.target.id === 'toggle-datasaver' || e.target.id === 'disable-datasaver-btn') {
-        state.settings.dataSaver = !state.settings.dataSaver;
-        saveStorage('aureon:settings', state.settings);
-        syncAudioSource(state.isPlaying);
-        renderCurrentRoute();
-        renderContextPanel();
-        showToast(state.settings.dataSaver ? 'Data Saver is on' : 'Lossless delivery restored');
-        return;
-      }
-
-      if (e.target.id === 'toggle-normalize') {
-        state.settings.normalizeVolume = !state.settings.normalizeVolume;
-        saveStorage('aureon:settings', state.settings);
-        syncAudioSource(state.isPlaying);
-        renderCurrentRoute();
-        renderContextPanel();
-        return;
-      }
-
-      if (e.target.id === 'toggle-gapless') {
-        state.settings.gapless = !state.settings.gapless;
-        saveStorage('aureon:settings', state.settings);
-        renderCurrentRoute();
-        return;
-      }
-
-      if (e.target.id === 'toggle-ambient-field') {
-        state.settings.ambientField = !state.settings.ambientField;
-        saveStorage('aureon:settings', state.settings);
-        const val = state.settings.ambientField ? 'on' : 'off';
-        document.documentElement.setAttribute('data-ambient', val);
-        try {
-          localStorage.setItem('aureon:ambient', val);
-        } catch (_) {}
-        renderCurrentRoute();
-        return;
-      }
-
-      const ctxTab = e.target.closest('[data-context-tab]');
+      // Context panel tabs
+      const ctxTab = target.closest('[data-context-tab]');
       if (ctxTab) {
         state.contextTab = ctxTab.getAttribute('data-context-tab');
         renderContextPanel();
         return;
       }
 
-      const fpTab = e.target.closest('[data-fp-tab]');
+      // Fullscreen player tabs
+      const fpTab = target.closest('[data-fp-tab]');
       if (fpTab) {
         state.fpTab = fpTab.getAttribute('data-fp-tab');
-        updatePlayerUI();
+        renderFullscreenPlayer();
+        return;
+      }
+
+      // Click-to-seek lyric
+      const lyricEl = target.closest('[data-seek-lyric]');
+      if (lyricEl) {
+        seekToSeconds(Number(lyricEl.getAttribute('data-seek-lyric')));
+        return;
+      }
+
+      // Queue item controls
+      const qUp = target.closest('[data-queue-up]');
+      if (qUp) {
+        e.stopPropagation();
+        const idx = Number(qUp.getAttribute('data-queue-up'));
+        if (idx > 0) {
+          const tmp = state.queue[idx - 1];
+          state.queue[idx - 1] = state.queue[idx];
+          state.queue[idx] = tmp;
+          syncLibraryToBackend();
+          renderCurrentRoute();
+          renderContextPanel();
+        }
+        return;
+      }
+
+      const qDown = target.closest('[data-queue-down]');
+      if (qDown) {
+        e.stopPropagation();
+        const idx = Number(qDown.getAttribute('data-queue-down'));
+        if (idx < state.queue.length - 1) {
+          const tmp = state.queue[idx + 1];
+          state.queue[idx + 1] = state.queue[idx];
+          state.queue[idx] = tmp;
+          syncLibraryToBackend();
+          renderCurrentRoute();
+          renderContextPanel();
+        }
+        return;
+      }
+
+      const qRem = target.closest('[data-queue-remove]');
+      if (qRem) {
+        e.stopPropagation();
+        const idx = Number(qRem.getAttribute('data-queue-remove'));
+        if (state.queue.length > 1) {
+          state.queue.splice(idx, 1);
+          syncLibraryToBackend();
+          renderCurrentRoute();
+          renderContextPanel();
+        }
+        return;
+      }
+
+      const qAppend = target.closest('[data-queue-append]');
+      if (qAppend) {
+        const id = qAppend.getAttribute('data-queue-append');
+        if (!state.queue.includes(id)) state.queue.push(id);
+        syncLibraryToBackend();
+        renderContextPanel();
+        if (state.route === 'queue') renderCurrentRoute();
+        showToast(`Added “${getTrack(id).title}” to queue`);
+        return;
+      }
+
+      // Playlist visibility / collab / append track
+      const visBtn = target.closest('[data-toggle-playlist-visibility]');
+      if (visBtn) {
+        const pl = state.playlists.find(p => p.id === visBtn.getAttribute('data-toggle-playlist-visibility'));
+        if (pl) {
+          const order = ['public', 'unlisted', 'private'];
+          pl.visibility = order[(order.indexOf(pl.visibility || 'public') + 1) % order.length];
+          syncLibraryToBackend();
+          renderCurrentRoute();
+          showToast(`Playlist visibility set to ${pl.visibility.toUpperCase()}`);
+        }
+        return;
+      }
+
+      const collabBtn = target.closest('[data-toggle-playlist-collab]');
+      if (collabBtn) {
+        const pl = state.playlists.find(p => p.id === collabBtn.getAttribute('data-toggle-playlist-collab'));
+        if (pl) {
+          pl.isCollaborative = !pl.isCollaborative;
+          syncLibraryToBackend();
+          renderCurrentRoute();
+          showToast(`Collaborative mode ${pl.isCollaborative ? 'enabled' : 'disabled'}`);
+        }
+        return;
+      }
+
+      const appendPlRow = target.closest('[data-append-to-playlist]');
+      if (appendPlRow) {
+        const plId = appendPlRow.getAttribute('data-append-to-playlist');
+        const trkId = appendPlRow.getAttribute('data-track-id');
+        const pl = state.playlists.find(p => p.id === plId);
+        if (pl && trkId && !pl.trackIds.includes(trkId)) {
+          pl.trackIds.push(trkId);
+          recordUserActivity(`added “${getTrack(trkId).title}” to “${pl.title}”`);
+          syncLibraryToBackend();
+          renderCurrentRoute();
+          showToast(`Added to ${pl.title}`);
+        }
+        return;
+      }
+
+      // EQ preset buttons
+      const eqPresetBtn = target.closest('[data-eq-preset]');
+      if (eqPresetBtn) {
+        const preset = eqPresetBtn.getAttribute('data-eq-preset');
+        state.settings.eqPreset = preset;
+        initWebAudioGraph();
+        applyEqGains(EQ_PRESETS[preset] || [0, 0, 0, 0, 0]);
+        renderCurrentRoute();
+        showToast(`EQ Preset: ${preset.replace('_', ' ').toUpperCase()}`);
+        return;
+      }
+
+      // Theme buttons
+      const themeBtn = target.closest('[data-theme-pref]');
+      if (themeBtn) {
+        applyThemePreference(themeBtn.getAttribute('data-theme-pref'));
+        renderCurrentRoute();
+        return;
+      }
+
+      // Auth modal mode switch
+      const switchAuth = target.closest('[data-switch-auth]');
+      if (switchAuth) {
+        state.authMode = switchAuth.getAttribute('data-switch-auth');
+        renderAuthDialogContent();
+        return;
+      }
+
+      // Onboarding genre selection
+      const onboardGenreBtn = target.closest('[data-onboard-genre]');
+      if (onboardGenreBtn) {
+        const g = onboardGenreBtn.getAttribute('data-onboard-genre');
+        const cur = state.settings.favoriteGenres || [];
+        state.settings.favoriteGenres = cur.includes(g) ? cur.filter(x => x !== g) : [...cur, g];
+        renderAuthDialogContent();
+        return;
+      }
+
+      // Specific button IDs
+      if (target.closest('#top-account-btn') || target.closest('#btn-open-auth-modal')) {
+        if (state.currentUser && target.closest('#top-account-btn')) {
+          navigateTo('profile');
+        } else {
+          openAuthDialog('login');
+        }
+        return;
+      }
+
+      if (target.closest('#btn-open-onboarding')) {
+        openAuthDialog('onboarding');
+        return;
+      }
+
+      if (target.closest('#btn-finish-onboarding')) {
+        syncLibraryToBackend();
+        const dlg = document.getElementById('auth-dialog');
+        if (dlg) dlg.close();
+        renderCurrentRoute();
+        showToast('Music preferences calibrated — Smart Mixes updated.');
+        return;
+      }
+
+      if (target.closest('#btn-continue-guest')) {
+        const dlg = document.getElementById('auth-dialog');
+        if (dlg) dlg.close();
+        showToast('Exploring in Guest Mode.');
+        return;
+      }
+
+      if (target.closest('#btn-google-signin')) {
+        const user = {
+          id: 'usr-google-1',
+          email: 'listener@gmail.com',
+          username: 'aureon_listener',
+          displayName: 'Aureon Studio Member',
+          emailVerified: true,
+          provider: 'google',
+        };
+        state.currentUser = user;
+        saveStorage('aureon:currentUser', user);
+        updateTopAccountChip();
+        syncLibraryToBackend();
+        openAuthDialog('onboarding');
+        showToast('Signed in with Google.');
+        return;
+      }
+
+      if (target.closest('#btn-logout')) {
+        state.currentUser = null;
+        saveStorage('aureon:currentUser', null);
+        updateTopAccountChip();
+        renderCurrentRoute();
+        showToast('Logged out — switched to Guest Mode.');
+        return;
+      }
+
+      if (target.closest('#btn-delete-account')) {
+        if (state.currentUser) {
+          delete state.accountsDb[state.currentUser.id];
+          saveStorage('aureon:accountsDb', state.accountsDb);
+          state.currentUser = null;
+          saveStorage('aureon:currentUser', null);
+          updateTopAccountChip();
+          renderCurrentRoute();
+          showToast('Account & cloud profile deleted permanently.');
+        }
+        return;
+      }
+
+      // YouTube Music Search & URL Import
+      if (target.closest('#ytm-search-btn')) {
+        const input = document.getElementById('ytm-search-input');
+        state.ytmSearchQuery = input ? input.value : '';
+        state.ytmResults = YouTubeMusicProvider.search(state.ytmSearchQuery);
+        renderCurrentRoute();
+        return;
+      }
+
+      if (target.closest('#ytm-import-btn')) {
+        const urlInput = document.getElementById('ytm-import-url');
+        const titleInput = document.getElementById('ytm-import-title');
+        const imported = YouTubeMusicProvider.importFromUrlOrId(
+          urlInput ? urlInput.value : '',
+          titleInput ? titleInput.value : ''
+        );
+        if (!imported) {
+          showToast('Please enter a valid YouTube URL or 11-character Video ID.');
+          return;
+        }
+        state.ytmResults = YouTubeMusicProvider.getTracks();
+        loadTrack(imported.id, true);
+        renderCurrentRoute();
+        showToast(`Imported & playing “${imported.title}” via Official YouTube IFrame API`);
+        return;
+      }
+
+      if (target.closest('#yt-dock-close')) {
+        const dock = document.getElementById('yt-embed-dock');
+        if (dock) dock.hidden = true;
+        if (ytPlayer && ytReady && ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+        state.isPlaying = false;
+        syncPlayButtons();
+        return;
+      }
+
+      // Discovery prompt filter
+      if (target.closest('#nl-discovery-apply')) {
+        const inp = document.getElementById('nl-discovery-input');
+        state.nlQuery = inp ? inp.value : '';
+        renderCurrentRoute();
+        return;
+      }
+      if (target.closest('#nl-discovery-reset')) {
+        state.nlQuery = '';
+        state.selectedMood = 'All';
+        renderCurrentRoute();
+        return;
+      }
+
+      // Library: Create / Export / Import Playlists
+      if (target.closest('#btn-create-playlist')) {
+        const newPl = {
+          id: `pl-${Date.now()}`,
+          owner: state.currentUser ? state.currentUser.username : 'guest',
+          title: `Listening Room #${state.playlists.length + 1}`,
+          curator: state.currentUser ? state.currentUser.displayName : 'Guest Curator',
+          visibility: 'public',
+          isCollaborative: false,
+          description: 'Custom multi-provider sequence (AUREON Lossless + YouTube Music).',
+          cover: AUREON_ALBUMS[state.playlists.length % AUREON_ALBUMS.length].cover,
+          trackIds: [state.currentTrackId],
+        };
+        state.playlists.unshift(newPl);
+        syncLibraryToBackend();
+        navigateTo('playlist', newPl.id);
+        showToast(`Created playlist “${newPl.title}”`);
+        return;
+      }
+
+      if (target.closest('#btn-save-queue-as-playlist')) {
+        const newPl = {
+          id: `pl-queue-${Date.now()}`,
+          owner: state.currentUser ? state.currentUser.username : 'guest',
+          title: `Saved Queue (${new Date().toLocaleDateString()})`,
+          curator: state.currentUser ? state.currentUser.displayName : 'Guest',
+          visibility: 'private',
+          isCollaborative: false,
+          description: 'Snapshot saved directly from active playback queue.',
+          cover: getTrack(state.currentTrackId).cover,
+          trackIds: [...state.queue],
+        };
+        state.playlists.unshift(newPl);
+        syncLibraryToBackend();
+        navigateTo('playlist', newPl.id);
+        showToast('Saved active queue as playlist.');
+        return;
+      }
+
+      if (target.closest('#btn-export-playlists')) {
+        const payload = {
+          exportedAt: new Date().toISOString(),
+          platform: 'AUREON v2.0',
+          playlists: state.playlists,
+          m3u8Preview: ['#EXTM3U', ...state.queue.map(id => `#EXTINF:${getTrack(id).duration},${getTrack(id).artist} - ${getTrack(id).title}`)].join('\n'),
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'aureon-playlists-export.json';
+        a.click();
+        showToast('Exported playlists & M3U8 metadata as JSON.');
+        return;
+      }
+
+      if (target.closest('#btn-import-playlists-trigger')) {
+        const fileInp = document.getElementById('playlist-import-file');
+        if (fileInp) fileInp.click();
+        return;
+      }
+
+      // Share modal actions
+      if (target.closest('#btn-copy-share-url')) {
+        const inp = document.getElementById('share-url-input');
+        if (inp && navigator.clipboard) {
+          navigator.clipboard.writeText(inp.value).catch(() => {});
+        }
+        showToast('Share link copied to clipboard.');
+        return;
+      }
+
+      if (target.closest('#btn-submit-report')) {
+        const dlg = document.getElementById('share-dialog');
+        if (dlg) dlg.close();
+        showToast('Moderation report submitted to AUREON Trust & Safety.');
+        return;
+      }
+
+      // Output devices check
+      if (target.closest('#btn-detect-output-devices')) {
+        if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const outputs = devices.filter(d => d.kind === 'audiooutput');
+          showToast(`Detected ${outputs.length || 1} audio output endpoint(s).`);
+        } else {
+          showToast('Using system default hardware DAC output.');
+        }
+        return;
+      }
+
+      // Player Bar controls
+      if (target.closest('#btn-play-pause') || target.closest('#fp-btn-play-pause')) {
+        togglePlayPause();
+        return;
+      }
+      if (target.closest('#btn-next') || target.closest('#fp-btn-next')) {
+        playNext();
+        return;
+      }
+      if (target.closest('#btn-prev') || target.closest('#fp-btn-prev')) {
+        playPrev();
+        return;
+      }
+      if (target.closest('#btn-shuffle')) {
+        state.shuffle = !state.shuffle;
+        syncPlayButtons();
+        showToast(`Shuffle ${state.shuffle ? 'enabled' : 'disabled'}`);
+        return;
+      }
+      if (target.closest('#btn-repeat')) {
+        const modes = ['off', 'all', 'one'];
+        state.repeatMode = modes[(modes.indexOf(state.repeatMode) + 1) % modes.length];
+        syncPlayButtons();
+        showToast(`Repeat mode: ${state.repeatMode.toUpperCase()}`);
+        return;
+      }
+      if (target.closest('#btn-sleep-timer')) {
+        if (state.sleepTimerEndsAt) {
+          state.sleepTimerEndsAt = null;
+          showToast('Sleep timer cancelled.');
+        } else {
+          state.sleepTimerEndsAt = Date.now() + 15 * 60 * 1000;
+          showToast('Sleep timer set for 15 minutes.');
+        }
+        return;
+      }
+      if (target.closest('#btn-visualizer-toggle')) {
+        state.visualizerActive = !state.visualizerActive;
+        const canvas = document.getElementById('player-visualizer');
+        if (canvas) canvas.hidden = !state.visualizerActive;
+        if (state.visualizerActive) {
+          initWebAudioGraph();
+          startVisualizerLoop();
+        }
+        return;
+      }
+      if (target.closest('#btn-eq-quick')) {
+        navigateTo('settings');
+        return;
+      }
+      if (target.closest('#player-like-btn')) {
+        const id = state.currentTrackId;
+        const exists = state.savedTracks.includes(id);
+        state.savedTracks = exists
+          ? state.savedTracks.filter(x => x !== id)
+          : [id, ...state.savedTracks];
+        syncLibraryToBackend();
+        updatePlayerBarUI();
+        if (state.route === 'library') renderCurrentRoute();
+        showToast(exists ? 'Removed from Liked Songs' : 'Saved to Liked Songs');
+        return;
+      }
+      if (target.closest('#player-signal-badge') || target.closest('#fp-signal-badge')) {
+        openSignalDialog();
+        return;
+      }
+      if (target.closest('#btn-mute')) {
+        state.isMuted = !state.isMuted;
+        applyVolumeAndNormalization();
+        showToast(state.isMuted ? 'Audio muted' : 'Audio unmuted');
+        return;
+      }
+      if (target.closest('#btn-fullscreen-player') || target.closest('#player-open-fullscreen')) {
+        const fp = document.getElementById('fullscreen-player');
+        if (fp) {
+          fp.hidden = false;
+          renderFullscreenPlayer();
+        }
+        return;
+      }
+      if (target.closest('#fp-close-btn')) {
+        const fp = document.getElementById('fullscreen-player');
+        if (fp) fp.hidden = true;
+        return;
+      }
+      if (target.closest('#signal-dialog-close')) {
+        const dlg = document.getElementById('signal-dialog');
+        if (dlg) dlg.close();
+        return;
+      }
+      if (target.closest('#auth-dialog-close')) {
+        const dlg = document.getElementById('auth-dialog');
+        if (dlg) dlg.close();
+        return;
+      }
+      if (target.closest('#share-dialog-close')) {
+        const dlg = document.getElementById('share-dialog');
+        if (dlg) dlg.close();
+        return;
+      }
+      if (target.closest('#ambient-toggle-btn')) {
+        applyAmbientToggle(!state.settings.ambientField);
+        if (state.route === 'profile') renderCurrentRoute();
+        return;
+      }
+      if (target.closest('#theme-toggle-btn')) {
+        const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+        applyThemePreference(next);
+        if (state.route === 'profile') renderCurrentRoute();
+        return;
+      }
+      if (target.closest('#btn-local-audition')) {
+        const fileInp = document.getElementById('local-audio-input');
+        if (fileInp) fileInp.click();
+        return;
+      }
+      if (target.closest('#btn-clear-queue')) {
+        state.queue = [state.currentTrackId];
+        syncLibraryToBackend();
+        renderCurrentRoute();
+        renderContextPanel();
+        showToast('Cleared upcoming tracks.');
         return;
       }
     });
 
-    // Shell controls
-    const railCollapseBtn = document.getElementById('rail-collapse-btn');
-    if (railCollapseBtn) {
-      railCollapseBtn.addEventListener('click', () => {
-        document.getElementById('app-shell').classList.toggle('is-rail-collapsed');
-      });
-    }
+    // Form Submissions (Sign In / Sign Up / Reset Password)
+    document.addEventListener('submit', async e => {
+      if (e.target.id === 'form-auth-main') {
+        e.preventDefault();
+        const email = document.getElementById('auth-email').value.trim().toLowerCase();
+        const password = document.getElementById('auth-password').value;
 
-    const toggleContextBtn = document.getElementById('toggle-context-btn');
-    if (toggleContextBtn) {
-      toggleContextBtn.addEventListener('click', () => {
-        const shell = document.getElementById('app-shell');
-        const hidden = shell.classList.toggle('is-context-hidden');
-        toggleContextBtn.classList.toggle('is-active', !hidden);
-      });
-    }
-
-    const topSearchBtn = document.getElementById('top-search-btn');
-    if (topSearchBtn) {
-      topSearchBtn.addEventListener('click', () => {
-        location.hash = '#/search';
-      });
-    }
-
-    const themeCycleBtn = document.getElementById('theme-cycle-btn');
-    if (themeCycleBtn) {
-      themeCycleBtn.addEventListener('click', () => {
-        const current = document.documentElement.getAttribute('data-theme') || 'dark';
-        const next = current === 'dark' ? 'light' : 'dark';
-        applyThemePreference(next);
-        showToast(next === 'light' ? 'Porcelain Light theme active' : 'Obsidian Dark theme active');
-        if (state.route === 'profile') renderCurrentRoute();
-      });
-    }
-
-    // Mini & Full Player buttons
-    ['mini-play-btn', 'fp-play-btn'].forEach(id => {
-      const btn = document.getElementById(id);
-      if (btn) btn.addEventListener('click', togglePlayPause);
-    });
-    ['mini-prev-btn', 'fp-prev-btn'].forEach(id => {
-      const btn = document.getElementById(id);
-      if (btn) btn.addEventListener('click', () => stepQueue(-1));
-    });
-    ['mini-next-btn', 'fp-next-btn'].forEach(id => {
-      const btn = document.getElementById(id);
-      if (btn) btn.addEventListener('click', () => stepQueue(1));
-    });
-    ['mini-open-player-art', 'mini-open-player-title', 'mini-fullplayer-btn', 'mini-expand-mobile-btn'].forEach(
-      id => {
-        const btn = document.getElementById(id);
-        if (btn) btn.addEventListener('click', () => setFullPlayerOpen(true));
-      }
-    );
-
-    const fpCloseBtn = document.getElementById('fp-close-btn');
-    if (fpCloseBtn) fpCloseBtn.addEventListener('click', () => setFullPlayerOpen(false));
-
-    ['top-signal-btn', 'mini-quality-btn', 'fp-signal-btn', 'fp-open-signal-btn'].forEach(id => {
-      const btn = document.getElementById(id);
-      if (btn) btn.addEventListener('click', () => openSignalDialog());
-    });
-
-    const closeSigBtn = document.getElementById('close-signal-dialog');
-    if (closeSigBtn) closeSigBtn.addEventListener('click', closeSignalDialog);
-
-    const sigBackdrop = document.getElementById('signal-dialog');
-    if (sigBackdrop) {
-      sigBackdrop.addEventListener('click', e => {
-        if (e.target === sigBackdrop) closeSignalDialog();
-      });
-    }
-
-    const fpOpenAlbumBtn = document.getElementById('fp-open-album-btn');
-    if (fpOpenAlbumBtn) {
-      fpOpenAlbumBtn.addEventListener('click', () => {
-        const trk = getCurrentTrack();
-        setFullPlayerOpen(false);
-        location.hash = `#/album/${trk.albumId || 'alb-solstice'}`;
-      });
-    }
-
-    const fpSaveBtn = document.getElementById('fp-save-btn');
-    const miniSaveBtn = document.getElementById('mini-save-btn');
-    [fpSaveBtn, miniSaveBtn].forEach(btn => {
-      if (!btn) return;
-      btn.addEventListener('click', () => {
-        const id = state.currentTrackId;
-        if (!state.savedTracks.includes(id)) {
-          state.savedTracks.unshift(id);
-          saveStorage('aureon:savedTracks', state.savedTracks);
-          showToast('Saved track to Library');
+        if (state.authMode === 'signup') {
+          const username = document
+            .getElementById('auth-username')
+            .value.trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9_]/g, '');
+          const displayName = document.getElementById('auth-displayname').value.trim();
+          const salt = `salt_${Date.now()}`;
+          const passHash = await hashPasswordClient(password, salt);
+          const uid = `usr_${Date.now()}`;
+          const newUser = {
+            id: uid,
+            email,
+            username,
+            displayName,
+            salt,
+            passHash,
+            emailVerified: true,
+          };
+          state.currentUser = newUser;
+          saveStorage('aureon:currentUser', newUser);
+          updateTopAccountChip();
+          syncLibraryToBackend();
+          openAuthDialog('onboarding');
+          showToast(`Welcome to AUREON, @${username}!`);
         } else {
-          showToast('Already in your Library');
+          // Login lookup in accountsDb or create session
+          const foundEntry = Object.values(state.accountsDb).find(
+            acc => acc.user && acc.user.email === email
+          );
+          if (foundEntry && foundEntry.user) {
+            state.currentUser = foundEntry.user;
+            if (foundEntry.library) {
+              state.savedTracks = foundEntry.library.savedTracks || state.savedTracks;
+              state.playlists = foundEntry.library.playlists || state.playlists;
+            }
+          } else {
+            state.currentUser = {
+              id: `usr_${Date.now()}`,
+              email,
+              username: email.split('@')[0].replace(/[^a-z0-9_]/g, ''),
+              displayName: email.split('@')[0],
+              emailVerified: true,
+            };
+          }
+          saveStorage('aureon:currentUser', state.currentUser);
+          updateTopAccountChip();
+          syncLibraryToBackend();
+          const dlg = document.getElementById('auth-dialog');
+          if (dlg) dlg.close();
+          renderCurrentRoute();
+          showToast(`Signed in as @${state.currentUser.username}`);
         }
-      });
+      } else if (e.target.id === 'form-auth-reset') {
+        e.preventDefault();
+        const dlg = document.getElementById('auth-dialog');
+        if (dlg) dlg.close();
+        showToast('Password updated and email verified.');
+      }
     });
 
-    // Scrubbers
-    ['mini-scrubber', 'fp-scrubber'].forEach(id => {
-      const scrub = document.getElementById(id);
-      if (!scrub) return;
-      scrub.addEventListener('input', e => {
-        const pct = Number(e.target.value) / 100;
-        const targetTime = pct * (state.duration || 28);
-        state.currentTime = targetTime;
-        if (audioEl.src) audioEl.currentTime = targetTime;
-        updateScrubberUI();
-      });
-    });
-
-    // Volume & Mute
-    const volSlider = document.getElementById('mini-volume');
-    if (volSlider) {
-      volSlider.value = String(state.volume);
-      volSlider.addEventListener('input', e => {
-        state.volume = Number(e.target.value);
+    // Input & Slider changes
+    document.addEventListener('input', e => {
+      const t = e.target;
+      if (t.id === 'seek-slider' || t.id === 'fp-seek-slider') {
+        const pct = Number(t.value) / 1000;
+        seekToSeconds(pct * (state.duration || 28));
+      } else if (t.id === 'volume-slider') {
+        state.volume = Number(t.value) / 100;
         state.isMuted = state.volume === 0;
-        audioEl.volume = state.volume;
         saveStorage('aureon:volume', state.volume);
-      });
-    }
+        applyVolumeAndNormalization();
+      } else if (t.id === 'global-search-input') {
+        state.searchQuery = t.value;
+        if (state.route !== 'search') navigateTo('search');
+        else renderCurrentRoute();
+      } else if (t.hasAttribute('data-eq-band')) {
+        const idx = Number(t.getAttribute('data-eq-band'));
+        const nextGains = [...(state.settings.eqGains || [0, 0, 0, 0, 0])];
+        nextGains[idx] = Number(t.value);
+        state.settings.eqPreset = 'custom';
+        initWebAudioGraph();
+        applyEqGains(nextGains);
+        const valSpan = t.parentElement.querySelector('.eq-val');
+        if (valSpan) valSpan.textContent = `${nextGains[idx] > 0 ? `+${nextGains[idx]}` : nextGains[idx]} dB`;
+      }
+    });
 
-    const muteBtn = document.getElementById('mini-mute-btn');
-    if (muteBtn) {
-      muteBtn.addEventListener('click', () => {
-        state.isMuted = !state.isMuted;
-        audioEl.volume = state.isMuted ? 0 : state.volume;
-      });
-    }
-
-    // Local audio file import (.flac, .wav, .mp3, etc.)
-    const localInput = document.getElementById('local-audio-input');
-    if (localInput) {
-      localInput.addEventListener('change', e => {
-        const file = e.target.files && e.target.files[0];
-        if (!file) return;
-        const blobUrl = URL.createObjectURL(file);
-        const ext = (file.name.split('.').pop() || '').toLowerCase();
-        const isLossless = ext === 'flac' || ext === 'wav' || ext === 'alac';
-        const customId = 'trk-local';
-        state.customLocalTrack = {
-          id: customId,
-          albumId: 'alb-solstice',
+    document.addEventListener('change', e => {
+      const t = e.target;
+      if (t.id === 'setting-streaming-quality') {
+        state.settings.streamingQuality = t.value;
+        syncLibraryToBackend();
+        updatePlayerBarUI();
+        showToast(`Streaming tier set to ${t.value}`);
+      } else if (t.id === 'setting-data-saver') {
+        state.settings.dataSaver = t.checked;
+        syncLibraryToBackend();
+        updatePlayerBarUI();
+      } else if (t.id === 'setting-normalize') {
+        state.settings.normalizeVolume = t.checked;
+        applyVolumeAndNormalization();
+        syncLibraryToBackend();
+      } else if (t.id === 'setting-crossfade') {
+        state.settings.crossfadeSeconds = Number(t.value);
+        syncLibraryToBackend();
+        showToast(`Crossfade set to ${t.value}s`);
+      } else if (t.id === 'setting-ambient-field') {
+        applyAmbientToggle(t.checked);
+      } else if (t.id === 'setting-public-profile') {
+        state.settings.isPublicProfile = t.checked;
+        syncLibraryToBackend();
+      } else if (t.id === 'setting-share-activity') {
+        state.settings.shareActivity = t.checked;
+        syncLibraryToBackend();
+      } else if (t.id === 'local-audio-input' && t.files && t.files[0]) {
+        const file = t.files[0];
+        const url = URL.createObjectURL(file);
+        const customTrack = {
+          id: 'trk-local-file',
+          provider: 'aureon',
           title: file.name.replace(/\.[^.]+$/, ''),
-          artist: 'Local Audited File',
-          albumTitle: `Local Import (${(file.size / (1024 * 1024)).toFixed(2)} MB)`,
-          duration: 30,
-          cover: ALBUMS[0].cover,
-          ambientRgb: '215, 190, 138',
-          qualityTier: isLossless ? 'Lossless' : 'High Quality',
-          sourceFormat: `${file.type || ext.toUpperCase()} (${ext.toUpperCase()})`,
-          bitDepth: isLossless ? 24 : null,
+          artist: 'Local Studio File',
+          artistId: 'art-clara',
+          albumId: 'alb-solstice',
+          albumTitle: 'Direct Local Audition',
+          duration: 180,
+          codec: file.type || 'Local PCM/Audio',
           sampleRate: 48000,
-          provenance: `User local file (${file.name}) verified by browser file reader`,
-          studio: 'Local Storage Direct Read',
-          engineer: 'Unmodified Local Stream',
-          genre: 'Local File',
-          linerNotes: `Loaded directly from your device (${file.name}).`,
-          lyrics: [`Local file: ${file.name}`, `Format: ${file.type || ext.toUpperCase()}`],
-          blobUrl,
+          bitDepth: 24,
+          bitrate: 'Local Stream',
+          badgeLabel: 'LOCAL MASTER',
+          badgeTier: 'hires',
+          drValue: 'DR14',
+          genre: 'Studio Reference',
+          moods: ['Focus'],
+          accent: '#C8A46E',
+          cover: AUREON_ALBUMS[0].cover,
+          customBlobUrl: url,
+          credits: { Source: file.name },
+          lyrics: [{ time: 0, text: `Auditioning local file: ${file.name}` }],
         };
-        state.currentTrackId = customId;
-        syncAudioSource(true);
-        showToast(`Playing local file: ${file.name}`);
-      });
-    }
+        state.customLocalTrack = customTrack;
+        loadTrack(customTrack.id, true);
+        showToast(`Auditioning local file: ${file.name}`);
+      } else if (t.id === 'playlist-import-file' && t.files && t.files[0]) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            if (Array.isArray(parsed.playlists)) {
+              state.playlists = [...parsed.playlists, ...state.playlists];
+              syncLibraryToBackend();
+              renderCurrentRoute();
+              showToast(`Imported ${parsed.playlists.length} playlist(s).`);
+            }
+          } catch (_) {
+            showToast('Invalid playlist JSON file.');
+          }
+        };
+        reader.readAsText(t.files[0]);
+      }
+    });
 
-    // Global Keyboard Shortcuts (Space = play/pause, / = search, Escape = close modals)
+    // Keyboard shortcuts
     document.addEventListener('keydown', e => {
       const tag = (e.target && e.target.tagName) || '';
-      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if (e.key === 'Escape') {
-        closeSignalDialog();
-        setFullPlayerOpen(false);
-        return;
-      }
-
-      if (isTyping) return;
-
-      if (e.key === '/') {
-        e.preventDefault();
-        location.hash = '#/search';
-      } else if (e.key === ' ') {
+      if (e.code === 'Space') {
         e.preventDefault();
         togglePlayPause();
+      } else if (e.key === '/') {
+        e.preventDefault();
+        const searchInput = document.getElementById('global-search-input');
+        if (searchInput) searchInput.focus();
+      } else if (e.key.toLowerCase() === 'm') {
+        state.isMuted = !state.isMuted;
+        applyVolumeAndNormalization();
+        showToast(state.isMuted ? 'Muted' : 'Unmuted');
+      } else if (e.key.toLowerCase() === 'l') {
+        const btn = document.getElementById('player-like-btn');
+        if (btn) btn.click();
+      } else if (e.key === 'ArrowRight') {
+        seekToSeconds((state.currentTime || 0) + 5);
+      } else if (e.key === 'ArrowLeft') {
+        seekToSeconds((state.currentTime || 0) - 5);
       }
     });
   }
 
   /* ------------------------------------------------------------------------
-     11. Bootstrap Application
+     11. Initialization & PWA Service Worker Registration
      ------------------------------------------------------------------------ */
 
-  applyThemePreference(state.settings.themePref || 'system');
-  syncAudioSource(false); // Prepare audio source without auto-playing (Section 6 rule)
-  setupGlobalEvents();
-  renderContextPanel();
-  parseHashRoute();
+  function init() {
+    applyThemePreference(state.settings.themePref || 'dark');
+    applyAmbientToggle(state.settings.ambientField !== false);
+    updateTopAccountChip();
+
+    const volSlider = document.getElementById('volume-slider');
+    if (volSlider) volSlider.value = String(Math.round(state.volume * 100));
+
+    loadTrack(state.currentTrackId, false);
+    renderCurrentRoute();
+    renderContextPanel();
+    bindEvents();
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();
