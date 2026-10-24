@@ -1,38 +1,38 @@
-# AUREON v2.0 — Next-Generation Music & High-Resolution Audio Platform
+# mdymusic — Liquid Glass · Sonic Portal · Ambient Intelligence
 
-**AUREON — Beyond Listening** is a flagship music streaming, discovery, and audiophile listening platform engineered with tactile minimalism, honest audio provenance, and a dual-provider adapter architecture (**AUREON 24-Bit Studio Masters** + **Official YouTube Music Integration**).
+**mdymusic** is a next-generation music streaming and discovery platform combining a **Grand Liquid Glass** optical material system, continuous **Sonic Portal** spatial transitions, a persistent **Living Ambient Color Engine**, complete user authentication with cloud-synchronized libraries, and dual-provider playback (**mdymusic 24-Bit Studio Vault** + **Official YouTube & YouTube Music IFrame Integration**).
 
 ---
 
 ## Core Architecture & Features
 
-### 1. Authentication, User Accounts & Cloud Library (`AuthService` & `LibraryService`)
-- **Account Management**: Email + salted password (`scrypt` / `SHA-256`) Sign Up, Login, Logout, Google Sign-In flow, Password Reset, and Email Verification.
-- **Profile & Onboarding**: Unique `@username`, display name, bio, public/private profile toggle, and interactive **Music Taste Onboarding** to calibrate personal mixes.
-- **Guest Mode & Multi-Tab/Backend Sync**: Full Guest Mode support; authenticated accounts sync Liked Songs, Personal/Public/Unlisted/Collaborative Playlists, Recently Played, Listening History, Saved Albums, Followed Artists, and Audio/Theme Preferences via `/api/account/sync`, multi-account storage, and `BroadcastChannel`.
+### 1. Brand Identity (`mdymusic`)
+- Branded **`mdymusic`** (strictly lowercase) across application titles, wordmarks, navigation labels, Open Graph metadata, browser tab titles, PWA `manifest.webmanifest`, service worker, server API, and PostgreSQL schema.
 
-### 2. YouTube Music Integration (`YouTubeMusicProvider` & `PlaybackProvider`)
-- **Adapter Pattern**: Clean separation between `AureonLosslessProvider`, `YouTubeMusicProvider`, `PlaybackProvider`, `LibraryService`, and `RecommendationService`.
-- **Official YouTube IFrame Player API**: Streams YouTube Music tracks and imported YouTube URLs/IDs via the official `YT.Player` embed dock without unauthorized stream scraping.
-- **Honest Audio Provenance**: YouTube Music streams are transparently badged as `YOUTUBE STREAM` (Standard Compressed Audio) and are **never** falsely labeled as FLAC/ALAC lossless.
+### 2. Grand Liquid Glass Material System (`styles.css` & `index.html`)
+- **Crystal Glass (`.glass-crystal`)**: Transparent, lightly reflective optical surface for navigation rails, top bars, and compact pills.
+- **Liquid Glass (`.glass-liquid`)**: Layered reflections, pointer-reactive light sheen (`--pointer-x`, `--pointer-y`), luminous borders, dimensional shadows, and SVG refraction filter (`#mdy-liquid-refraction`).
+- **Obsidian Glass (`.glass-obsidian`)**: Smoked high-contrast surface for track tables, context panels, and dialogs.
+- **Aurora Glass (`.glass-aurora`)**: Illuminated from within by the active track's extracted ambient palette for hero showcases and the immersive Full Player.
+- **Portal Glass (`.glass-portal`)**: Spatial ring and shuttle surface with SVG optical distortion (`#mdy-portal-refraction`) reserved for Sonic Portal transitions.
 
-### 3. Advanced Music Player & 5-Band Web Audio API Equalizer
-- **Full Transport Controls**: Play/Pause, Next/Previous, real-time seek bar, volume/mute, Shuffle, Repeat (`off | all | one`), Sleep Timer, and Crossfade (`0s / 3s / 6s / 10s`).
-- **5-Band Web Audio API Parametric EQ**: Live `BiquadFilterNode` chain (`60 Hz`, `230 Hz`, `910 Hz`, `3.6 kHz`, `14 kHz`) with presets (`Flat`, `Acoustic`, `Warm Tube`, `Vocal Presence`, `Late Night`) and custom dB sliders.
-- **Acoustic Canvas Visualizer & Lyrics**: Lightweight `AnalyserNode` frequency bar visualizer, click-to-seek synchronized lyrics, Loudness Normalization (`-14 LUFS`), and hardware output endpoint detection (`enumerateDevices` / `setSinkId`).
+### 3. Ambient Mode — The Living Color Engine (`AmbientPaletteService`)
+- Extracts dominant, secondary, highlight, and shadow colors from active track artwork via a 32×32 HTML5 `<canvas>` sampler with WCAG luminance clamping and curated harmonic fallbacks.
+- Supports **7 Ambient Profiles** switchable in real time without interrupting playback:
+  `adaptive`, `aurora`, `obsidian`, `prismatic`, `ethereal`, `monochrome`, and `artist-signature`.
+- Multi-layered independent drift with automatic slowdown during user inactivity (`body.is-idle`) and full respect for `prefers-reduced-motion`.
 
-### 4. Smart Playlists, Discovery & Social Features
-- **Explainable Recommendations**: Auto-generated **AUREON Meridian Mix** and **Horizon Cadence**, Mood Discovery (`Focus`, `Chill`, `Workout`, `Night Drive`, `Contemplative`), Track/Artist Seed Radio, and Smart Queue suggestions with transparent explanations.
-- **Collaborative Playlists & Portability**: Public/Unlisted/Private/Collaborative playlists, Drag-and-Drop Queue reordering, and JSON / M3U8 playlist export & import.
-- **Social & Sharing**: Follow curators and artists, live activity feed with privacy controls, client-side **SVG QR Code generator**, embeddable `<iframe>` snippet generator, and content moderation reporting.
+### 4. Sonic Portal — Signature Transition Architecture (`SonicPortalController`)
+- **Home → Album**: Captures clicked album artwork coordinates, retreats surrounding content into 3D Z-depth, and morphs a `.glass-portal` shuttle continuously into the destination Album Hero cover.
+- **Album → Full Player & Mini Player ↔ Full Player**: Physically morphs the compact Mini Player or Album cover into the Full Player and reverses cleanly on collapse or `Escape`.
+- **Interrupted-Transition Recovery**: Safely cancels in-flight animations on rapid clicks or browser Back/Forward (`popstate`) without interrupting audio playback.
 
----
+### 5. Authentication & Synchronized Music Library (`LibraryService` & `server/index.js`)
+- Email + salted `scrypt` / `SHA-256` password registration, login, logout, password reset, email verification, and account deletion (`/api/auth/signup`, `/api/auth/login`, `/api/auth/reset`, `/api/account/sync`, `/api/account`).
+- Guest Mode with seamless local persistence and one-click account upgrade.
+- Preserves unavailable tracks (`trk-unavailable-vault`) in user libraries and playlists with a clear status explanation rather than silently deleting them.
 
-## Project Structure
-
-- [`index.html`](./index.html) — App shell, navigation rail, top bar, persistent player bar, official YouTube IFrame dock, fullscreen room, and modals.
-- [`styles.css`](./styles.css) — Design tokens (`Obsidian` `#0B0C0E` dark theme & `Warm Porcelain` `#F6F4EF` light theme), responsive layout, EQ & visualizer styles.
-- [`app.js`](./app.js) — Multi-provider adapters, Web Audio API 5-band EQ + PCM engine, YouTube IFrame controller, router, and UI state.
-- [`server/index.js`](./server/index.js) — Node.js HTTP server & REST API (`/api/auth/signup`, `/api/auth/login`, `/api/account/sync`, `/api/account`) with salted `crypto.scryptSync` password hashing and per-IP rate limiting.
-- [`supabase/schema.sql`](./supabase/schema.sql) — Complete PostgreSQL / Supabase DDL & Row Level Security (RLS) policies for all 10 tables (`profiles`, `user_preferences`, `tracks`, `artists`, `albums`, `playlists`, `playlist_tracks`, `liked_tracks`, `listening_history`, `followed_artists`).
-- [`manifest.webmanifest`](./manifest.webmanifest) & [`sw.js`](./sw.js) — Installable PWA configuration and static-shell service worker.
+### 6. YouTube & YouTube Music Integration & Boundaries (`YouTubeProvider` & `YouTubeMusicProvider`)
+- Provider abstractions: `MusicProvider`, `MdyStudioProvider`, `YouTubeProvider`, `YouTubeMusicProvider`, `PlaybackProvider`, `MusicMetadataService`, `SearchService`, `LibraryService`, `PlaylistService`, and `AmbientPaletteService`.
+- Plays YouTube and YouTube Music content via the **Official YouTube IFrame Player API** (`YT.Player`) with compact/video toggle, debounced search, content-type filters (`Official Audio`, `Music Videos`, `Live Performances`, `Remixes`), and URL/VideoID import.
+- **Documented Boundaries**: Never extracts raw protected streams, never claims YouTube streams are lossless FLAC, and clearly scopes Web Audio BiquadFilter EQ and crossfade to direct PCM/studio sources.

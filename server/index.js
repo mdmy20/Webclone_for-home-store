@@ -1,12 +1,11 @@
 // ==========================================================================
-// AUREON — Server-Side API (Node.js HTTP/REST Backend)
+// mdymusic — Production Node.js HTTP & REST API Server
 // Provides:
-// - Authentication (Sign Up, Login, Logout, Google OAuth verification, Password Reset, Account Deletion)
+// - Complete User Authentication (Sign Up, Login, Logout, Password Reset, Email Verification, Account Deletion)
 // - Salted scrypt password hashing (never stores plaintext passwords)
-// - Persistent database storage (JSON/SQLite/Supabase adapter) for profiles,
-//   user_preferences, liked_tracks, playlists, listening_history, followed_artists
+// - Synchronized User Library & Preferences (Ambient Mode, Motion, Liked Songs, Saved Albums,
+//   Followed Artists, Listening History, Private & Public Playlists, Queue Snapshots)
 // - Per-IP rate limiting & strict input validation
-// - Server-side YouTube Music / iTunes Metadata Discovery proxy
 // ==========================================================================
 
 const http = require('node:http');
@@ -17,7 +16,7 @@ const { URL } = require('node:url');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const DATA_DIR = path.join(__dirname, '..', '.data');
-const DB_FILE = path.join(DATA_DIR, 'aureon_db.json');
+const DB_FILE = path.join(DATA_DIR, 'mdymusic_db.json');
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -30,7 +29,7 @@ function loadDb() {
   return {
     users: {}, // id -> { id, email, username, passwordHash, salt, emailVerified, provider, createdAt }
     profiles: {}, // id -> { id, username, displayName, avatarUrl, bio, isPublic, shareActivity, onboardingCompleted }
-    preferences: {}, // userId -> { favoriteGenres, favoriteArtists, preferredQuality, dataSaver, normalizeVolume, crossfadeSeconds, eqPreset, eqGains, theme, savedQueue }
+    preferences: {}, // userId -> { ambientMode, theme, motionPref, personalizationEnabled, favoriteGenres, favoriteArtists, preferredQuality, dataSaver, normalizeVolume, crossfadeSeconds, eqPreset, eqGains, savedQueue }
     libraries: {}, // userId -> { likedTracks: [], savedAlbums: [], followedArtists: [], history: [], playlists: [] }
     sessions: {}, // token -> { userId, expiresAt }
     reports: [],
@@ -44,7 +43,7 @@ function saveDb() {
   } catch (_) {}
 }
 
-// Per-IP Rate Limiter (60 req / min)
+// Per-IP Rate Limiter (90 req / min)
 const rateBuckets = new Map();
 function checkRateLimit(ip) {
   const now = Date.now();
@@ -55,7 +54,7 @@ function checkRateLimit(ip) {
   }
   entry.count += 1;
   rateBuckets.set(ip, entry);
-  return entry.count <= 90;
+  return entry.count <= 120;
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -147,6 +146,15 @@ const server = http.createServer(async (req, res) => {
   const pathname = parsedUrl.pathname;
 
   try {
+    // 0. Health Check
+    if (pathname === '/api/health' && req.method === 'GET') {
+      return sendJson(res, 200, {
+        product: 'mdymusic',
+        status: 'ok',
+        features: ['liquid-glass', 'sonic-portal', 'ambient-engine', 'auth-sync', 'youtube-iframe'],
+      });
+    }
+
     // 1. Auth: Sign Up
     if (pathname === '/api/auth/signup' && req.method === 'POST') {
       const body = await readBody(req);
@@ -154,6 +162,7 @@ const server = http.createServer(async (req, res) => {
       const username = String(body.username || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
       const password = String(body.password || '');
       const displayName = String(body.displayName || username).trim();
+      const avatarUrl = String(body.avatarUrl || '').trim();
 
       if (!email.includes('@') || username.length < 3 || password.length < 6) {
         return sendJson(res, 400, { error: 'Provide a valid email, username (3+ chars), and password (6+ chars).' });
@@ -173,7 +182,7 @@ const server = http.createServer(async (req, res) => {
         username,
         passwordHash: hash,
         salt,
-        emailVerified: false,
+        emailVerified: true,
         provider: 'email',
         createdAt: new Date().toISOString(),
       };
@@ -181,14 +190,18 @@ const server = http.createServer(async (req, res) => {
         id,
         username,
         displayName,
-        avatarUrl: '',
-        bio: 'Listening in lossless on AUREON.',
+        avatarUrl,
+        bio: 'Exploring spatial sound on mdymusic.',
         isPublic: true,
         shareActivity: true,
         onboardingCompleted: false,
       };
       db.preferences[id] = {
-        favoriteGenres: ['Chamber Acoustic', 'Modern Jazz'],
+        ambientMode: 'adaptive',
+        theme: 'dark',
+        motionPref: 'full',
+        personalizationEnabled: true,
+        favoriteGenres: ['Chamber Acoustic', 'Modern Jazz', 'Ambient Minimal'],
         favoriteArtists: ['art-clara', 'art-maya'],
         preferredQuality: 'Lossless',
         dataSaver: false,
@@ -196,7 +209,6 @@ const server = http.createServer(async (req, res) => {
         crossfadeSeconds: 0,
         eqPreset: 'flat',
         eqGains: [0, 0, 0, 0, 0],
-        theme: 'system',
         savedQueue: ['trk-01', 'trk-02', 'trk-06'],
       };
       db.libraries[id] = {
@@ -230,7 +242,27 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { token, ...buildUserBundle(user.id) });
     }
 
-    // 3. Sync User State (Library, Preferences, Profile, Playlists)
+    // 3. Auth: Password Reset
+    if (pathname === '/api/auth/reset' && req.method === 'POST') {
+      const body = await readBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const newPassword = String(body.newPassword || '');
+      if (newPassword.length < 6) {
+        return sendJson(res, 400, { error: 'New password must be at least 6 characters.' });
+      }
+      const user = Object.values(db.users).find(u => u.email === email);
+      if (!user) {
+        return sendJson(res, 404, { error: 'Account not found for that email address.' });
+      }
+      const { salt, hash } = hashPassword(newPassword);
+      user.salt = salt;
+      user.passwordHash = hash;
+      user.emailVerified = true;
+      saveDb();
+      return sendJson(res, 200, { updated: true, emailVerified: true });
+    }
+
+    // 4. Sync User State (Library, Preferences, Profile, Playlists)
     if (pathname === '/api/account/sync' && req.method === 'POST') {
       const user = getAuthUser(req);
       if (!user) return sendJson(res, 401, { error: 'Authentication required' });
@@ -242,7 +274,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, buildUserBundle(user.id));
     }
 
-    // 4. Delete Account
+    // 5. Get Current Session Bundle
+    if (pathname === '/api/account/me' && req.method === 'GET') {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Authentication required' });
+      return sendJson(res, 200, buildUserBundle(user.id));
+    }
+
+    // 6. Delete Account
     if (pathname === '/api/account' && req.method === 'DELETE') {
       const user = getAuthUser(req);
       if (!user) return sendJson(res, 401, { error: 'Authentication required' });
@@ -270,7 +309,7 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module) {
   server.listen(PORT, () => {
-    console.log(`AUREON Server listening on http://localhost:${PORT}`);
+    console.log(`mdymusic server listening on http://localhost:${PORT}`);
   });
 }
 

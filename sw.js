@@ -1,7 +1,7 @@
-// AUREON Service Worker — Caches application shell only.
-// Never caches expiring audio stream URLs or external YouTube embeds (Section 14).
+// mdymusic Service Worker — Caches application shell only.
+// Never caches expiring audio stream URLs or external YouTube embeds.
 
-const CACHE_NAME = 'aureon-shell-v2';
+const CACHE_NAME = 'mdymusic-shell-v3';
 const SHELL_ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.webmanifest'];
 
 self.addEventListener('install', event => {
@@ -23,7 +23,7 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // Never cache audio blobs, external media streams, or YouTube API calls
+  // Never cache audio blobs, external media streams, or API calls
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||

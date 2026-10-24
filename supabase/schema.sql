@@ -1,199 +1,192 @@
 -- ==========================================================================
--- AUREON — Next-Generation Music Platform
--- PostgreSQL & Supabase Schema with Row Level Security (RLS)
--- External tracks are keyed by (provider, provider_track_id), NEVER by title.
+-- mdymusic — PostgreSQL / Supabase Production Schema & Row Level Security
+-- Supports:
+-- - User Accounts & Profiles (unique username, avatar, bio, public/private)
+-- - User Preferences (Ambient Mode profile, theme, motion, audio quality, EQ, queue snapshot)
+-- - Multi-Provider Tracks (mdymusic lossless & YouTube / YouTube Music external IDs)
+-- - Synchronized Library (Liked Songs, Saved Albums, Followed Artists, History, Playlists)
 -- ==========================================================================
 
-create extension if not exists "pgcrypto";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. profiles
-create table if not exists public.profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  username text unique not null check (char_length(username) between 3 and 32),
-  display_name text not null default '',
-  avatar_url text not null default '',
-  bio text not null default '',
-  is_public boolean not null default true,
-  share_activity boolean not null default true,
-  onboarding_completed boolean not null default false,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+-- 1. Profiles
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  username TEXT UNIQUE NOT NULL CHECK (char_length(username) >= 3 AND char_length(username) <= 32),
+  display_name TEXT NOT NULL,
+  avatar_url TEXT DEFAULT '',
+  bio TEXT DEFAULT '',
+  is_public BOOLEAN NOT NULL DEFAULT true,
+  share_activity BOOLEAN NOT NULL DEFAULT true,
+  onboarding_completed BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 2. user_preferences
-create table if not exists public.user_preferences (
-  user_id uuid primary key references public.profiles(id) on delete cascade,
-  favorite_genres text[] not null default '{}',
-  favorite_Moods text[] not null default '{}',
-  preferred_quality text not null default 'Lossless' check (preferred_quality in ('Auto', 'Standard', 'High', 'Lossless')),
-  data_saver boolean not null default false,
-  normalize_volume boolean not null default false,
-  crossfade_seconds integer not null default 0 check (crossfade_seconds between 0 and 12),
-  eq_preset text not null default 'flat',
-  eq_gains jsonb not null default '[0,0,0,0,0]'::jsonb,
-  theme text not null default 'system' check (theme in ('dark', 'light', 'system')),
-  saved_queue jsonb not null default '[]'::jsonb,
-  updated_at timestamptz not null default now()
+-- 2. User Preferences (Includes Ambient Mode, Motion & Personalization Consent)
+CREATE TABLE IF NOT EXISTS public.user_preferences (
+  user_id UUID PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+  ambient_mode TEXT NOT NULL DEFAULT 'adaptive'
+    CHECK (ambient_mode IN ('adaptive', 'aurora', 'obsidian', 'prismatic', 'ethereal', 'monochrome', 'artist-signature')),
+  theme TEXT NOT NULL DEFAULT 'dark'
+    CHECK (theme IN ('dark', 'light', 'system')),
+  motion_pref TEXT NOT NULL DEFAULT 'full'
+    CHECK (motion_pref IN ('full', 'reduced')),
+  personalization_enabled BOOLEAN NOT NULL DEFAULT true,
+  favorite_genres TEXT[] NOT NULL DEFAULT '{}',
+  favorite_artists TEXT[] NOT NULL DEFAULT '{}',
+  preferred_quality TEXT NOT NULL DEFAULT 'Lossless',
+  data_saver BOOLEAN NOT NULL DEFAULT false,
+  normalize_volume BOOLEAN NOT NULL DEFAULT false,
+  crossfade_seconds INTEGER NOT NULL DEFAULT 0 CHECK (crossfade_seconds BETWEEN 0 AND 12),
+  eq_preset TEXT NOT NULL DEFAULT 'flat',
+  eq_gains NUMERIC[] NOT NULL DEFAULT '{0,0,0,0,0}',
+  saved_queue JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 3. artists (External provider ID + internal UUID)
-create table if not exists public.artists (
-  id uuid primary key default gen_random_uuid(),
-  provider text not null check (provider in ('aureon_lossless', 'youtube_music')),
-  provider_artist_id text not null,
-  name text not null,
-  role text default '',
-  origin text default '',
-  avatar_url text default '',
-  bio text default '',
-  created_at timestamptz not null default now(),
-  unique (provider, provider_artist_id)
+-- 3. Artists
+CREATE TABLE IF NOT EXISTS public.artists (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL DEFAULT 'mdymusic',
+  external_artist_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  genre TEXT DEFAULT '',
+  origin TEXT DEFAULT '',
+  bio TEXT DEFAULT '',
+  photo_url TEXT DEFAULT '',
+  signature_palette JSONB DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (provider, external_artist_id)
 );
 
--- 4. albums
-create table if not exists public.albums (
-  id uuid primary key default gen_random_uuid(),
-  provider text not null check (provider in ('aureon_lossless', 'youtube_music')),
-  provider_album_id text not null,
-  artist_id uuid references public.artists(id) on delete set null,
-  title text not null,
-  artist_name text not null,
-  release_year integer,
-  genre text default '',
-  cover_url text default '',
-  quality_tier text not null default 'Standard',
-  source_format text default '',
-  sample_rate integer,
-  bit_depth integer,
-  provenance text default '',
-  created_at timestamptz not null default now(),
-  unique (provider, provider_album_id)
+-- 4. Albums
+CREATE TABLE IF NOT EXISTS public.albums (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL DEFAULT 'mdymusic',
+  external_album_id TEXT NOT NULL,
+  artist_id TEXT REFERENCES public.artists(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  release_year INTEGER,
+  cover_url TEXT DEFAULT '',
+  badge_label TEXT DEFAULT '',
+  editorial_note TEXT DEFAULT '',
+  ambient_palette JSONB DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (provider, external_album_id)
 );
 
--- 5. tracks (Keyed by provider + provider_track_id, never by title)
-create table if not exists public.tracks (
-  id uuid primary key default gen_random_uuid(),
-  provider text not null check (provider in ('aureon_lossless', 'youtube_music')),
-  provider_track_id text not null,
-  album_id uuid references public.albums(id) on delete set null,
-  artist_id uuid references public.artists(id) on delete set null,
-  title text not null,
-  artist_name text not null,
-  album_title text default '',
-  duration_seconds integer not null default 0,
-  cover_url text default '',
-  genre text default '',
-  moods text[] not null default '{}',
-  quality_tier text not null default 'Standard',
-  source_format text not null default 'Standard Stream',
-  sample_rate integer,
-  bit_depth integer,
-  youtube_video_id text,
-  embeddable boolean not null default true,
-  created_at timestamptz not null default now(),
-  unique (provider, provider_track_id)
+-- 5. Tracks (Keyed by provider + provider_track_id, preserving unavailable status)
+CREATE TABLE IF NOT EXISTS public.tracks (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL CHECK (provider IN ('mdymusic', 'youtube', 'youtube_music', 'local')),
+  provider_track_id TEXT NOT NULL,
+  content_type TEXT NOT NULL DEFAULT 'official_audio'
+    CHECK (content_type IN ('studio_master', 'official_audio', 'music_video', 'live_performance', 'remix', 'video')),
+  title TEXT NOT NULL,
+  artist_name TEXT NOT NULL,
+  artist_id TEXT,
+  album_title TEXT DEFAULT '',
+  album_id TEXT,
+  duration_seconds INTEGER NOT NULL DEFAULT 0,
+  cover_url TEXT DEFAULT '',
+  codec TEXT DEFAULT '',
+  sample_rate INTEGER,
+  bit_depth INTEGER,
+  is_available BOOLEAN NOT NULL DEFAULT true,
+  unavailable_reason TEXT DEFAULT '',
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (provider, provider_track_id)
 );
 
--- 6. playlists
-create table if not exists public.playlists (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null references public.profiles(id) on delete cascade,
-  title text not null check (char_length(title) between 1 and 120),
-  description text not null default '',
-  visibility text not null default 'public' check (visibility in ('public', 'unlisted', 'private')),
-  is_collaborative boolean not null default false,
-  cover_url text default '',
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+-- 6. Playlists
+CREATE TABLE IF NOT EXISTS public.playlists (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  cover_url TEXT DEFAULT '',
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'unlisted', 'private')),
+  is_collaborative BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 7. playlist_tracks
-create table if not exists public.playlist_tracks (
-  id uuid primary key default gen_random_uuid(),
-  playlist_id uuid not null references public.playlists(id) on delete cascade,
-  track_id uuid not null references public.tracks(id) on delete cascade,
-  added_by uuid references public.profiles(id) on delete set null,
-  position integer not null default 0,
-  added_at timestamptz not null default now(),
-  unique (playlist_id, track_id)
+-- 7. Playlist Tracks
+CREATE TABLE IF NOT EXISTS public.playlist_tracks (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  playlist_id UUID NOT NULL REFERENCES public.playlists(id) ON DELETE CASCADE,
+  track_id TEXT NOT NULL REFERENCES public.tracks(id) ON DELETE CASCADE,
+  added_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (playlist_id, track_id)
 );
 
--- 8. liked_tracks
-create table if not exists public.liked_tracks (
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  track_id uuid not null references public.tracks(id) on delete cascade,
-  liked_at timestamptz not null default now(),
-  primary key (user_id, track_id)
+-- 8. Liked Tracks
+CREATE TABLE IF NOT EXISTS public.liked_tracks (
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  track_id TEXT NOT NULL REFERENCES public.tracks(id) ON DELETE CASCADE,
+  liked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, track_id)
 );
 
--- 9. listening_history
-create table if not exists public.listening_history (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  track_id uuid not null references public.tracks(id) on delete cascade,
-  played_seconds integer not null default 0,
-  source_provider text not null,
-  played_at timestamptz not null default now()
+-- 9. Listening History
+CREATE TABLE IF NOT EXISTS public.listening_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  track_id TEXT NOT NULL REFERENCES public.tracks(id) ON DELETE CASCADE,
+  played_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  completedRatio NUMERIC DEFAULT 1.0
 );
 
--- 10. followed_artists
-create table if not exists public.followed_artists (
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  artist_id uuid not null references public.artists(id) on delete cascade,
-  followed_at timestamptz not null default now(),
-  primary key (user_id, artist_id)
+-- 10. Followed Artists
+CREATE TABLE IF NOT EXISTS public.followed_artists (
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  artist_id TEXT NOT NULL REFERENCES public.artists(id) ON DELETE CASCADE,
+  followed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, artist_id)
 );
 
--- ==========================================================================
--- Row Level Security (RLS) Policies
--- ==========================================================================
+-- Enable Row Level Security
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.playlists ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.playlist_tracks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.liked_tracks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.listening_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.followed_artists ENABLE ROW LEVEL SECURITY;
 
-alter table public.profiles enable row level security;
-alter table public.user_preferences enable row level security;
-alter table public.playlists enable row level security;
-alter table public.playlist_tracks enable row level security;
-alter table public.liked_tracks enable row level security;
-alter table public.listening_history enable row level security;
-alter table public.followed_artists enable row level security;
+-- RLS Policies
+CREATE POLICY "Public profiles are viewable by everyone"
+  ON public.profiles FOR SELECT
+  USING (is_public = true OR auth.uid() = id);
 
-create policy "Public profiles are viewable by everyone"
-  on public.profiles for select
-  using (is_public = true or auth.uid() = id);
+CREATE POLICY "Users can update own profile"
+  ON public.profiles FOR UPDATE
+  USING (auth.uid() = id);
 
-create policy "Users can update own profile"
-  on public.profiles for update
-  using (auth.uid() = id);
+CREATE POLICY "Users manage own preferences"
+  ON public.user_preferences FOR ALL
+  USING (auth.uid() = user_id);
 
-create policy "Users manage own preferences"
-  on public.user_preferences for all
-  using (auth.uid() = user_id);
+CREATE POLICY "Playlists viewable if public/unlisted or owner"
+  ON public.playlists FOR SELECT
+  USING (visibility IN ('public', 'unlisted') OR auth.uid() = owner_id);
 
-create policy "Playlists viewable if public, unlisted, or owner"
-  on public.playlists for select
-  using (visibility in ('public', 'unlisted') or auth.uid() = owner_id);
+CREATE POLICY "Users manage own playlists"
+  ON public.playlists FOR ALL
+  USING (auth.uid() = owner_id);
 
-create policy "Users manage own playlists"
-  on public.playlists for all
-  using (auth.uid() = owner_id);
+CREATE POLICY "Users manage own liked tracks"
+  ON public.liked_tracks FOR ALL
+  USING (auth.uid() = user_id);
 
-create policy "Collaborative or owner playlist track insertions"
-  on public.playlist_tracks for insert
-  with check (
-    exists (
-      select 1 from public.playlists p
-      where p.id = playlist_id
-      and (p.owner_id = auth.uid() or p.is_collaborative = true)
-    )
-  );
+CREATE POLICY "Users manage own listening history"
+  ON public.listening_history FOR ALL
+  USING (auth.uid() = user_id);
 
-create policy "Users manage own liked tracks"
-  on public.liked_tracks for all
-  using (auth.uid() = user_id);
-
-create policy "Users manage own listening history"
-  on public.listening_history for all
-  using (auth.uid() = user_id);
-
-create policy "Users manage own followed artists"
-  on public.followed_artists for all
-  using (auth.uid() = user_id);
+CREATE POLICY "Users manage own followed artists"
+  ON public.followed_artists FOR ALL
+  USING (auth.uid() = user_id);
