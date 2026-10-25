@@ -70,6 +70,8 @@ server/
 ```
 
 ### API Endpoints
+- `GET /api/youtube/status` — Returns YouTube Data API v3 configuration status (with masked key preview) without exposing secrets.
+- `GET /api/youtube/search?q=<query>&pageToken=<token>&maxResults=20&strictMode=<bool>&allowLive=<bool>&allowLyrics=<bool>&allowRemixes=<bool>` — Queries `https://www.googleapis.com/youtube/v3/search` (`part=snippet`, `type=video`, `videoCategoryId=10`, `videoEmbeddable=true`, `maxResults=20`), enriches video metadata via `https://www.googleapis.com/youtube/v3/videos` (`part=contentDetails,status,snippet`), and filters/ranks results through `YouTubeMusicFilter` (`server/youtube_music_filter.js`).
 - `GET /api/music/health` — Returns `ytmusicapi` service health, language/location configuration, and auth mode.
 - `GET /api/music/search?q=<query>&filter=<all|songs|videos|albums|artists|playlists>&limit=<1..50>` — Live `YTMusic.search()` normalized into `tracks`, `albums`, `artists`, and `playlists`.
 - `GET /api/music/songs/{video_id}` — Song details (`YTMusic.get_song`) + related/watch tracks (`YTMusic.get_watch_playlist`).
@@ -81,10 +83,25 @@ server/
 
 ---
 
-## 3. Environment Variables & Configuration
+## 3. Environment Variables & YouTube Data API v3 Configuration
+
+Copy `.env.example` to `.env` in the repository root and set your rotated Google YouTube Data API v3 key:
+
+```bash
+cp .env.example .env
+```
+
+```dotenv
+VITE_YOUTUBE_API_KEY=YOUR_ROTATED_API_KEY
+YOUTUBE_API_KEY=YOUR_ROTATED_API_KEY
+```
+
+- **Security**: `.env` and `.env.local` are ignored by Git (`.gitignore`). In production, `server/index.js` proxies requests via `/api/youtube/search` so the API key stays on the server and is never exposed in client bundles or network logs.
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
+| `VITE_YOUTUBE_API_KEY` | *(required for YT Data API v3)* | Google YouTube Data API v3 key used by the server proxy (`/api/youtube/search`) or local dev override. |
+| `YOUTUBE_API_KEY` | *(optional alias)* | Server-side alias for `VITE_YOUTUBE_API_KEY`. |
 | `PORT` | `3000` | Port for the unified Node.js web + API server (`server/index.js`). |
 | `YTMUSIC_LANGUAGE` | `en` | Language code passed to `YTMusic(language=...)`. |
 | `YTMUSIC_LOCATION` | `US` | Country/region code passed to `YTMusic(location=...)` and `get_charts()`. |
@@ -103,11 +120,11 @@ server/
 pip install -r backend/requirements.txt
 ```
 
-### 2. Run the Unified Application Server (Frontend + Auth + `ytmusicapi` Bridge)
+### 2. Run the Unified Application Server (Frontend + Auth + YouTube Data API v3 Proxy + `ytmusicapi` Bridge)
 ```bash
 node server/index.js
 ```
-Open `http://127.0.0.1:3000` in your browser. `server/index.js` serves the `mdymusic` frontend, `/api/auth/*`, `/api/account/*`, and `/api/music/*` (bridging to FastAPI if running on port 8000 or executing `backend/cli_bridge.py` directly with in-memory TTL caching).
+Open `http://127.0.0.1:3000` in your browser. `server/index.js` serves the `mdymusic` frontend, `/api/youtube/*`, `/api/auth/*`, `/api/account/*`, and `/api/music/*`.
 
 ### 3. (Optional) Run the Standalone FastAPI `ytmusicapi` Server
 ```bash
@@ -116,6 +133,7 @@ uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 
 ### 4. Run Automated Tests
 ```bash
+node --test server/tests/test_youtube_music_api.js
 pytest backend/tests/test_ytmusic_backend.py
 ```
 

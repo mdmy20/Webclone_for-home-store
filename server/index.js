@@ -14,6 +14,38 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { URL } = require('node:url');
+const { YouTubeDataApiService, YouTubeMusicFilter } = require('./youtube_music_filter');
+
+const ROOT_DIR = path.join(__dirname, '..');
+
+// Load .env.local and .env into process.env without overwriting existing variables
+function loadEnvFiles() {
+  for (const envName of ['.env.local', '.env']) {
+    const envPath = path.join(ROOT_DIR, envName);
+    if (!fs.existsSync(envPath)) continue;
+    try {
+      const content = fs.readFileSync(envPath, 'utf8');
+      for (const rawLine of content.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        const eqIdx = line.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const key = line.slice(0, eqIdx).trim();
+        let val = line.slice(eqIdx + 1).trim();
+        if (
+          (val.startsWith('"') && val.endsWith('"')) ||
+          (val.startsWith("'") && val.endsWith("'"))
+        ) {
+          val = val.slice(1, -1);
+        }
+        if (process.env[key] === undefined) {
+          process.env[key] = val;
+        }
+      }
+    } catch (_) {}
+  }
+}
+loadEnvFiles();
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const FASTAPI_URL = process.env.MDYMUSIC_FASTAPI_URL || 'http://127.0.0.1:8000';
@@ -21,7 +53,7 @@ const PYTHON_BIN =
   process.env.MDYMUSIC_PYTHON_BIN ||
   (fs.existsSync('C:\\Python314\\python.exe') ? 'C:\\Python314\\python.exe' : 'python');
 
-const ROOT_DIR = path.join(__dirname, '..');
+const youtubeDataService = new YouTubeDataApiService();
 const DATA_DIR = path.join(ROOT_DIR, '.data');
 const DB_FILE = path.join(DATA_DIR, 'mdymusic_db.json');
 
@@ -264,9 +296,61 @@ const server = http.createServer(async (req, res) => {
           'sonic-portal',
           'ambient-engine',
           'ytmusicapi-python-backend',
+          'youtube-data-api-v3-music-filter',
           'auth-sync',
         ],
       });
+    }
+
+    // 0b. YouTube Data API v3 Server Proxy (/api/youtube/status, /api/youtube/search)
+    if (pathname === '/api/youtube/status' && req.method === 'GET') {
+      return sendJson(res, 200, youtubeDataService.getConfigStatus());
+    }
+
+    if (pathname === '/api/youtube/search' && req.method === 'GET') {
+      const q = (parsedUrl.searchParams.get('q') || '').trim();
+      if (!q) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'invalid_query',
+          message: 'Please provide a search query (?q=...).',
+        });
+      }
+      const maxResults = parseInt(parsedUrl.searchParams.get('maxResults') || '20', 10);
+      const pageToken = (parsedUrl.searchParams.get('pageToken') || '').trim();
+      const filterConfig = {
+        ...YouTubeMusicFilter.DEFAULT_FILTER_CONFIG,
+        strictMode: parsedUrl.searchParams.get('strictMode') === 'true',
+        allowLivePerformances: parsedUrl.searchParams.get('allowLive') !== 'false',
+        allowLyricVideos: parsedUrl.searchParams.get('allowLyrics') !== 'false',
+        allowRemixes: parsedUrl.searchParams.get('allowRemixes') !== 'false',
+        minScore: parsedUrl.searchParams.get('minScore')
+          ? parseInt(parsedUrl.searchParams.get('minScore'), 10)
+          : undefined,
+      };
+      if (filterConfig.minScore === undefined || Number.isNaN(filterConfig.minScore)) {
+        delete filterConfig.minScore;
+      }
+
+      const result = await youtubeDataService.searchMusic({
+        query: q,
+        maxResults,
+        pageToken,
+        filterConfig,
+      });
+
+      if (!result.ok) {
+        const statusCode =
+          result.error === 'invalid_query'
+            ? 400
+            : result.error === 'quota_exceeded'
+            ? 429
+            : result.error === 'missing_api_key' || result.error === 'invalid_api_key'
+            ? 503
+            : result.httpStatus || 502;
+        return sendJson(res, statusCode, result);
+      }
+      return sendJson(res, 200, result);
     }
 
     // 1. Real ytmusicapi Discovery Endpoints (/api/music/*)

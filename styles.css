@@ -2337,3 +2337,32 @@ body.portal-transitioning .main-stage {
     color: var(--accent);
   }
 }
+
+/* ==========================================================================
+   15. Optical Glass Loading Skeletons (YouTube Data API v3 Search Shimmer)
+   ========================================================================== */
+
+.skeleton-row {
+  pointer-events: none;
+}
+
+.skeleton-box {
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(var(--ambient-highlight-rgb), 0.16) 50%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  background-size: 200% 100%;
+  animation: opticalShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes opticalShimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
