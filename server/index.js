@@ -1,21 +1,28 @@
 // ==========================================================================
-// mdymusic — Production Node.js HTTP & REST API Server
+// mdymusic — Production Node.js HTTP & REST API Gateway + Python ytmusicapi Bridge
 // Provides:
-// - Complete User Authentication (Sign Up, Login, Logout, Password Reset, Email Verification, Account Deletion)
-// - Salted scrypt password hashing (never stores plaintext passwords)
-// - Synchronized User Library & Preferences (Ambient Mode, Motion, Liked Songs, Saved Albums,
-//   Followed Artists, Listening History, Private & Public Playlists, Queue Snapshots)
-// - Per-IP rate limiting & strict input validation
+// 1. User Accounts & Auth (/api/auth/signup, /api/auth/login, /api/auth/reset, /api/account/sync, /api/account)
+//    with salted scrypt password hashing and strict user-library isolation (Section B6 & C).
+// 2. Real Python ytmusicapi Gateway (/api/music/health, /api/music/search, /api/music/songs/:id,
+//    /api/music/artists/:id, /api/music/albums/:id, /api/music/playlists/:id, /api/music/charts, /api/music/lyrics/:id)
+//    bridging to FastAPI (uvicorn) or invoking backend/cli_bridge.py with TTL caching & bounded timeouts.
 // ==========================================================================
 
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
 const { URL } = require('node:url');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
-const DATA_DIR = path.join(__dirname, '..', '.data');
+const FASTAPI_URL = process.env.MDYMUSIC_FASTAPI_URL || 'http://127.0.0.1:8000';
+const PYTHON_BIN =
+  process.env.MDYMUSIC_PYTHON_BIN ||
+  (fs.existsSync('C:\\Python314\\python.exe') ? 'C:\\Python314\\python.exe' : 'python');
+
+const ROOT_DIR = path.join(__dirname, '..');
+const DATA_DIR = path.join(ROOT_DIR, '.data');
 const DB_FILE = path.join(DATA_DIR, 'mdymusic_db.json');
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -27,11 +34,11 @@ function loadDb() {
     }
   } catch (_) {}
   return {
-    users: {}, // id -> { id, email, username, passwordHash, salt, emailVerified, provider, createdAt }
-    profiles: {}, // id -> { id, username, displayName, avatarUrl, bio, isPublic, shareActivity, onboardingCompleted }
-    preferences: {}, // userId -> { ambientMode, theme, motionPref, personalizationEnabled, favoriteGenres, favoriteArtists, preferredQuality, dataSaver, normalizeVolume, crossfadeSeconds, eqPreset, eqGains, savedQueue }
-    libraries: {}, // userId -> { likedTracks: [], savedAlbums: [], followedArtists: [], history: [], playlists: [] }
-    sessions: {}, // token -> { userId, expiresAt }
+    users: {},
+    profiles: {},
+    preferences: {},
+    libraries: {},
+    sessions: {},
     reports: [],
   };
 }
@@ -43,7 +50,7 @@ function saveDb() {
   } catch (_) {}
 }
 
-// Per-IP Rate Limiter (90 req / min)
+// Per-IP Rate Limiter (120 req / min)
 const rateBuckets = new Map();
 function checkRateLimit(ip) {
   const now = Date.now();
@@ -55,6 +62,106 @@ function checkRateLimit(ip) {
   entry.count += 1;
   rateBuckets.set(ip, entry);
   return entry.count <= 120;
+}
+
+// In-Memory TTL Cache for ytmusicapi responses (5 min TTL)
+const musicCache = new Map();
+function getCachedMusic(key) {
+  const hit = musicCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    musicCache.delete(key);
+    return null;
+  }
+  return hit.data;
+}
+function setCachedMusic(key, data, ttlMs = 300000) {
+  if (musicCache.size > 400) {
+    const firstKey = musicCache.keys().next().value;
+    musicCache.delete(firstKey);
+  }
+  musicCache.set(key, { expiresAt: Date.now() + ttlMs, data });
+}
+
+function invokePythonBridge(args, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const cleanEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONPATH: ROOT_DIR };
+    delete cleanEnv.PYTHONHOME;
+
+    execFile(
+      PYTHON_BIN,
+      [path.join(ROOT_DIR, 'backend', 'cli_bridge.py'), ...args],
+      { cwd: ROOT_DIR, env: cleanEnv, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err) {
+          return reject(new Error(stdout || err.message || 'ytmusicapi bridge timeout'));
+        }
+        try {
+          resolve(JSON.parse(stdout));
+        } catch (parseErr) {
+          reject(new Error('Invalid JSON from ytmusicapi Python bridge'));
+        }
+      }
+    );
+  });
+}
+
+async function callMusicService(pathname, searchParams) {
+  const cacheKey = `${pathname}?${searchParams.toString()}`;
+  const cached = getCachedMusic(cacheKey);
+  if (cached) return cached;
+
+  // 1. Try FastAPI daemon if running on FASTAPI_URL
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    const resp = await fetch(`${FASTAPI_URL}${pathname}?${searchParams.toString()}`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const data = await resp.json();
+      setCachedMusic(cacheKey, data);
+      return data;
+    }
+  } catch (_) {
+    // FastAPI not running separately; fall back seamlessly to direct Python cli_bridge
+  }
+
+  // 2. Direct Python ytmusicapi execution via backend/cli_bridge.py
+  let result;
+  if (pathname === '/api/music/health') {
+    result = await invokePythonBridge(['health']);
+  } else if (pathname === '/api/music/search') {
+    const q = searchParams.get('q') || '';
+    const filter = searchParams.get('filter') || '';
+    const limit = searchParams.get('limit') || '16';
+    result = await invokePythonBridge(['search', q, filter, limit]);
+  } else if (pathname.startsWith('/api/music/songs/')) {
+    const id = decodeURIComponent(pathname.slice('/api/music/songs/'.length));
+    result = await invokePythonBridge(['song', id]);
+  } else if (pathname.startsWith('/api/music/artists/')) {
+    const id = decodeURIComponent(pathname.slice('/api/music/artists/'.length));
+    result = await invokePythonBridge(['artist', id]);
+  } else if (pathname.startsWith('/api/music/albums/')) {
+    const id = decodeURIComponent(pathname.slice('/api/music/albums/'.length));
+    result = await invokePythonBridge(['album', id]);
+  } else if (pathname.startsWith('/api/music/playlists/')) {
+    const id = decodeURIComponent(pathname.slice('/api/music/playlists/'.length));
+    const limit = searchParams.get('limit') || '40';
+    result = await invokePythonBridge(['playlist', id, limit]);
+  } else if (pathname === '/api/music/charts') {
+    const country = searchParams.get('country') || 'ZZ';
+    result = await invokePythonBridge(['charts', country]);
+  } else if (pathname.startsWith('/api/music/lyrics/')) {
+    const id = decodeURIComponent(pathname.slice('/api/music/lyrics/'.length));
+    result = await invokePythonBridge(['lyrics', id]);
+  } else {
+    throw new Error('Unsupported music endpoint');
+  }
+
+  setCachedMusic(cacheKey, result);
+  return result;
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -151,11 +258,41 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         product: 'mdymusic',
         status: 'ok',
-        features: ['liquid-glass', 'sonic-portal', 'ambient-engine', 'auth-sync', 'youtube-iframe'],
+        features: [
+          'optical-liquid-glass',
+          'webgl-refraction',
+          'sonic-portal',
+          'ambient-engine',
+          'ytmusicapi-python-backend',
+          'auth-sync',
+        ],
       });
     }
 
-    // 1. Auth: Sign Up
+    // 1. Real ytmusicapi Discovery Endpoints (/api/music/*)
+    if (pathname.startsWith('/api/music/') && req.method === 'GET') {
+      if (process.env.MDYMUSIC_YTMUSIC_ENABLED === 'false') {
+        return sendJson(res, 503, {
+          error: 'ytmusic_provider_disabled',
+          message: 'YouTube Music provider is currently disabled by administrator configuration.',
+        });
+      }
+      if (pathname === '/api/music/search' && !(parsedUrl.searchParams.get('q') || '').trim()) {
+        return sendJson(res, 400, { error: 'invalid_query', message: 'Query parameter q is required.' });
+      }
+      try {
+        const data = await callMusicService(pathname, parsedUrl.searchParams);
+        return sendJson(res, 200, data);
+      } catch (musicErr) {
+        return sendJson(res, 503, {
+          error: 'ytmusic_provider_error',
+          message: musicErr.message,
+          provider: 'ytmusicapi',
+        });
+      }
+    }
+
+    // 2. Auth: Sign Up
     if (pathname === '/api/auth/signup' && req.method === 'POST') {
       const body = await readBody(req);
       const email = String(body.email || '').trim().toLowerCase();
@@ -225,7 +362,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, { token, ...buildUserBundle(id) });
     }
 
-    // 2. Auth: Login
+    // 3. Auth: Login
     if (pathname === '/api/auth/login' && req.method === 'POST') {
       const body = await readBody(req);
       const identifier = String(body.identifier || body.email || '').trim().toLowerCase();
@@ -242,7 +379,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { token, ...buildUserBundle(user.id) });
     }
 
-    // 3. Auth: Password Reset
+    // 4. Auth: Password Reset
     if (pathname === '/api/auth/reset' && req.method === 'POST') {
       const body = await readBody(req);
       const email = String(body.email || '').trim().toLowerCase();
@@ -262,7 +399,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { updated: true, emailVerified: true });
     }
 
-    // 4. Sync User State (Library, Preferences, Profile, Playlists)
+    // 5. Sync User State (Strictly isolated per authenticated mdymusic user)
     if (pathname === '/api/account/sync' && req.method === 'POST') {
       const user = getAuthUser(req);
       if (!user) return sendJson(res, 401, { error: 'Authentication required' });
@@ -274,14 +411,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, buildUserBundle(user.id));
     }
 
-    // 5. Get Current Session Bundle
+    // 6. Get Current Session Bundle
     if (pathname === '/api/account/me' && req.method === 'GET') {
       const user = getAuthUser(req);
       if (!user) return sendJson(res, 401, { error: 'Authentication required' });
       return sendJson(res, 200, buildUserBundle(user.id));
     }
 
-    // 6. Delete Account
+    // 7. Delete Account
     if (pathname === '/api/account' && req.method === 'DELETE') {
       const user = getAuthUser(req);
       if (!user) return sendJson(res, 401, { error: 'Authentication required' });
@@ -297,10 +434,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Serve static frontend files
-  const rootDir = path.join(__dirname, '..');
-  let filePath = path.join(rootDir, pathname === '/' ? 'index.html' : pathname);
+  let filePath = path.join(ROOT_DIR, pathname === '/' ? 'index.html' : pathname);
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    filePath = path.join(rootDir, 'index.html');
+    filePath = path.join(ROOT_DIR, 'index.html');
   }
   const ext = path.extname(filePath);
   res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });

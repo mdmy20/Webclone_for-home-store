@@ -594,8 +594,10 @@
   ];
 
   const dynamicYoutubeTracks = [...YOUTUBE_CATALOG];
+  const dynamicYtmAlbums = [];
+  const dynamicYtmArtists = [];
 
-  /* Provider Interface Abstractions (Section 7) */
+  /* Provider Interface Abstractions (Section 7 + Part B Real ytmusicapi Backend) */
   const MusicProvider = {
     getCapabilities(providerName) {
       if (providerName === 'mdymusic' || providerName === 'local') {
@@ -618,7 +620,7 @@
         supportsLossless: false,
         supportsOfficialIframe: true,
         boundaryNote:
-          'Played via Official YouTube IFrame Player API. Direct raw audio extraction, cross-origin Web Audio EQ, and lossless claims are disabled to respect platform licensing.',
+          'Metadata discovered via real Python ytmusicapi; playback delivered via Official YouTube IFrame Player API. Direct raw audio extraction, cross-origin Web Audio EQ, and lossless claims are disabled to respect platform licensing.',
       };
     },
   };
@@ -630,10 +632,10 @@
       return MDY_STUDIO_TRACKS;
     },
     getAlbums() {
-      return MDY_ALBUMS;
+      return [...MDY_ALBUMS, ...dynamicYtmAlbums];
     },
     getArtists() {
-      return MDY_ARTISTS;
+      return [...MDY_ARTISTS, ...dynamicYtmArtists];
     },
   };
 
@@ -647,25 +649,338 @@
 
   const YouTubeMusicProvider = {
     id: 'youtube_music',
-    name: 'YouTube Music Discovery Adapter',
+    name: 'YouTube Music Discovery Adapter (Python ytmusicapi)',
+    backendStatus: 'checking', // 'online' | 'fallback' | 'checking'
+    backendVersion: 'ytmusicapi',
+    isSearching: false,
+    lastCharts: [],
+
     getTracks() {
       return dynamicYoutubeTracks;
     },
+
+    ingestNormalizedTrack(nt) {
+      if (!nt) return null;
+      const vid =
+        nt.youtube_video_id ||
+        nt.videoId ||
+        nt.video_id ||
+        nt.provider_id ||
+        nt.providerId;
+      if (!vid) return null;
+      const trackId = `ytm-${vid}`;
+      const existing = dynamicYoutubeTracks.find(
+        t => t.id === trackId || t.youtubeVideoId === vid
+      );
+      const durSec = nt.durationSeconds || nt.duration_seconds || 0;
+      const albumTitleVal =
+        nt.album_title ||
+        (nt.album && typeof nt.album === 'object' ? nt.album.title : nt.album) ||
+        'YouTube Music Single';
+      if (existing) {
+        if (albumTitleVal && albumTitleVal !== 'YouTube Music' && existing.albumTitle === 'YouTube Music') {
+          existing.albumTitle = albumTitleVal;
+        }
+        if (durSec && !existing.duration) {
+          existing.duration = durSec;
+        }
+        return existing;
+      }
+
+      const contentType = nt.contentType || nt.content_type || 'song';
+      const firstArtistId =
+        Array.isArray(nt.artists) && nt.artists[0] && nt.artists[0].id ? nt.artists[0].id : null;
+      const artistIdRaw = nt.artistId || nt.artist_id || firstArtistId || null;
+      const albumIdRaw =
+        nt.albumId ||
+        nt.album_id ||
+        (nt.album && typeof nt.album === 'object' ? nt.album.id : null) ||
+        null;
+      const thumbRaw =
+        nt.artwork_url ||
+        nt.thumbnailUrl ||
+        nt.thumbnail_url ||
+        `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+      const provId = nt.providerId || nt.provider_id || vid;
+      const typeLabels = {
+        song: 'Official Song (ytmusicapi)',
+        official_audio: 'Official Audio (ytmusicapi)',
+        video: 'Music Video (ytmusicapi)',
+        music_video: 'Music Video (ytmusicapi)',
+        live_performance: 'Live Performance (ytmusicapi)',
+      };
+      const newTrack = {
+        id: trackId,
+        provider: contentType === 'video' || contentType === 'music_video' ? 'youtube' : 'youtube_music',
+        providerTrackId: provId,
+        youtubeVideoId: vid,
+        contentType: contentType === 'song' ? 'official_audio' : contentType === 'video' ? 'music_video' : contentType,
+        contentTypeLabel: nt.content_type_label || typeLabels[contentType] || 'YouTube Music Stream',
+        title: nt.title || `YouTube Music (${vid})`,
+        artist: nt.artist || 'YouTube Music Artist',
+        artistId: artistIdRaw ? `ytm-art-${artistIdRaw}` : 'art-sora',
+        albumId: albumIdRaw ? `ytm-alb-${albumIdRaw}` : 'alb-kyoto-rain',
+        albumTitle: albumTitleVal,
+        duration: durSec || 210,
+        codec: 'YouTube IFrame (AAC / Opus)',
+        sampleRate: 48000,
+        bitDepth: null,
+        bitrate: 'Variable',
+        badgeLabel: 'YTMUSICAPI · STREAM',
+        badgeTier: 'ytm',
+        drValue: 'Standard',
+        genre: 'YouTube Music Discovery',
+        moods: ['Focus', 'Chill', 'Night Drive'],
+        isAvailable: true,
+        cover: thumbRaw,
+        palette: {
+          primary: [110, 178, 236],
+          secondary: [215, 190, 138],
+          highlight: [198, 228, 255],
+          shadow: [10, 14, 24],
+          accent: [215, 190, 138],
+        },
+        credits: {
+          'Metadata Provider': 'Python ytmusicapi (NormalizedTrack)',
+          'Playback Engine': 'Official YouTube IFrame Player API',
+          'Provider ID': provId,
+          Artist: nt.artist || 'Unknown Artist',
+          Album: albumTitleVal,
+        },
+        lyrics: [
+          { time: 0, text: `Discovered via Python ytmusicapi · Streaming ${nt.title} via Official YouTube IFrame API.` },
+        ],
+      };
+
+      if (artistIdRaw && nt.artist) {
+        this.ingestNormalizedArtist({
+          providerId: artistIdRaw,
+          name: nt.artist,
+          artwork_url: newTrack.cover,
+        });
+      }
+      if (albumIdRaw && albumTitleVal) {
+        this.ingestNormalizedAlbum({
+          providerId: albumIdRaw,
+          title: albumTitleVal,
+          artist: nt.artist,
+          artistId: artistIdRaw,
+          artwork_url: newTrack.cover,
+        });
+      }
+
+      dynamicYoutubeTracks.push(newTrack);
+      return newTrack;
+    },
+
+    ingestNormalizedAlbum(na) {
+      if (!na) return null;
+      const provId = na.providerId || na.provider_id || na.browseId || na.browse_id || na.id;
+      if (!provId) return null;
+      const cleanProvId = String(provId).replace(/^ytmalb-/, '').replace(/^ytm-alb-/, '');
+      const albId = `ytm-alb-${cleanProvId}`;
+      let existing = dynamicYtmAlbums.find(a => a.id === albId);
+      const artIdRaw =
+        na.artistId ||
+        na.artist_id ||
+        (Array.isArray(na.artists) && na.artists[0] && na.artists[0].id ? na.artists[0].id : null);
+      const thumbRaw = na.artwork_url || na.thumbnailUrl || na.thumbnail_url || MDY_ALBUMS[0].cover;
+      if (!existing) {
+        existing = {
+          id: albId,
+          providerId: cleanProvId,
+          provider: 'ytmusic',
+          title: na.title || 'YouTube Music Album',
+          artist: na.artist || 'YouTube Music Artist',
+          artistId: artIdRaw ? `ytm-art-${artIdRaw}` : 'art-clara',
+          year: na.year || '2026',
+          genre: 'YouTube Music Album',
+          label: 'YouTube Music (ytmusicapi)',
+          badge: 'YTMUSICAPI · ALBUM',
+          cover: thumbRaw,
+          palette: {
+            primary: [110, 178, 236],
+            secondary: [215, 190, 138],
+            highlight: [204, 232, 255],
+            shadow: [11, 15, 24],
+            accent: [215, 190, 138],
+          },
+          editorialNote: na.description || 'Album metadata normalized from Python ytmusicapi.',
+          trackIds: [],
+        };
+        dynamicYtmAlbums.push(existing);
+      }
+      if (Array.isArray(na.tracks)) {
+        const ids = na.tracks
+          .map(t => this.ingestNormalizedTrack(t))
+          .filter(Boolean)
+          .map(t => {
+            t.albumId = albId;
+            return t.id;
+          });
+        if (ids.length) existing.trackIds = ids;
+      }
+      return existing;
+    },
+
+    ingestNormalizedArtist(nart) {
+      if (!nart) return null;
+      const provId = nart.providerId || nart.provider_id || nart.channelId || nart.channel_id || nart.id;
+      if (!provId) return null;
+      const cleanProvId = String(provId).replace(/^ytm-art-/, '');
+      const artId = `ytm-art-${cleanProvId}`;
+      let existing = dynamicYtmArtists.find(a => a.id === artId);
+      const thumbRaw = nart.artwork_url || nart.thumbnailUrl || nart.thumbnail_url || MDY_ARTISTS[0].photo;
+      if (!existing) {
+        existing = {
+          id: artId,
+          providerId: cleanProvId,
+          provider: 'ytmusic',
+          name: nart.name || 'YouTube Music Artist',
+          genre: 'YouTube Music Catalog',
+          origin: 'YouTube Music',
+          monthlyListeners: nart.subscribers || 'YouTube Music Verified Channel',
+          verified: true,
+          signaturePalette: {
+            primary: [118, 176, 232],
+            secondary: [215, 190, 138],
+            highlight: [202, 230, 255],
+            shadow: [10, 14, 22],
+            accent: [215, 190, 138],
+          },
+          bio: nart.description || 'Artist profile and discography retrieved live via Python ytmusicapi.',
+          photo: thumbRaw,
+        };
+        dynamicYtmArtists.push(existing);
+      }
+      const topSongs = nart.topSongs || nart.top_songs || [];
+      if (Array.isArray(topSongs)) {
+        topSongs.forEach(t => {
+          const trk = this.ingestNormalizedTrack(t);
+          if (trk) trk.artistId = artId;
+        });
+      }
+      if (Array.isArray(nart.albums)) {
+        nart.albums.forEach(a => this.ingestNormalizedAlbum({ ...a, artistId: cleanProvId }));
+      }
+      return existing;
+    },
+
+    async checkBackendHealth() {
+      try {
+        const res = await fetch('/api/music/health');
+        if (!res.ok) throw new Error('Health check non-200');
+        const data = await res.json();
+        this.backendStatus = data.status === 'ok' || data.enabled === true ? 'online' : 'fallback';
+        this.backendVersion = data.library || data.provider || 'ytmusicapi';
+        return data;
+      } catch (_) {
+        this.backendStatus = 'fallback';
+        return null;
+      }
+    },
+
+    async fetchCharts(country = 'US') {
+      try {
+        const res = await fetch(`/api/music/charts?country=${encodeURIComponent(country)}`);
+        if (!res.ok) return [];
+        const data = await res.json();
+        this.backendStatus = 'online';
+        const ingested = [];
+        const rawTracks = [
+          ...(data.tracks || []),
+          ...(data.trendingSongs || []),
+          ...(data.topVideos || []),
+        ];
+        rawTracks.forEach(nt => {
+          const t = this.ingestNormalizedTrack(nt);
+          if (t) ingested.push(t);
+        });
+        [...(data.artists || []), ...(data.topArtists || [])].forEach(na =>
+          this.ingestNormalizedArtist(na)
+        );
+        this.lastCharts = ingested;
+        return ingested;
+      } catch (_) {
+        return [];
+      }
+    },
+
+    async fetchLiveSearch(query, filter = 'all', limit = 16) {
+      const q = String(query || '').trim();
+      if (!q) return null;
+      this.isSearching = true;
+      try {
+        const apiFilter =
+          filter === 'official_audio'
+            ? 'songs'
+            : filter === 'music_video'
+              ? 'videos'
+              : ['all', 'songs', 'videos', 'albums', 'artists', 'playlists'].includes(filter)
+                ? filter
+                : 'all';
+        const res = await fetch(
+          `/api/music/search?q=${encodeURIComponent(q)}&filter=${encodeURIComponent(apiFilter)}&limit=${limit}`
+        );
+        if (!res.ok) throw new Error('Search non-200');
+        const data = await res.json();
+        this.backendStatus = 'online';
+        const tracks = (data.tracks || []).map(nt => this.ingestNormalizedTrack(nt)).filter(Boolean);
+        const albums = (data.albums || []).map(na => this.ingestNormalizedAlbum(na)).filter(Boolean);
+        const artists = (data.artists || []).map(nart => this.ingestNormalizedArtist(nart)).filter(Boolean);
+        this.isSearching = false;
+        return { tracks, albums, artists, playlists: data.playlists || [] };
+      } catch (_) {
+        this.isSearching = false;
+        return null;
+      }
+    },
+
+    async fetchLyricsForTrack(track) {
+      if (!track || !track.youtubeVideoId || track.lyricsFetchedFromApi) return;
+      track.lyricsFetchedFromApi = true;
+      try {
+        const res = await fetch(`/api/music/lyrics/${encodeURIComponent(track.youtubeVideoId)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const isAvail = data && (data.available || data.has_lyrics);
+        if (isAvail && Array.isArray(data.lines) && data.lines.length) {
+          const step = Math.max(4, Math.floor((track.duration || 180) / Math.max(1, data.lines.length)));
+          track.lyrics = data.lines.slice(0, 60).map((lineItem, idx) => ({
+            time: typeof lineItem === 'object' && lineItem.time != null ? lineItem.time : idx * step,
+            text: typeof lineItem === 'object' ? lineItem.text : String(lineItem),
+          }));
+          if (state && state.currentTrackId === track.id) {
+            renderContextPanel();
+            renderFullscreenPlayer();
+          }
+        }
+      } catch (_) {}
+    },
+
     search(query, contentTypeFilter = 'all') {
       const q = String(query || '').trim().toLowerCase();
       return dynamicYoutubeTracks.filter(t => {
-        const typeMatch = contentTypeFilter === 'all' || t.contentType === contentTypeFilter;
+        const typeMatch =
+          contentTypeFilter === 'all' ||
+          contentTypeFilter === 'songs' ||
+          contentTypeFilter === 'videos' ||
+          t.contentType === contentTypeFilter;
         if (!typeMatch) return false;
         if (!q) return true;
-        return `${t.title} ${t.artist} ${t.genre} ${t.contentTypeLabel || ''}`.toLowerCase().includes(q);
+        return `${t.title} ${t.artist} ${t.albumTitle || ''} ${t.genre} ${t.contentTypeLabel || ''}`
+          .toLowerCase()
+          .includes(q);
       });
     },
+
     getRelatedTracks(trackId) {
       const current = MusicMetadataService.getTrack(trackId);
       return [...dynamicYoutubeTracks, ...MDY_STUDIO_TRACKS.filter(t => t.isAvailable)]
         .filter(t => t.id !== trackId && (t.genre === current.genre || t.provider !== current.provider))
-        .slice(0, 4);
+        .slice(0, 6);
     },
+
     importFromUrlOrId(rawInput, customTitle, contentType = 'official_audio') {
       const trimmed = String(rawInput || '').trim();
       if (!trimmed) return null;
@@ -717,6 +1032,7 @@
           secondary: [215, 190, 138],
           highlight: [204, 232, 255],
           shadow: [12, 15, 24],
+          accent: [215, 190, 138],
         },
         credits: {
           Provider: 'Official YouTube IFrame Player API',
@@ -728,12 +1044,25 @@
         ],
       };
       dynamicYoutubeTracks.unshift(newTrack);
+      // Enrich metadata asynchronously via ytmusicapi backend if available
+      fetch(`/api/music/songs/${encodeURIComponent(videoId)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data && data.track && data.track.title) {
+            if (!customTitle) newTrack.title = data.track.title;
+            newTrack.artist = data.track.artist || newTrack.artist;
+            newTrack.duration = data.track.durationSeconds || newTrack.duration;
+            updatePlayerBarUI();
+            renderCurrentRoute();
+          }
+        })
+        .catch(() => {});
       return newTrack;
     },
   };
 
   /* ========================================================================
-     3. MusicMetadataService & SearchService (Debounced Search & Lookup)
+     3. MusicMetadataService & SearchService (Debounced Search + Live ytmusicapi)
      ======================================================================== */
 
   const MusicMetadataService = {
@@ -748,19 +1077,27 @@
       return all.find(t => t.id === trackId) || all[0];
     },
     getAlbum(albumId) {
-      return MDY_ALBUMS.find(a => a.id === albumId) || MDY_ALBUMS[0];
+      const allAlbums = MdyStudioProvider.getAlbums();
+      return allAlbums.find(a => a.id === albumId) || allAlbums[0];
     },
     getArtist(artistId) {
-      return MDY_ARTISTS.find(a => a.id === artistId) || MDY_ARTISTS[0];
+      const allArtists = MdyStudioProvider.getArtists();
+      return allArtists.find(a => a.id === artistId) || allArtists[0];
     },
   };
 
   let searchDebounceTimer = null;
   const SearchService = {
-    debounceSearch(query, callback, delayMs = 180) {
+    debounceSearch(query, callback, delayMs = 220) {
       clearTimeout(searchDebounceTimer);
-      searchDebounceTimer = setTimeout(() => {
+      searchDebounceTimer = setTimeout(async () => {
         callback(this.searchAll(query));
+        if (query && String(query).trim().length >= 2) {
+          const live = await YouTubeMusicProvider.fetchLiveSearch(query, 'all', 12);
+          if (live) {
+            callback(this.searchAll(query));
+          }
+        }
       }, delayMs);
     },
     searchAll(query, filterType = 'all') {
@@ -774,19 +1111,188 @@
           .toLowerCase()
           .includes(q);
       });
+      const allAlbums = MdyStudioProvider.getAlbums();
       const albums = q
-        ? MDY_ALBUMS.filter(a => `${a.title} ${a.artist} ${a.genre}`.toLowerCase().includes(q))
-        : MDY_ALBUMS;
+        ? allAlbums.filter(a => `${a.title} ${a.artist} ${a.genre}`.toLowerCase().includes(q))
+        : allAlbums;
+      const allArtists = MdyStudioProvider.getArtists();
       const artists = q
-        ? MDY_ARTISTS.filter(a => `${a.name} ${a.genre} ${a.origin}`.toLowerCase().includes(q))
-        : MDY_ARTISTS;
+        ? allArtists.filter(a => `${a.name} ${a.genre} ${a.origin}`.toLowerCase().includes(q))
+        : allArtists;
       return { tracks: allTracks, albums, artists };
     },
   };
 
   /* ========================================================================
-     4. AmbientPaletteService — The Living Color Engine (Section 4)
+     4. WebGLOpticalEngine & AmbientPaletteService (5-Tone Living Color Engine)
      ======================================================================== */
+
+  const WebGLOpticalEngine = {
+    gl: null,
+    program: null,
+    uniforms: {},
+    rafId: null,
+    startTime: performance.now(),
+    pointer: [0.5, 0.2],
+    targetPointer: [0.5, 0.2],
+    palette: {
+      primary: [91 / 255, 143 / 255, 185 / 255],
+      secondary: [215 / 255, 190 / 255, 138 / 255],
+      highlight: [168 / 255, 198 / 255, 250 / 255],
+    },
+    targetPalette: {
+      primary: [91 / 255, 143 / 255, 185 / 255],
+      secondary: [215 / 255, 190 / 255, 138 / 255],
+      highlight: [168 / 255, 198 / 255, 250 / 255],
+    },
+
+    init() {
+      const canvas = document.getElementById('webgl-optical-canvas');
+      if (!canvas) return;
+      try {
+        const gl =
+          canvas.getContext('webgl', { alpha: true, antialias: false, depth: false }) ||
+          canvas.getContext('experimental-webgl');
+        if (!gl) return;
+        this.gl = gl;
+
+        const vsSource = `
+          attribute vec2 a_pos;
+          varying vec2 v_uv;
+          void main() {
+            v_uv = a_pos * 0.5 + 0.5;
+            gl_Position = vec4(a_pos, 0.0, 1.0);
+          }
+        `;
+        const fsSource = `
+          precision mediump float;
+          varying vec2 v_uv;
+          uniform float u_time;
+          uniform vec2 u_pointer;
+          uniform vec3 u_primary;
+          uniform vec3 u_secondary;
+          uniform vec3 u_highlight;
+
+          void main() {
+            vec2 uv = v_uv;
+            vec2 p = uv - u_pointer;
+            float dist = length(p);
+
+            // Liquid optical caustic wave interference
+            float w1 = sin(uv.x * 5.2 + u_time * 0.35 + cos(uv.y * 4.1 - u_time * 0.28));
+            float w2 = cos(uv.y * 6.0 - u_time * 0.31 + sin(uv.x * 4.8 + u_time * 0.22));
+            float caustic = smoothstep(-0.4, 0.95, (w1 * w2));
+
+            // Pointer-reactive specular refraction lens
+            float lens = exp(-dist * 3.2) * 0.55;
+
+            vec3 col = mix(u_primary * 0.32, u_secondary * 0.36, uv.x * 0.7 + uv.y * 0.3);
+            col += u_highlight * (caustic * 0.16 + lens * 0.28);
+
+            gl_FragColor = vec4(col, 0.68);
+          }
+        `;
+
+        const compile = (type, src) => {
+          const s = gl.createShader(type);
+          gl.shaderSource(s, src);
+          gl.compileShader(s);
+          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) return null;
+          return s;
+        };
+        const vs = compile(gl.VERTEX_SHADER, vsSource);
+        const fs = compile(gl.FRAGMENT_SHADER, fsSource);
+        if (!vs || !fs) return;
+
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+
+        this.program = prog;
+        gl.useProgram(prog);
+
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+          gl.STATIC_DRAW
+        );
+        const aPos = gl.getAttribLocation(prog, 'a_pos');
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+        this.uniforms = {
+          u_time: gl.getUniformLocation(prog, 'u_time'),
+          u_pointer: gl.getUniformLocation(prog, 'u_pointer'),
+          u_primary: gl.getUniformLocation(prog, 'u_primary'),
+          u_secondary: gl.getUniformLocation(prog, 'u_secondary'),
+          u_highlight: gl.getUniformLocation(prog, 'u_highlight'),
+        };
+
+        this.resize();
+        window.addEventListener('resize', () => this.resize(), { passive: true });
+        this.startLoop();
+      } catch (_) {}
+    },
+
+    resize() {
+      if (!this.gl) return;
+      const canvas = this.gl.canvas;
+      const w = Math.min(640, Math.floor(window.innerWidth * 0.5));
+      const h = Math.min(360, Math.floor(window.innerHeight * 0.5));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        this.gl.viewport(0, 0, w, h);
+      }
+    },
+
+    setPalette(palette) {
+      if (!palette) return;
+      const norm = arr => (arr || [100, 140, 180]).map(v => Math.max(0, Math.min(255, v)) / 255);
+      this.targetPalette = {
+        primary: norm(palette.primary),
+        secondary: norm(palette.secondary),
+        highlight: norm(palette.highlight),
+      };
+    },
+
+    setPointer(xNorm, yNorm) {
+      this.targetPointer = [xNorm, 1.0 - yNorm];
+    },
+
+    startLoop() {
+      if (!this.gl || !this.program) return;
+      const render = now => {
+        this.rafId = requestAnimationFrame(render);
+        if (document.body.classList.contains('is-idle') || SonicPortalController.isReducedMotion()) {
+          return;
+        }
+        const gl = this.gl;
+        const lerp = (a, b, t) => a + (b - a) * t;
+        this.pointer[0] = lerp(this.pointer[0], this.targetPointer[0], 0.06);
+        this.pointer[1] = lerp(this.pointer[1], this.targetPointer[1], 0.06);
+
+        ['primary', 'secondary', 'highlight'].forEach(k => {
+          for (let i = 0; i < 3; i++) {
+            this.palette[k][i] = lerp(this.palette[k][i], this.targetPalette[k][i], 0.04);
+          }
+        });
+
+        gl.useProgram(this.program);
+        gl.uniform1f(this.uniforms.u_time, (now - this.startTime) * 0.001);
+        gl.uniform2f(this.uniforms.u_pointer, this.pointer[0], this.pointer[1]);
+        gl.uniform3fv(this.uniforms.u_primary, this.palette.primary);
+        gl.uniform3fv(this.uniforms.u_secondary, this.palette.secondary);
+        gl.uniform3fv(this.uniforms.u_highlight, this.palette.highlight);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      };
+      this.rafId = requestAnimationFrame(render);
+    },
+  };
 
   const AMBIENT_MODES = [
     'adaptive',
@@ -805,6 +1311,7 @@
       secondary: [215, 190, 138],
       highlight: [168, 198, 250],
       shadow: [11, 15, 25],
+      accent: [215, 190, 138],
     },
 
     clampAccessibleRgb(rgb, minLum = 65, maxLum = 215) {
@@ -847,9 +1354,10 @@
         secondary: [215, 190, 138],
         highlight: [190, 220, 255],
         shadow: [11, 15, 24],
+        accent: [215, 190, 138],
       };
 
-      // Attempt genuine 32x32 HTML5 canvas pixel extraction when CORS permits
+      // Genuine 32x32 HTML5 canvas 5-tone pixel extraction when CORS permits
       try {
         const sampled = await this.sampleImagePixels(track.cover);
         const palette = sampled || fallback;
@@ -880,15 +1388,21 @@
             const data = ctx.getImageData(0, 0, 32, 32).data;
             let r1 = 0, g1 = 0, b1 = 0, c1 = 0;
             let r2 = 0, g2 = 0, b2 = 0, c2 = 0;
+            let rAcc = 0, gAcc = 0, bAcc = 0, maxSat = -1;
 
             for (let i = 0; i < data.length; i += 16) {
               const r = data[i], g = data[i + 1], b = data[i + 2];
               const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+              const sat = Math.max(r, g, b) - Math.min(r, g, b);
               if (lum > 28 && lum < 235) {
                 if ((i / 16) % 2 === 0) {
                   r1 += r; g1 += g; b1 += b; c1++;
                 } else {
                   r2 += r; g2 += g; b2 += b; c2++;
+                }
+                if (sat > maxSat) {
+                  maxSat = sat;
+                  rAcc = r; gAcc = g; bAcc = b;
                 }
               }
             }
@@ -896,14 +1410,16 @@
             const primary = this.clampAccessibleRgb([r1 / c1, g1 / c1, b1 / c1]);
             const secondary = this.clampAccessibleRgb([r2 / c2, g2 / c2, b2 / c2]);
             const highlight = this.clampAccessibleRgb([
-              primary[0] * 1.22,
-              primary[1] * 1.22,
-              primary[2] * 1.22,
-            ], 120, 240);
+              primary[0] * 1.24,
+              primary[1] * 1.24,
+              primary[2] * 1.24,
+            ], 125, 242);
+            const accent = maxSat > 20 ? this.clampAccessibleRgb([rAcc, gAcc, bAcc], 95, 230) : secondary;
             resolve({
               primary,
               secondary,
               highlight,
+              accent,
               shadow: [Math.round(primary[0] * 0.09), Math.round(primary[1] * 0.09), Math.round(primary[2] * 0.12)],
             });
           } catch (_) {
@@ -926,6 +1442,12 @@
       root.style.setProperty('--ambient-secondary-rgb', palette.secondary.join(', '));
       root.style.setProperty('--ambient-highlight-rgb', palette.highlight.join(', '));
       root.style.setProperty('--ambient-shadow-rgb', (palette.shadow || [11, 15, 24]).join(', '));
+      root.style.setProperty(
+        '--ambient-accent-rgb',
+        (palette.accent || palette.secondary || [215, 190, 138]).join(', ')
+      );
+
+      WebGLOpticalEngine.setPalette(palette);
 
       const railLabel = document.getElementById('rail-ambient-indicator');
       if (railLabel) {
@@ -1714,6 +2236,7 @@
     if (isYouTubeTrack(track)) {
       stopYtProgressPoll();
       loadAndPlayYouTubeTrack(track, autoPlay);
+      YouTubeMusicProvider.fetchLyricsForTrack(track);
     } else {
       stopYtProgressPoll();
       if (ytPlayer && ytReady && typeof ytPlayer.pauseVideo === 'function') {
@@ -2417,34 +2940,43 @@
     const related = YouTubeMusicProvider.getRelatedTracks(currentTrack.id);
     const contentTypes = [
       { id: 'all', label: 'All Types' },
-      { id: 'official_audio', label: 'Official Audio' },
-      { id: 'music_video', label: 'Music Videos' },
+      { id: 'official_audio', label: 'Songs (ytmusicapi)' },
+      { id: 'music_video', label: 'Videos (ytmusicapi)' },
       { id: 'live_performance', label: 'Live Performances' },
       { id: 'remix', label: 'Remixes' },
     ];
+    const statusLabel =
+      YouTubeMusicProvider.backendStatus === 'online'
+        ? 'PYTHON YTMUSICAPI · LIVE CONNECTED'
+        : 'YTMUSICAPI BRIDGE + OFFICIAL IFRAME API';
 
     return `
       <section class="section-block portal-reveal-1">
         <div class="section-header">
           <div>
-            <div class="hero-kicker">Section 7 · Official YouTube &amp; YouTube Music Adapter</div>
-            <h1 class="section-title" style="font-size:1.65rem;">YouTube &amp; YouTube Music Discovery</h1>
-            <p class="section-subtitle">Search songs, music videos, and live performances; stream via the official YouTube IFrame Player API; or import any YouTube URL/Video ID.</p>
+            <div class="hero-kicker">Part B · Real Python ytmusicapi Backend + Official YouTube IFrame Player API</div>
+            <h1 class="section-title" style="font-size:1.65rem;">YouTube Music Discovery (ytmusicapi)</h1>
+            <p class="section-subtitle">Live metadata search, charts, albums, artists, and lyrics powered by Python <code>ytmusicapi</code>; playback powered by the official YouTube IFrame Player API.</p>
           </div>
-          <span class="provider-pill ytm">OFFICIAL IFRAME API · HONEST ATTRIBUTION</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span class="provider-pill ytm">${escapeHtml(statusLabel)}</span>
+            <button class="btn-secondary" id="ytm-fetch-charts-btn" style="min-height:32px;padding:4px 12px;font-size:0.76rem;">↻ Load Live Charts</button>
+          </div>
         </div>
 
         <div class="nl-discovery-box glass-liquid">
-          <div class="hero-kicker" style="margin-bottom:8px;">Search Catalog or Import Any YouTube / YouTube Music Video ID</div>
+          <div class="hero-kicker" style="margin-bottom:8px;">Live Python ytmusicapi Search or Direct YouTube Video ID Import</div>
           <div class="nl-input-row">
             <input
               id="ytm-search-input"
               class="nl-input"
               type="text"
-              placeholder="Search YouTube & YouTube Music (e.g. 'Lofi', 'Synthwave', 'Live', 'Ambient')..."
+              placeholder="Search live YouTube Music catalog via ytmusicapi (e.g. 'Nils Frahm', 'Daft Punk', 'Ryuichi Sakamoto')..."
               value="${escapeHtml(state.ytmSearchQuery)}"
             />
-            <button class="btn-primary" id="ytm-search-btn">Search</button>
+            <button class="btn-primary" id="ytm-search-btn">
+              ${YouTubeMusicProvider.isSearching ? 'Searching ytmusicapi…' : 'Search ytmusicapi'}
+            </button>
           </div>
 
           <div class="mood-chips-row">
@@ -2484,15 +3016,16 @@
         </div>
 
         <div class="credits-card glass-crystal" style="margin-bottom:18px;">
-          <div class="hero-kicker">Integration Boundary &amp; Licensing Transparency</div>
+          <div class="hero-kicker">Architecture &amp; Honest Playback Separation</div>
           <div style="font-size:0.8rem;color:var(--text-secondary);margin-top:4px;">
-            mdymusic plays YouTube and YouTube Music content exclusively through the official <strong>YouTube IFrame Player API</strong>. Raw protected audio streams are never extracted or claimed as lossless FLAC, and cross-origin Web Audio BiquadFilter EQ is reserved for direct studio/local PCM streams.
+            <strong>Metadata Layer:</strong> Python <code>ytmusicapi</code> normalizes songs, albums, artists, playlists, charts, and lyrics into <code>mdymusic</code> schemas while keeping user accounts strictly isolated.<br/>
+            <strong>Playback Layer:</strong> Streams play exclusively via the official <strong>YouTube IFrame Player API</strong> and are never claimed as lossless FLAC.
           </div>
         </div>
 
         <div class="section-header">
           <div>
-            <h2 class="section-title">Available YouTube &amp; YouTube Music Streams (${results.length})</h2>
+            <h2 class="section-title">YouTube Music Streams (${results.length})</h2>
           </div>
         </div>
 
@@ -2507,7 +3040,11 @@
                   <img class="track-thumb" src="${escapeHtml(t.cover)}" alt="" loading="lazy" />
                   <div class="track-title-group">
                     <div class="track-name">${escapeHtml(t.title)}</div>
-                    <div class="track-artist-line">${escapeHtml(t.artist)} · <strong>${escapeHtml(t.contentTypeLabel || 'YouTube Stream')}</strong></div>
+                    <div class="track-artist-line">
+                      <span data-nav="artist" data-id="${escapeHtml(t.artistId)}">${escapeHtml(t.artist)}</span>
+                      · <span data-nav="album" data-id="${escapeHtml(t.albumId)}">${escapeHtml(t.albumTitle || 'YouTube Music')}</span>
+                      · <strong>${escapeHtml(t.contentTypeLabel || 'YouTube Stream')}</strong>
+                    </div>
                   </div>
                 </div>
                 <div class="track-meta-badges">
@@ -2529,6 +3066,37 @@
             .join('')}
         </div>
       </section>
+
+      ${
+        dynamicYtmAlbums.length
+          ? `
+        <section class="section-block">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">Discovered YouTube Music Albums (${dynamicYtmAlbums.length})</h2>
+              <p class="section-subtitle">Normalized from Python ytmusicapi — click any cover for Sonic Portal</p>
+            </div>
+          </div>
+          <div class="card-grid">
+            ${dynamicYtmAlbums
+              .slice(0, 8)
+              .map(
+                alb => `
+                <article class="media-card glass-liquid" data-portal-album="${escapeHtml(alb.id)}">
+                  <div class="media-card-art-wrap">
+                    <img class="media-card-art" src="${escapeHtml(alb.cover)}" alt="${escapeHtml(alb.title)}" loading="lazy" />
+                  </div>
+                  <div class="media-card-title">${escapeHtml(alb.title)}</div>
+                  <div class="media-card-subtitle">${escapeHtml(alb.artist)}</div>
+                </article>
+              `
+              )
+              .join('')}
+          </div>
+        </section>
+      `
+          : ''
+      }
 
       <section class="section-block">
         <div class="section-header">
@@ -2823,8 +3391,23 @@
 
   function renderAlbumDetailView(albumId) {
     const album = getAlbum(albumId);
-    const tracks = MDY_STUDIO_TRACKS.filter(t => t.albumId === album.id);
+    const tracks = MusicMetadataService.getAllTracks().filter(t => t.albumId === album.id);
     const isSaved = state.savedAlbums.includes(album.id);
+
+    if (album.provider === 'ytmusic' && album.providerId && !album.hydratedFromApi) {
+      album.hydratedFromApi = true;
+      fetch(`/api/music/albums/${encodeURIComponent(album.providerId)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data && data.providerId) {
+            YouTubeMusicProvider.ingestNormalizedAlbum(data);
+            if (state.route === 'album' && state.routeParam === albumId) {
+              renderCurrentRoute();
+            }
+          }
+        })
+        .catch(() => {});
+    }
 
     return `
       <section class="detail-header glass-aurora portal-reveal-1">
@@ -2846,7 +3429,7 @@
           </p>
           <p class="hero-description" style="margin-top:10px;">${escapeHtml(album.editorialNote)}</p>
           <div class="hero-actions">
-            <button class="btn-primary" data-play-album="${escapeHtml(album.id)}">▶ Play Master</button>
+            <button class="btn-primary" data-play-album="${escapeHtml(album.id)}">▶ Play Album</button>
             <button class="btn-secondary" data-portal-fullplayer="album">⤢ Sonic Portal → Full Player</button>
             <button class="btn-secondary" data-toggle-save-album="${escapeHtml(album.id)}">
               ${isSaved ? '✓ Saved in Library' : '+ Save Album'}
@@ -2865,8 +3448,23 @@
   function renderArtistDetailView(artistId) {
     const artist = MusicMetadataService.getArtist(artistId);
     const tracks = MusicMetadataService.getAllTracks().filter(t => t.artistId === artist.id);
-    const albums = MDY_ALBUMS.filter(a => a.artistId === artist.id);
+    const albums = MdyStudioProvider.getAlbums().filter(a => a.artistId === artist.id);
     const isFollowing = state.followedArtists.includes(artist.id);
+
+    if (artist.provider === 'ytmusic' && artist.providerId && !artist.hydratedFromApi) {
+      artist.hydratedFromApi = true;
+      fetch(`/api/music/artists/${encodeURIComponent(artist.providerId)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data && data.providerId) {
+            YouTubeMusicProvider.ingestNormalizedArtist(data);
+            if (state.route === 'artist' && state.routeParam === artistId) {
+              renderCurrentRoute();
+            }
+          }
+        })
+        .catch(() => {});
+    }
 
     return `
       <section class="detail-header glass-aurora portal-reveal-1">
@@ -3849,10 +4447,15 @@
       'pointermove',
       e => {
         markActive();
-        const xPct = Math.round((e.clientX / Math.max(1, window.innerWidth)) * 100);
-        const yPct = Math.round((e.clientY / Math.max(1, window.innerHeight)) * 100);
+        const xNorm = e.clientX / Math.max(1, window.innerWidth);
+        const yNorm = e.clientY / Math.max(1, window.innerHeight);
+        const xPct = Math.round(xNorm * 100);
+        const yPct = Math.round(yNorm * 100);
+        const angle = Math.round(115 + (xNorm - 0.5) * 50);
         document.documentElement.style.setProperty('--pointer-x', `${xPct}%`);
         document.documentElement.style.setProperty('--pointer-y', `${yPct}%`);
+        document.documentElement.style.setProperty('--fresnel-angle', `${angle}deg`);
+        WebGLOpticalEngine.setPointer(xNorm, yNorm);
       },
       { passive: true }
     );
@@ -3929,7 +4532,9 @@
       if (playAlbEl) {
         e.stopPropagation();
         const albId = playAlbEl.getAttribute('data-play-album');
-        const tracks = MDY_STUDIO_TRACKS.filter(t => t.albumId === albId && t.isAvailable !== false);
+        const tracks = MusicMetadataService.getAllTracks().filter(
+          t => t.albumId === albId && t.isAvailable !== false
+        );
         if (tracks.length) {
           state.queue = tracks.map(t => t.id);
           loadTrack(tracks[0].id, true);
@@ -4359,11 +4964,37 @@
         return;
       }
 
-      // YouTube Search, Mode Toggle & URL Import
+      // YouTube Search, Live Charts, Mode Toggle & URL Import
       if (target.closest('#ytm-search-btn')) {
         const input = document.getElementById('ytm-search-input');
         state.ytmSearchQuery = input ? input.value : '';
         renderCurrentRoute();
+        if (state.ytmSearchQuery.trim()) {
+          showToast(`Searching Python ytmusicapi for “${state.ytmSearchQuery}”…`);
+          YouTubeMusicProvider.fetchLiveSearch(
+            state.ytmSearchQuery,
+            state.ytmContentTypeFilter,
+            16
+          ).then(live => {
+            renderCurrentRoute();
+            if (live && live.tracks && live.tracks.length) {
+              showToast(`Loaded ${live.tracks.length} live tracks via ytmusicapi`);
+            }
+          });
+        }
+        return;
+      }
+
+      if (target.closest('#ytm-fetch-charts-btn')) {
+        showToast('Fetching live YouTube Music charts via ytmusicapi…');
+        YouTubeMusicProvider.fetchCharts('US').then(charts => {
+          renderCurrentRoute();
+          showToast(
+            charts && charts.length
+              ? `Loaded ${charts.length} trending streams from ytmusicapi charts`
+              : 'Charts synchronized.'
+          );
+        });
         return;
       }
 
@@ -4830,6 +5461,12 @@
 
     // Keyboard Shortcuts
     document.addEventListener('keydown', e => {
+      if (e.target && e.target.id === 'ytm-search-input' && e.key === 'Enter') {
+        e.preventDefault();
+        const btn = document.getElementById('ytm-search-btn');
+        if (btn) btn.click();
+        return;
+      }
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -4881,11 +5518,23 @@
     }
 
     loadTrack(state.currentTrackId, false);
+    WebGLOpticalEngine.init();
     AmbientPaletteService.setMode(state.settings.ambientMode || 'adaptive');
     renderCurrentRoute();
     renderContextPanel();
     setupPointerAndIdleTracking();
     bindEvents();
+
+    // Connect to Python ytmusicapi backend & hydrate live YouTube Music charts non-blockingly
+    YouTubeMusicProvider.checkBackendHealth().then(health => {
+      if (health && health.status === 'ok') {
+        YouTubeMusicProvider.fetchCharts('US').then(() => {
+          if (state.route === 'ytmusic' || state.route === 'search') {
+            renderCurrentRoute();
+          }
+        });
+      }
+    });
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});

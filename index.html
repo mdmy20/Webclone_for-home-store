@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>mdymusic — liquid glass · sonic portal · ambient intelligence</title>
-  <meta name="description" content="mdymusic is a next-generation music streaming and discovery platform featuring Grand Liquid Glass, Sonic Portal transitions, Living Ambient Mode, YouTube & YouTube Music discovery, and 24-bit studio masters." />
+  <meta name="description" content="mdymusic is a next-generation music streaming and discovery platform featuring 10-layer Optical Liquid Glass, WebGL refraction, Sonic Portal transitions, Living Ambient Mode, and real Python ytmusicapi discovery." />
   <meta property="og:site_name" content="mdymusic" />
   <meta property="og:title" content="mdymusic — liquid glass · sonic portal · ambient intelligence" />
-  <meta property="og:description" content="Experience music inside a living digital environment of translucent optical glass, Sonic Portal transitions, and artwork-driven Ambient Intelligence." />
+  <meta property="og:description" content="Experience music inside a living optical glass environment with Sonic Portal transitions, artwork-driven Ambient Intelligence, and real YouTube Music discovery." />
   <meta property="og:type" content="website" />
-  <meta name="theme-color" content="#07080C" id="meta-theme-color" />
+  <meta name="theme-color" content="#06070B" id="meta-theme-color" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%238EC5FC' stroke-width='1.75'%3E%3Ccircle cx='16' cy='16' r='13' opacity='.45'/%3E%3Ccircle cx='16' cy='16' r='8.5' stroke='%23E0C3FC'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23D7BE8A' stroke='none'/%3E%3C/svg%3E" />
 
@@ -37,36 +37,40 @@
 <body>
   <a href="#view-container" class="skip-link">Skip to mdymusic listening stage</a>
 
-  <!-- SVG Optical Refraction Filters for Liquid Glass & Portal Glass (Section 3) -->
+  <!-- Bounded SVG Optical Refraction & Displacement Filters (Applied only to .glass-refraction-lens, never to text — Section A3) -->
   <svg class="sr-only" aria-hidden="true" width="0" height="0">
     <defs>
-      <filter id="mdy-liquid-refraction" x="-10%" y="-10%" width="120%" height="120%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.014 0.018" numOctaves="2" result="noise" seed="7" />
-        <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.5" xChannelSelector="R" yChannelSelector="G" />
+      <filter id="mdy-liquid-refraction" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.016" numOctaves="2" result="refractNoise" seed="14" />
+        <feGaussianBlur in="refractNoise" stdDeviation="1.2" result="smoothNoise" />
+        <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="6" xChannelSelector="R" yChannelSelector="G" />
       </filter>
-      <filter id="mdy-portal-refraction" x="-20%" y="-20%" width="140%" height="140%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="3" result="portalNoise" seed="11" />
-        <feDisplacementMap in="SourceGraphic" in2="portalNoise" scale="9" xChannelSelector="R" yChannelSelector="B" />
+      <filter id="mdy-portal-refraction" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.019" numOctaves="3" result="portalNoise" seed="21" />
+        <feDisplacementMap in="SourceGraphic" in2="portalNoise" scale="11" xChannelSelector="R" yChannelSelector="B" />
       </filter>
     </defs>
   </svg>
 
-  <!-- Hidden 32x32 Canvas for Real Artwork Pixel Color Extraction (Section 4) -->
+  <!-- Hidden 32x32 Canvas for Real 5-Tone Artwork Pixel Color Extraction (Section A7) -->
   <canvas id="ambient-sampler-canvas" width="32" height="32" class="sr-only" aria-hidden="true"></canvas>
 
-  <!-- Persistent Living Ambient Engine (Survives across all route transitions, Section 4) -->
+  <!-- Persistent Living Ambient Engine + Selective WebGL Optical Caustics Stage (Section A3, A5, A7) -->
   <div id="ambient-engine" class="ambient-engine" aria-hidden="true">
+    <canvas id="webgl-optical-canvas" class="webgl-optical-canvas"></canvas>
     <div class="ambient-layer ambient-layer--primary"></div>
     <div class="ambient-layer ambient-layer--secondary"></div>
     <div class="ambient-layer ambient-layer--highlight"></div>
+    <div class="ambient-layer ambient-layer--accent"></div>
     <div class="ambient-layer ambient-layer--caustics"></div>
   </div>
 
-  <!-- Sonic Portal Transition Stage (Shared-element artwork morphing & Portal Glass boundary, Section 5) -->
+  <!-- Sonic Portal Transition Stage (Shared-Element Geometry, Portal Glass Ring & Spatial Trajectory — Section A6) -->
   <div id="sonic-portal-stage" class="sonic-portal-stage" aria-hidden="true" hidden>
     <div id="sonic-portal-backdrop" class="sonic-portal-backdrop"></div>
     <div id="sonic-portal-ring" class="sonic-portal-ring glass-portal"></div>
     <div id="sonic-portal-shuttle" class="sonic-portal-shuttle glass-portal">
+      <div class="glass-refraction-lens" aria-hidden="true"></div>
       <img id="sonic-portal-img" src="" alt="" />
       <div class="sonic-portal-sheen"></div>
     </div>
@@ -80,7 +84,7 @@
   <input type="file" id="playlist-import-file" accept=".json,application/json" class="sr-only" />
 
   <div id="app-shell" class="app-shell">
-    <!-- Left Navigation Rail — Crystal Glass (Section 3) -->
+    <!-- Left Navigation Rail — Crystal Glass (Section A4) -->
     <aside class="nav-rail glass-crystal" aria-label="Primary navigation">
       <div class="rail-top">
         <div class="brand-header">
@@ -92,7 +96,7 @@
             </svg>
             <span class="brand-wordmark">
               <span class="brand-name">mdymusic</span>
-              <span class="brand-tagline">liquid glass · sonic portal</span>
+              <span class="brand-tagline">optical glass · sonic portal</span>
             </span>
           </a>
           <button type="button" id="rail-collapse-btn" class="rail-collapse-btn" aria-label="Collapse navigation rail" title="Toggle compact rail">
@@ -114,7 +118,7 @@
           </a>
           <a href="#/ytmusic" class="nav-item" data-nav="ytmusic">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><polygon points="10,8.5 16,12 10,15.5" fill="currentColor" stroke="none"/></svg>
-            <span class="nav-label">YouTube &amp; YT Music</span>
+            <span class="nav-label">YouTube Music (Live)</span>
             <span class="nav-active-pip" aria-hidden="true"></span>
           </a>
           <a href="#/search" class="nav-item" data-nav="search">
@@ -161,7 +165,7 @@
         </button>
         <div class="rail-footer-meta">
           <span id="rail-ambient-indicator">Ambient: Adaptive</span>
-          <span class="tabular" id="rail-quality-mode">24-Bit Ready</span>
+          <span class="tabular" id="rail-quality-mode">ytmusicapi Ready</span>
         </div>
       </div>
     </aside>
@@ -183,14 +187,14 @@
           <input
             type="search"
             id="global-search-input"
-            placeholder="Search mdymusic studio masters, YouTube Music, artists, videos… (Press /)"
+            placeholder="Search live YouTube Music (ytmusicapi) &amp; 24-bit studio vault… (Press /)"
             aria-label="Search tracks, artists, albums, and YouTube Music"
           />
           <kbd class="kbd-hint">/</kbd>
         </div>
 
         <div class="top-actions">
-          <!-- Ambient Mode Profile Selector (Section 4) -->
+          <!-- Ambient Mode Profile Selector (Section A7) -->
           <div class="ambient-selector-pill glass-crystal" title="Living Ambient Color Engine Profile">
             <span class="ambient-dot" id="top-ambient-swatch"></span>
             <label for="top-ambient-select" class="sr-only">Ambient Mode</label>
@@ -205,7 +209,7 @@
             </select>
           </div>
 
-          <button type="button" id="theme-toggle-btn" class="icon-btn glass-crystal" aria-label="Toggle Dark Obsidian or Pearl Glass Light theme" title="Switch Theme">
+          <button type="button" id="theme-toggle-btn" class="icon-btn glass-crystal" aria-label="Toggle Obsidian Dark or Pearl Optical Glass Light theme" title="Switch Obsidian / Pearl Theme">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
           </button>
 
@@ -224,7 +228,7 @@
       <div id="view-container" class="view-container" tabindex="-1"></div>
     </main>
 
-    <!-- Right Context Panel — Obsidian Glass (Section 3) -->
+    <!-- Right Context Panel — Obsidian Glass (Section A4) -->
     <aside id="context-panel" class="context-panel glass-obsidian" aria-label="Playback context">
       <div class="context-header">
         <div class="context-tabs" role="tablist" aria-label="Context panel view">
@@ -237,8 +241,9 @@
     </aside>
   </div>
 
-  <!-- Official YouTube IFrame Player API Dock (Active when playing YouTube / YouTube Music tracks, Section 7) -->
+  <!-- Official YouTube IFrame Player API Dock (Active when playing YouTube / ytmusicapi tracks — Section B7) -->
   <aside id="yt-embed-dock" class="yt-embed-dock glass-liquid" aria-label="Official YouTube IFrame Player" hidden>
+    <div class="glass-refraction-lens" aria-hidden="true"></div>
     <div class="yt-embed-header">
       <span id="yt-dock-title" class="yt-dock-title">YouTube Official IFrame API</span>
       <div style="display:flex;align-items:center;gap:6px;">
@@ -252,8 +257,9 @@
     </div>
   </aside>
 
-  <!-- Persistent Bottom Mini-Player — Liquid Glass (Section 3 & 8) -->
-  <footer id="mini-player-bar" class="mini-player glass-liquid" aria-label="Now playing controls">
+  <!-- Persistent Bottom Mini-Player — Refractive Liquid Glass (Section A2, A3, A6) -->
+  <footer id="mini-player-bar" class="mini-player glass-liquid glass-refractive-hero" aria-label="Now playing controls">
+    <div class="glass-refraction-lens" aria-hidden="true"></div>
     <div class="mini-track">
       <button type="button" id="player-open-fullscreen" class="mini-artwork-btn" aria-label="Launch Sonic Portal to Full Player" title="Expand Full Player via Sonic Portal">
         <img id="player-cover" src="" alt="Current track artwork" width="54" height="54" />
@@ -312,7 +318,7 @@
       <span>Discover</span>
     </a>
     <a href="#/ytmusic" class="mobile-tab" data-nav="ytmusic">
-      <span>YouTube</span>
+      <span>YT Music</span>
     </a>
     <a href="#/library" class="mobile-tab" data-nav="library">
       <span>Library</span>
@@ -322,8 +328,9 @@
     </a>
   </nav>
 
-  <!-- Full-Screen Immersive Player — Aurora Glass & Sonic Portal Destination (Section 5 & 8) -->
-  <section id="fullscreen-player" class="fullscreen-player glass-aurora" role="dialog" aria-modal="true" aria-label="mdymusic Immersive Full Player" hidden>
+  <!-- Full-Screen Immersive Player — Refractive Aurora Glass & Sonic Portal Destination (Section A4, A6) -->
+  <section id="fullscreen-player" class="fullscreen-player glass-aurora glass-refractive-hero" role="dialog" aria-modal="true" aria-label="mdymusic Immersive Full Player" hidden>
+    <div class="glass-refraction-lens" aria-hidden="true"></div>
     <div class="fp-ambient-glow" aria-hidden="true"></div>
 
     <header class="fp-header">
@@ -334,7 +341,7 @@
           <circle cx="16" cy="16" r="2.8" fill="currentColor" stroke="none" />
         </svg>
         <div>
-          <span class="hero-kicker">mdymusic · sonic portal chamber</span>
+          <span class="hero-kicker">mdymusic · optical sonic portal chamber</span>
           <p id="fp-ambient-caption" style="margin:0;font-size:0.76rem;color:var(--text-secondary);">Living Ambient Engine Active</p>
         </div>
       </div>
@@ -401,7 +408,7 @@
   <dialog id="auth-dialog" class="mdy-dialog glass-obsidian" aria-labelledby="auth-dialog-title">
     <div class="dialog-header">
       <div>
-        <span class="hero-kicker">mdymusic · Cloud Identity &amp; Library Sync</span>
+        <span class="hero-kicker">mdymusic · Independent Cloud Identity &amp; Library Sync</span>
         <h2 id="auth-dialog-title" class="section-title">Sign In to mdymusic</h2>
       </div>
       <button type="button" id="auth-dialog-close" class="icon-btn" aria-label="Close">✕</button>
