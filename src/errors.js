@@ -23,10 +23,20 @@ const ERROR_CATALOG = {
     title: 'Source unavailable',
     message: 'This source is currently unavailable.',
   },
+  PROVIDER_ERROR: {
+    status: 502,
+    title: 'Provider error',
+    message: 'Unable to process this TikTok URL right now.',
+  },
+  ACCOUNT_PROVIDER_UNAVAILABLE: {
+    status: 503,
+    title: 'Account pack unavailable',
+    message: 'Account pack provider is not configured.',
+  },
   MEDIA_NOT_FOUND: {
     status: 404,
     title: 'Media not found',
-    message: 'No downloadable media was found at this URL.',
+    message: 'No downloadable media was found.',
   },
   MEDIA_PRIVATE: { status: 403, title: 'Private media', message: 'This media cannot be accessed.' },
   AUTH_REQUIRED: {

@@ -46,6 +46,8 @@
     history: loadHistory(),
     currentUrl: '',
     media: null,
+    tiktokData: null,
+    tiktokSelectedQuality: 'fhd',
     selectedFormat: 'mp4',
     selectedQuality: 'auto',
     activeJobId: null,
@@ -79,6 +81,27 @@
     errorCodeBadge: document.getElementById('errorCodeBadge'),
     errorMessage: document.getElementById('errorMessage'),
     errorResetBtn: document.getElementById('errorResetBtn'),
+
+    tiktokWorkspace: document.getElementById('tiktokWorkspace'),
+    ttThumbImg: document.getElementById('ttThumbImg'),
+    ttThumbFallback: document.getElementById('ttThumbFallback'),
+    ttPlatformLabel: document.getElementById('ttPlatformLabel'),
+    ttFoundBadge: document.getElementById('ttFoundBadge'),
+    ttUsernameDisplay: document.getElementById('ttUsernameDisplay'),
+    ttTitleDisplay: document.getElementById('ttTitleDisplay'),
+    ttVideoSection: document.getElementById('ttVideoSection'),
+    ttQualityOptions: document.getElementById('ttQualityOptions'),
+    ttDownloadSelectedBtn: document.getElementById('ttDownloadSelectedBtn'),
+    ttDownloadHdBtn: document.getElementById('ttDownloadHdBtn'),
+    ttDownloadNormalBtn: document.getElementById('ttDownloadNormalBtn'),
+    ttDownloadMp3Btn: document.getElementById('ttDownloadMp3Btn'),
+    ttPhotoSection: document.getElementById('ttPhotoSection'),
+    ttPhotoCountHint: document.getElementById('ttPhotoCountHint'),
+    ttPhotoButtons: document.getElementById('ttPhotoButtons'),
+    ttDownloadStatusBanner: document.getElementById('ttDownloadStatusBanner'),
+    ttStatusLabel: document.getElementById('ttStatusLabel'),
+    ttLastFilename: document.getElementById('ttLastFilename'),
+    ttLastStorageKey: document.getElementById('ttLastStorageKey'),
 
     mediaWorkspace: document.getElementById('mediaWorkspace'),
     mediaThumbImg: document.getElementById('mediaThumbImg'),
@@ -257,9 +280,27 @@
     }
   }
 
+  function isTikTokInputUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      const h = u.hostname.toLowerCase();
+      return (
+        h === 'tiktok.com' ||
+        h === 'www.tiktok.com' ||
+        h === 'vm.tiktok.com' ||
+        h === 'vt.tiktok.com' ||
+        h === 'm.tiktok.com'
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
   function hideAllWorkspacePanels() {
     els.analyzingPanel.classList.add('hidden');
     els.errorPanel.classList.add('hidden');
+    els.tiktokWorkspace.classList.add('hidden');
+    els.ttDownloadStatusBanner.classList.add('hidden');
     els.mediaWorkspace.classList.add('hidden');
     els.jobProgressSection.classList.add('hidden');
     els.downloadReadySection.classList.add('hidden');
@@ -269,11 +310,12 @@
     stopPolling();
     stopExpiryTimer();
     els.analyzingPanel.classList.add('hidden');
+    els.tiktokWorkspace.classList.add('hidden');
     els.mediaWorkspace.classList.add('hidden');
     els.errorPanel.classList.remove('hidden');
 
     const code = (errObj && errObj.code) || 'INTERNAL_ERROR';
-    const title = (errObj && errObj.title) || 'Something went wrong';
+    const title = (errObj && errObj.title) || code.replace(/_/g, ' ');
     const message = (errObj && errObj.message) || 'Please check the URL and try again.';
 
     els.errorTitle.textContent = title;
@@ -297,6 +339,7 @@
     stopExpiryTimer();
     state.currentUrl = rawUrl;
     state.media = null;
+    state.tiktokData = null;
     state.activeJobId = null;
 
     hideAllWorkspacePanels();
@@ -306,6 +349,23 @@
     els.analyzeBtnText.textContent = dict.analyzing;
 
     try {
+      // Route TikTok URLs through our backend SaveTik endpoint (/api/download)
+      if (isTikTokInputUrl(rawUrl)) {
+        const response = await fetch('/api/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: rawUrl }),
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.success) {
+          showError(payload.error || { code: 'PROVIDER_ERROR', message: 'Unable to process this TikTok URL right now.' });
+          return;
+        }
+        state.tiktokData = payload;
+        renderTikTokWorkspace(payload);
+        return;
+      }
+
       const response = await fetch('/api/v1/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -329,6 +389,205 @@
     } finally {
       els.analyzeBtn.disabled = false;
       els.analyzeBtnText.textContent = dict.analyze;
+    }
+  }
+
+  function renderTikTokWorkspace(data) {
+    els.analyzingPanel.classList.add('hidden');
+    els.errorPanel.classList.add('hidden');
+    els.mediaWorkspace.classList.add('hidden');
+    els.tiktokWorkspace.classList.remove('hidden');
+    els.ttDownloadStatusBanner.classList.add('hidden');
+
+    els.ttPlatformLabel.textContent = '● TikTok';
+    els.ttUsernameDisplay.textContent = `@${data.username || 'tiktok_user'}`;
+    els.ttTitleDisplay.textContent = data.title || 'TikTok Media';
+    els.ttFoundBadge.textContent = data.type === 'photo' ? 'Photo found' : 'Video found';
+
+    if (data.thumbnail) {
+      els.ttThumbImg.src = data.thumbnail;
+      els.ttThumbImg.classList.remove('hidden');
+      els.ttThumbFallback.classList.add('hidden');
+      els.ttThumbImg.onerror = () => {
+        els.ttThumbImg.classList.add('hidden');
+        els.ttThumbFallback.classList.remove('hidden');
+      };
+    } else {
+      els.ttThumbImg.classList.add('hidden');
+      els.ttThumbFallback.classList.remove('hidden');
+    }
+
+    if (data.type === 'photo') {
+      els.ttVideoSection.classList.add('hidden');
+      els.ttPhotoSection.classList.remove('hidden');
+      els.ttPhotoButtons.innerHTML = '';
+
+      const images = Array.isArray(data.images) ? data.images : [];
+      els.ttPhotoCountHint.textContent = `${images.length} photo${images.length === 1 ? '' : 's'} available`;
+
+      images.forEach((_, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-primary';
+        btn.textContent = `Download Photo ${idx + 1}`;
+        btn.addEventListener('click', () => triggerTikTokDownload('photo', idx));
+        els.ttPhotoButtons.appendChild(btn);
+      });
+
+      if (images.length > 0) {
+        const zipBtn = document.createElement('button');
+        zipBtn.type = 'button';
+        zipBtn.className = 'btn-secondary';
+        zipBtn.textContent = 'Download All (ZIP)';
+        zipBtn.addEventListener('click', () => triggerTikTokDownload('zip', 0));
+        els.ttPhotoButtons.appendChild(zipBtn);
+      }
+
+      if (data.slideshow) {
+        const slideBtn = document.createElement('button');
+        slideBtn.type = 'button';
+        slideBtn.className = 'btn-secondary';
+        slideBtn.textContent = 'Download Slideshow';
+        slideBtn.addEventListener('click', () => triggerTikTokDownload('slideshow', 0));
+        els.ttPhotoButtons.appendChild(slideBtn);
+      }
+
+      if (data.downloads && data.downloads.mp3) {
+        const mp3Btn = document.createElement('button');
+        mp3Btn.type = 'button';
+        mp3Btn.className = 'btn-secondary';
+        mp3Btn.textContent = 'Download MP3';
+        mp3Btn.addEventListener('click', () => triggerTikTokDownload('mp3', 0));
+        els.ttPhotoButtons.appendChild(mp3Btn);
+      }
+      return;
+    }
+
+    // Video mode
+    els.ttPhotoSection.classList.add('hidden');
+    els.ttVideoSection.classList.remove('hidden');
+
+    const qualities = Array.isArray(data.qualities) ? data.qualities.filter(q => q.available) : [];
+    // Smart default priority: 4K > FHD > HD > SD
+    state.tiktokSelectedQuality =
+      data.defaultQuality ||
+      (qualities[0] && qualities[0].quality) ||
+      'hd';
+
+    renderTikTokQualityButtons(qualities);
+
+    els.ttDownloadHdBtn.classList.toggle('hidden', !(data.downloads && data.downloads.hd));
+    els.ttDownloadNormalBtn.classList.toggle('hidden', !(data.downloads && data.downloads.normal));
+    els.ttDownloadMp3Btn.classList.toggle('hidden', !(data.downloads && data.downloads.mp3));
+
+    els.ttDownloadSelectedBtn.onclick = () => triggerTikTokDownload(state.tiktokSelectedQuality, 0);
+    els.ttDownloadHdBtn.onclick = () => triggerTikTokDownload('hd', 0);
+    els.ttDownloadNormalBtn.onclick = () => triggerTikTokDownload('normal', 0);
+    els.ttDownloadMp3Btn.onclick = () => triggerTikTokDownload('mp3', 0);
+  }
+
+  function renderTikTokQualityButtons(qualities) {
+    els.ttQualityOptions.innerHTML = '';
+    for (const q of qualities) {
+      if (!q.available) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isSelected = state.tiktokSelectedQuality === q.quality;
+      btn.className = `option-btn${isSelected ? ' selected' : ''}`;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = q.label;
+
+      const resSpan = document.createElement('span');
+      resSpan.className = 'option-badge';
+      resSpan.textContent = q.resolution || q.label;
+
+      btn.appendChild(labelSpan);
+      btn.appendChild(resSpan);
+
+      btn.addEventListener('click', () => {
+        state.tiktokSelectedQuality = q.quality;
+        renderTikTokQualityButtons(qualities);
+      });
+
+      els.ttQualityOptions.appendChild(btn);
+    }
+  }
+
+  async function triggerTikTokDownload(quality, index = 0) {
+    if (!state.currentUrl || !state.tiktokData) return;
+
+    els.ttDownloadStatusBanner.classList.remove('hidden');
+    els.ttStatusLabel.textContent = 'STREAMING DOWNLOAD...';
+    els.ttLastFilename.textContent = 'Generating custom filename...';
+    els.ttLastStorageKey.textContent = '—';
+
+    try {
+      const response = await fetch('/api/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: state.currentUrl,
+          quality,
+          index,
+        }),
+      });
+
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (!response.ok || contentType.includes('application/json')) {
+        const errJson = await response.json();
+        showError(
+          (errJson && errJson.error) || {
+            code: 'QUALITY_UNAVAILABLE',
+            message: 'The selected quality is no longer available.',
+          }
+        );
+        return;
+      }
+
+      // Extract custom filename from Content-Disposition or X-Display-Filename
+      let customFilename = response.headers.get('x-display-filename') || '';
+      const cd = response.headers.get('content-disposition') || '';
+      if (!customFilename) {
+        const m = cd.match(/filename="([^"]+)"/i);
+        if (m && m[1]) customFilename = m[1];
+      }
+      const storageKey = response.headers.get('x-storage-key') || customFilename.replace(/^mdy\.web\.id\//, 'downloads/');
+
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = customFilename || `mdy.web.id/${state.tiktokData.username}/download.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 10_000);
+
+      els.ttStatusLabel.textContent = 'DOWNLOAD COMPLETE';
+      els.ttLastFilename.textContent = customFilename;
+      els.ttLastStorageKey.textContent = storageKey;
+
+      addHistoryEntry({
+        jobId: `tt_${Date.now()}`,
+        title: `@${state.tiktokData.username} — ${customFilename}`,
+        source: { id: 'tiktok', name: 'TikTok' },
+        url: state.currentUrl,
+        format: customFilename.split('.').pop().toUpperCase(),
+        quality: String(quality).toUpperCase(),
+        size: blob.size,
+        downloadUrl: null,
+        filename: customFilename,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 15 * 60 * 1000,
+      });
+    } catch (_) {
+      showError({
+        code: 'PROVIDER_ERROR',
+        message: 'Unable to process this TikTok URL right now.',
+      });
     }
   }
 
@@ -824,6 +1083,76 @@
     saveSettings();
     applySettingsToDocument();
   });
+
+  // Account Pack Event Listeners
+  const accountPackForm = document.getElementById('accountPackForm');
+  const accountUsernameInput = document.getElementById('accountUsernameInput');
+  const accountTypeOptions = document.getElementById('accountTypeOptions');
+  const accountLimitOptions = document.getElementById('accountLimitOptions');
+  const accountPackResult = document.getElementById('accountPackResult');
+  const accountPackStatusText = document.getElementById('accountPackStatusText');
+  let selectedPackType = 'all';
+  let selectedPackLimit = 25;
+
+  if (accountTypeOptions) {
+    accountTypeOptions.addEventListener('click', e => {
+      const btn = e.target.closest('[data-pack-type]');
+      if (!btn) return;
+      selectedPackType = btn.dataset.packType;
+      for (const b of accountTypeOptions.querySelectorAll('[data-pack-type]')) {
+        b.classList.toggle('selected', b === btn);
+      }
+    });
+  }
+
+  if (accountLimitOptions) {
+    accountLimitOptions.addEventListener('click', e => {
+      const btn = e.target.closest('[data-pack-limit]');
+      if (!btn) return;
+      selectedPackLimit = Number(btn.dataset.packLimit) || 25;
+      for (const b of accountLimitOptions.querySelectorAll('[data-pack-limit]')) {
+        b.classList.toggle('selected', b === btn);
+      }
+    });
+  }
+
+  if (accountPackForm) {
+    accountPackForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      const username = (accountUsernameInput && accountUsernameInput.value.trim()) || '';
+      if (!username) return;
+      if (accountPackResult) accountPackResult.classList.remove('hidden');
+      if (accountPackStatusText) accountPackStatusText.textContent = 'Analyzing TikTok account...';
+
+      try {
+        const res = await fetch('/api/account/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username,
+            type: selectedPackType,
+            limit: selectedPackLimit,
+          }),
+        });
+        const payload = await res.json();
+        if (!res.ok || !payload.success) {
+          if (accountPackStatusText) {
+            accountPackStatusText.textContent =
+              (payload.error && payload.error.message) || 'Account pack provider is not configured.';
+          }
+          return;
+        }
+        const count = Array.isArray(payload.posts) ? payload.posts.length : 0;
+        if (accountPackStatusText) {
+          accountPackStatusText.textContent = `@${payload.profile.username}: ${count} posts ready for ZIP pack download.`;
+        }
+      } catch (_) {
+        if (accountPackStatusText) {
+          accountPackStatusText.textContent = 'Account pack provider is not configured.';
+        }
+      }
+    });
+  }
 
   // Initialize
   applySettingsToDocument();

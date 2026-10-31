@@ -33,6 +33,15 @@ const { detectToolchain } = require('./tooling');
 const { sourceDetector } = require('./adapters');
 const { MediaWorker } = require('./worker');
 const { CleanupWorker } = require('./cleanup');
+const {
+  savetikProvider: defaultSavetikProvider,
+  isAllowedUpstreamMediaUrl,
+  resolveMediaExtension,
+  buildCustomFilename,
+} = require('./providers/savetik');
+const { accountProvider: defaultAccountProvider } = require('./providers/account');
+const { AHM7Provider } = require('./providers/ahm7');
+const { Readable } = require('node:stream');
 
 const PUBLIC_DIR = path.join(config.rootDir, 'public');
 
@@ -216,10 +225,406 @@ function createAppServer(options = {}) {
   const rateLimiter = new RateLimiter(options.rateLimitWindowMs || config.rateLimitWindowMs);
   const mediaWorker = new MediaWorker(options.workerOptions || {});
   const cleanupWorker = new CleanupWorker(options.cleanupOptions || {});
+  const activeSavetikProvider = options.savetikProvider || defaultSavetikProvider;
+  const activeAccountProvider = options.accountProvider || defaultAccountProvider;
+  const activeAhm7Provider =
+    options.ahm7Provider || new AHM7Provider({ registry: activeSavetikProvider.registry });
 
   if (startWorkers) {
     mediaWorker.start();
     cleanupWorker.start();
+  }
+
+  function logSavetikEvent({ username = 'unknown', type = 'video', quality = 'hd', status = 'success' }) {
+    const block = [
+      '[DOWNLOAD]',
+      'platform=tiktok',
+      `username=${username}`,
+      `type=${type}`,
+      `quality=${quality}`,
+      'provider=savetik',
+      `status=${status}`,
+    ].join('\n');
+    if (process.env.LOG_LEVEL !== 'silent') {
+      process.stdout.write(`${block}\n`);
+    }
+    logger.info('savetik_download', {
+      platform: 'tiktok',
+      username,
+      type,
+      quality,
+      provider: 'savetik',
+      status,
+    });
+  }
+
+  function toSavetikAppError(err) {
+    if (err instanceof AppError) return err;
+    if (err && err.code) {
+      if (err.code === 'INVALID_URL') {
+        return new AppError('INVALID_URL', err.message || 'Please enter a valid TikTok URL.');
+      }
+      if (err.code === 'MEDIA_NOT_FOUND') {
+        return new AppError('MEDIA_NOT_FOUND', err.message || 'No downloadable media was found.');
+      }
+      if (err.code === 'QUALITY_UNAVAILABLE') {
+        return new AppError(
+          'QUALITY_UNAVAILABLE',
+          err.message || 'The selected quality is no longer available.'
+        );
+      }
+      if (err.code === 'PROVIDER_ERROR') {
+        return new AppError(
+          'PROVIDER_ERROR',
+          err.message || 'Unable to process this TikTok URL right now.'
+        );
+      }
+    }
+    return new AppError('PROVIDER_ERROR', 'Unable to process this TikTok URL right now.');
+  }
+
+  /**
+   * Stream media from SaveTik upstream CDN through the backend download proxy with
+   * custom filename `mdy.web.id/<username>/<random8>.<extension>` and chunked streaming.
+   */
+  async function streamSavetikProxyMedia(req, res, streamEntry) {
+    if (!streamEntry || !isAllowedUpstreamMediaUrl(streamEntry.targetUrl)) {
+      throw new AppError('PROVIDER_ERROR', 'Unable to process this TikTok URL right now.');
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60_000);
+
+    try {
+      const upstreamHeaders = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: '*/*',
+      };
+      if (req.headers.range && /^bytes=\d*-\d*$/.test(req.headers.range)) {
+        upstreamHeaders.Range = req.headers.range;
+      }
+
+      const upstream = await fetch(streamEntry.targetUrl, {
+        method: 'GET',
+        headers: upstreamHeaders,
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+
+      if (!upstream.ok || !upstream.body) {
+        logSavetikEvent({
+          username: streamEntry.username,
+          type: streamEntry.mediaKind,
+          quality: streamEntry.quality,
+          status: 'error',
+        });
+        throw new AppError('PROVIDER_ERROR', 'Unable to process this TikTok URL right now.');
+      }
+
+      const totalBytes = Number(upstream.headers.get('content-length') || 0) || null;
+      if (totalBytes && totalBytes > config.maxFileSize) {
+        try {
+          await upstream.body.cancel();
+        } catch (_) {}
+        throw new AppError('FILE_TOO_LARGE');
+      }
+
+      const nodeStream = Readable.fromWeb(upstream.body);
+      const iterator = nodeStream[Symbol.asyncIterator]();
+
+      // Peek at the first chunk so we can verify magic bytes & MIME type before sending headers
+      const firstStep = await iterator.next();
+      const firstChunk = firstStep.done ? Buffer.alloc(0) : Buffer.from(firstStep.value);
+
+      const resolved = resolveMediaExtension({
+        contentType: upstream.headers.get('content-type') || '',
+        firstChunk,
+        fallbackType: streamEntry.mediaKind,
+      });
+
+      const fileInfo = buildCustomFilename(streamEntry.username, resolved.ext);
+
+      res.statusCode = upstream.status === 206 ? 206 : 200;
+      res.setHeader('Content-Type', resolved.mime);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${fileInfo.displayFilename}"`
+      );
+      res.setHeader('X-Display-Filename', fileInfo.displayFilename);
+      res.setHeader('X-Fallback-Filename', fileInfo.fallbackFilename);
+      res.setHeader('X-Storage-Key', fileInfo.storageKey);
+      res.setHeader('Cache-Control', 'private, no-store');
+
+      if (totalBytes) {
+        res.setHeader('Content-Length', String(totalBytes));
+      }
+      const contentRange = upstream.headers.get('content-range');
+      if (contentRange) {
+        res.setHeader('Content-Range', contentRange);
+      }
+
+      if (req.method === 'HEAD') {
+        try {
+          await upstream.body.cancel();
+        } catch (_) {}
+        res.end();
+        return;
+      }
+
+      let bytesSent = 0;
+      if (firstChunk.length > 0) {
+        bytesSent += firstChunk.length;
+        if (!res.write(firstChunk)) {
+          await new Promise(resolve => res.once('drain', resolve));
+        }
+      }
+
+      while (true) {
+        const step = await iterator.next();
+        if (step.done) break;
+        const chunk = Buffer.from(step.value);
+        bytesSent += chunk.length;
+        if (bytesSent > config.maxFileSize) {
+          res.destroy();
+          return;
+        }
+        if (!res.write(chunk)) {
+          await new Promise(resolve => res.once('drain', resolve));
+        }
+      }
+
+      res.end();
+      logSavetikEvent({
+        username: fileInfo.username,
+        type: streamEntry.mediaKind,
+        quality: streamEntry.quality,
+        status: 'success',
+      });
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new AppError('PROVIDER_ERROR', 'Unable to process this TikTok URL right now.');
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  /**
+   * Handle POST /api/download:
+   *  - Without `quality`: extracts TikTok media via SaveTik and returns normalized JSON
+   *    (platform, username, type, title, thumbnail, qualities, downloads, images).
+   *  - With `quality` ('4k', 'fhd', 'hd', 'sd', 'mp3', 'photo'): validates availability and
+   *    streams the media directly with Content-Disposition `mdy.web.id/<username>/<random8>.<ext>`.
+   */
+  async function handleSavetikDownloadApi(req, res, clientHash) {
+    const rl = rateLimiter.check(`analyze:${clientHash}`, config.rateLimitAnalyze);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      throw new AppError('RATE_LIMITED');
+    }
+
+    const body = await readJsonBody(req);
+    const rawUrl = body.url;
+
+    let extracted;
+    try {
+      extracted = await activeSavetikProvider.extract(rawUrl);
+    } catch (err) {
+      const appErr = toSavetikAppError(err);
+      logSavetikEvent({
+        username: 'unknown',
+        type: 'unknown',
+        quality: body.quality || 'auto',
+        status: 'error',
+      });
+      throw appErr;
+    }
+
+    const requestedQuality =
+      body.quality !== undefined && body.quality !== null ? String(body.quality).trim() : '';
+
+    if (!requestedQuality) {
+      logSavetikEvent({
+        username: extracted.username,
+        type: extracted.type,
+        quality: extracted.defaultQuality || (extracted.type === 'photo' ? 'photo' : 'hd'),
+        status: 'success',
+      });
+      return sendJson(res, 200, extracted);
+    }
+
+    if (requestedQuality.toLowerCase() === 'zip') {
+      return await handleSavetikPhotoZipDownload(res, rawUrl);
+    }
+
+    const streamToken = activeSavetikProvider.resolveStreamTokenForRequest(
+      extracted,
+      requestedQuality,
+      body.index
+    );
+
+    if (!streamToken) {
+      throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
+    }
+
+    const streamEntry = activeSavetikProvider.registry.getStream(streamToken);
+    if (!streamEntry) {
+      throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
+    }
+
+    if (body.mode === 'json') {
+      return sendJson(res, 200, {
+        success: true,
+        platform: 'tiktok',
+        username: extracted.username,
+        type: extracted.type,
+        quality: requestedQuality.toLowerCase(),
+        url: `/api/download/stream/${streamToken}`,
+      });
+    }
+
+    return await streamSavetikProxyMedia(req, res, streamEntry);
+  }
+
+  async function handleSavetikPhotoZipDownload(res, rawUrl) {
+    let zipResult;
+    try {
+      zipResult = await activeSavetikProvider.downloadAllPhotosZip(rawUrl);
+    } catch (err) {
+      throw toSavetikAppError(err);
+    }
+
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${zipResult.displayFilename}"`
+    );
+    res.setHeader('X-Display-Filename', zipResult.displayFilename);
+    res.setHeader('X-Storage-Key', zipResult.storageKey);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Length', String(zipResult.zipBuffer.length));
+    res.end(zipResult.zipBuffer);
+
+    logSavetikEvent({
+      username: zipResult.username,
+      type: 'photo',
+      quality: 'zip',
+      status: 'success',
+    });
+  }
+
+  async function handleAccountAnalyze(req, res, clientHash) {
+    const rl = rateLimiter.check(`analyze:${clientHash}`, config.rateLimitAnalyze);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      throw new AppError('RATE_LIMITED');
+    }
+
+    const body = await readJsonBody(req);
+    const username = body.username || '';
+
+    try {
+      const profile = await activeAccountProvider.getProfile(username);
+      const posts = await activeAccountProvider.getPosts(username, {
+        limit: body.limit || 25,
+        type: body.type || 'all',
+      });
+      return sendJson(res, 200, {
+        success: true,
+        platform: 'tiktok',
+        profile,
+        posts,
+      });
+    } catch (err) {
+      if (err && err.code === 'ACCOUNT_PROVIDER_UNAVAILABLE') {
+        throw new AppError('ACCOUNT_PROVIDER_UNAVAILABLE', err.message);
+      }
+      if (err && err.code === 'INVALID_URL') {
+        throw new AppError('INVALID_URL', err.message);
+      }
+      throw toAppError(err);
+    }
+  }
+
+  async function handleAccountPack(req, res, clientHash) {
+    const rl = rateLimiter.check(`jobs:${clientHash}`, config.rateLimitJobs);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      throw new AppError('RATE_LIMITED');
+    }
+
+    const body = await readJsonBody(req);
+    const username = body.username || '';
+
+    try {
+      const pack = await activeAccountProvider.getPack(username, {
+        limit: body.limit || 25,
+        type: body.type || 'all',
+      });
+
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${pack.zipFilename}"`);
+      res.setHeader('X-Display-Filename', pack.zipFilename);
+      res.setHeader('X-Storage-Key', pack.storageKey);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Length', String(pack.zipBuffer.length));
+      res.end(pack.zipBuffer);
+    } catch (err) {
+      if (err && err.code === 'ACCOUNT_PROVIDER_UNAVAILABLE') {
+        throw new AppError('ACCOUNT_PROVIDER_UNAVAILABLE', err.message);
+      }
+      if (err && err.code === 'INVALID_URL') {
+        throw new AppError('INVALID_URL', err.message);
+      }
+      throw toAppError(err);
+    }
+  }
+
+  async function handleSavetikStreamToken(req, res, token) {
+    const streamEntry = activeSavetikProvider.registry.getStream(token);
+    if (!streamEntry) {
+      throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
+    }
+    return await streamSavetikProxyMedia(req, res, streamEntry);
+  }
+
+  async function handleSavetikThumbnailToken(req, res, token) {
+    const thumbEntry = activeSavetikProvider.registry.getThumbnail(token);
+    if (!thumbEntry || !isAllowedUpstreamMediaUrl(thumbEntry.targetUrl)) {
+      throw new AppError('NOT_FOUND');
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const upstream = await fetch(thumbEntry.targetUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        },
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      if (!upstream.ok) {
+        throw new AppError('NOT_FOUND');
+      }
+      const ct = (upstream.headers.get('content-type') || 'image/webp').toLowerCase();
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length > config.maxThumbnailBytes) {
+        throw new AppError('FILE_TOO_LARGE');
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', ct.startsWith('image/') ? ct : 'image/jpeg');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('Content-Length', String(buf.length));
+      res.end(buf);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new AppError('NOT_FOUND');
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function handleAnalyze(req, res, clientHash, requestId) {
@@ -711,6 +1116,45 @@ function createAppServer(options = {}) {
         throw new AppError('RATE_LIMITED');
       }
 
+      if (pathname === '/api/download' || pathname === '/api/v1/tiktok/download') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await handleSavetikDownloadApi(req, res, clientHash);
+      }
+
+      if (pathname === '/api/download/zip') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        const body = await readJsonBody(req);
+        return await handleSavetikPhotoZipDownload(res, body.url);
+      }
+
+      if (pathname === '/api/account/analyze') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await handleAccountAnalyze(req, res, clientHash);
+      }
+
+      if (pathname === '/api/pack') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await handleAccountPack(req, res, clientHash);
+      }
+
+      const savetikStreamMatch = pathname.match(/^\/api\/download\/stream\/([^/]+)$/);
+      if (savetikStreamMatch) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          throw new AppError('METHOD_NOT_ALLOWED');
+        }
+        const token = decodeURIComponent(savetikStreamMatch[1]);
+        return await handleSavetikStreamToken(req, res, token);
+      }
+
+      const savetikThumbMatch = pathname.match(/^\/api\/download\/thumb\/([^/]+)$/);
+      if (savetikThumbMatch) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          throw new AppError('METHOD_NOT_ALLOWED');
+        }
+        const token = decodeURIComponent(savetikThumbMatch[1]);
+        return await handleSavetikThumbnailToken(req, res, token);
+      }
+
       if (pathname === '/api/v1/health') {
         if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
         return handleHealth(req, res);
@@ -721,7 +1165,7 @@ function createAppServer(options = {}) {
         return handleSources(req, res);
       }
 
-      if (pathname === '/api/v1/analyze') {
+      if (pathname === '/api/v1/analyze' || pathname === '/api/analyze') {
         if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
         return await handleAnalyze(req, res, clientHash, requestId);
       }
@@ -797,6 +1241,7 @@ function createAppServer(options = {}) {
     mediaWorker,
     cleanupWorker,
     rateLimiter,
+    savetikProvider: activeSavetikProvider,
     close,
   };
 }

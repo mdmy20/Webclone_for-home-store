@@ -101,6 +101,84 @@
           </div>
         </div>
 
+        <!-- TIKTOK SAVETIK WORKSPACE -->
+        <div class="surface-card media-workspace hidden" id="tiktokWorkspace" aria-live="polite">
+          <div class="media-summary">
+            <div class="media-thumb-wrap" id="ttThumbWrap">
+              <img id="ttThumbImg" class="media-thumb hidden" alt="TikTok thumbnail" />
+              <div class="media-thumb-fallback" id="ttThumbFallback" aria-hidden="true">
+                <span class="fallback-glyph">▶</span>
+              </div>
+            </div>
+
+            <div class="media-meta">
+              <div class="media-meta-top">
+                <span class="source-indicator" id="ttPlatformLabel">● TikTok</span>
+                <span class="source-max-badge" id="ttFoundBadge">Video found</span>
+              </div>
+              <h2 class="media-title" id="ttUsernameDisplay">@odreyyysss</h2>
+              <p class="media-author" id="ttTitleDisplay">TikTok Media</p>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- VIDEO QUALITY SELECTOR (4K / FHD / HD / SD) -->
+          <div class="selector-grid" id="ttVideoSection">
+            <div class="selector-block" id="ttQualityBlock">
+              <div class="selector-header">
+                <label class="selector-label">Download Quality</label>
+                <span class="selector-hint" id="ttQualityHint">Available source qualities</span>
+              </div>
+              <div class="quality-grid" id="ttQualityOptions" role="radiogroup" aria-label="TikTok Download Quality"></div>
+            </div>
+
+            <div class="ready-actions" id="ttVideoActions">
+              <button type="button" class="btn-primary download-cta" id="ttDownloadSelectedBtn">
+                Download Video
+              </button>
+              <button type="button" class="btn-secondary hidden" id="ttDownloadHdBtn">
+                Download HD
+              </button>
+              <button type="button" class="btn-secondary hidden" id="ttDownloadNormalBtn">
+                Download MP4
+              </button>
+              <button type="button" class="btn-secondary hidden" id="ttDownloadMp3Btn">
+                Download MP3
+              </button>
+            </div>
+          </div>
+
+          <!-- PHOTO / SLIDESHOW SECTION -->
+          <div class="selector-grid hidden" id="ttPhotoSection">
+            <div class="selector-block">
+              <div class="selector-header">
+                <label class="selector-label">Photos &amp; Audio</label>
+                <span class="selector-hint" id="ttPhotoCountHint">Slideshow images</span>
+              </div>
+              <div class="quality-grid" id="ttPhotoButtons"></div>
+            </div>
+          </div>
+
+          <!-- DOWNLOAD STREAM STATUS / CUSTOM FILENAME BANNER -->
+          <div class="ready-banner hidden" id="ttDownloadStatusBanner" style="margin-top: 16px;">
+            <div class="ready-status-line">
+              <span class="ready-dot" id="ttStatusDot" aria-hidden="true"></span>
+              <span class="ready-label" id="ttStatusLabel">DOWNLOAD COMPLETE</span>
+            </div>
+            <div class="file-details-grid" style="margin-bottom: 0;">
+              <div class="file-detail-item">
+                <span class="detail-key">Custom Filename</span>
+                <span class="detail-val mono" id="ttLastFilename">mdy.web.id/username/random.mp4</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Storage Key</span>
+                <span class="detail-val mono" id="ttLastStorageKey">downloads/username/random.mp4</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- ANALYZED MEDIA WORKSPACE (Progressive Disclosure) -->
         <div class="surface-card media-workspace hidden" id="mediaWorkspace">
           <div class="media-summary">
@@ -212,6 +290,59 @@
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+        <!-- TIKTOK ACCOUNT PACK DOWNLOADER (Liquid Glass Card) -->
+        <div class="surface-card account-pack-card" id="accountPackCard" style="margin-top: 20px;">
+          <div class="selector-header" style="margin-bottom: 12px;">
+            <div>
+              <span class="source-indicator">● TikTok Account Pack</span>
+              <h2 class="media-title" style="margin-top: 4px;">Download Account Media Pack (.ZIP)</h2>
+            </div>
+            <span class="source-max-badge">BATCH ZIP</span>
+          </div>
+
+          <form class="url-form" id="accountPackForm" novalidate style="margin-bottom: 14px;">
+            <div class="url-input-group">
+              <input
+                type="text"
+                id="accountUsernameInput"
+                class="url-input"
+                name="username"
+                placeholder="@username (e.g. @odreyyysss)"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-label="TikTok @username"
+              />
+              <button type="submit" class="btn-secondary" id="analyzeAccountBtn">
+                Analyze Account
+              </button>
+            </div>
+          </form>
+
+          <div class="account-pack-controls">
+            <div class="selector-block">
+              <span class="selector-label">Content Type</span>
+              <div class="segmented-control" id="accountTypeOptions" role="radiogroup" aria-label="Account content type">
+                <button type="button" class="option-btn" data-pack-type="videos"><span>Videos</span></button>
+                <button type="button" class="option-btn" data-pack-type="photos"><span>Photos</span></button>
+                <button type="button" class="option-btn selected" data-pack-type="all"><span>All</span></button>
+              </div>
+            </div>
+            <div class="selector-block">
+              <span class="selector-label">Pack Limit</span>
+              <div class="quality-grid" id="accountLimitOptions" role="radiogroup" aria-label="Account pack limit">
+                <button type="button" class="option-btn" data-pack-limit="10"><span>10</span><span class="option-badge">POSTS</span></button>
+                <button type="button" class="option-btn selected" data-pack-limit="25"><span>25</span><span class="option-badge">POSTS</span></button>
+                <button type="button" class="option-btn" data-pack-limit="50"><span>50</span><span class="option-badge">POSTS</span></button>
+                <button type="button" class="option-btn" data-pack-limit="100"><span>100</span><span class="option-badge">MAX</span></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="ready-banner hidden" id="accountPackResult" style="margin-top: 14px;">
+            <p class="status-subtitle" id="accountPackStatusText">Ready to analyze account.</p>
           </div>
         </div>
       </section>

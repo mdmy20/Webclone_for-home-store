@@ -1,0 +1,1384 @@
+'use strict';
+
+/**
+ * SaveTik Provider (/providers/savetik)
+ *
+ * Implements server-side TikTok extraction via https://savetik.co/api/ajaxSearch:
+ *  - SavetikProvider
+ *      ├── extract()
+ *      ├── parseResponse()
+ *      ├── parseVideo()
+ *      ├── parsePhoto()
+ *      ├── parseAudio()
+ *      └── getDownloadLinks()
+ *  - Quality normalizer (4K / FHD / HD / SD) with real FFmpeg stream probing
+ *  - Cryptographically secure 8-char random filename generator:
+ *      display:  mdy.web.id/<username>/<random8>.<ext>
+ *      storage:  downloads/<username>/<random8>.<ext>
+ *      fallback: mdy.web.id-<username>-<random8>.<ext>
+ *  - Short-TTL extraction cache & opaque proxy stream token store (never leaks SaveTik URLs)
+ */
+
+const crypto = require('node:crypto');
+const path = require('node:path');
+const { isBlockedIp, isBlockedHostname } = require('../../security');
+const { detectToolchain, runProcess } = require('../../tooling');
+const { createZipArchive, sanitizeZipEntryPath } = require('../../zip');
+
+const SAVETIK_API_URL = 'https://savetik.co/api/ajaxSearch';
+const BRIDGE_SCRIPT_PATH = path.join(__dirname, 'savetik_bridge.py');
+
+const ALLOWED_TIKTOK_HOSTS = new Set([
+  'tiktok.com',
+  'www.tiktok.com',
+  'vm.tiktok.com',
+  'vt.tiktok.com',
+  'm.tiktok.com',
+]);
+
+const ALLOWED_UPSTREAM_MEDIA_HOSTS = [
+  'snapcdn.app',
+  'dl.snapcdn.app',
+  'tik-cdn.com',
+  'tokcdn.com',
+  'tiktokcdn.com',
+  'tiktokcdn-us.com',
+  'tiktokcdn-eu.com',
+  'tiktokv.com',
+  'musical.ly',
+  'ibyteimg.com',
+  'ibytedtos.com',
+  'byteoversea.com',
+  'ttwstatic.com',
+];
+
+const QUALITY_PRIORITY = ['4k', '2k', 'fhd', 'hd', 'sd'];
+
+const MIME_TO_EXT = {
+  'video/mp4': 'mp4',
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+const EXT_TO_MIME = {
+  mp4: 'video/mp4',
+  mp3: 'audio/mpeg',
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+
+const RANDOM_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+/**
+ * Decode HTML entities (&amp;, &#x2B;, &nbsp;, etc.) inside parsed attributes/text.
+ */
+function decodeHtmlEntities(str) {
+  if (!str || typeof str !== 'string') return '';
+  return str
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(Number.parseInt(dec, 10)));
+}
+
+/**
+ * Strip HTML tags and collapse whitespace.
+ */
+function stripHtmlTags(str) {
+  return decodeHtmlEntities(String(str || '').replace(/<[^>]*>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Sanitize TikTok username strictly according to Section 6:
+ * Only allow a-z, A-Z, 0-9, underscore (_), and dot (.) when not leading/trailing/consecutive.
+ * Strip /, :, *, ?, ", <, >, |, @, and never allow raw URLs.
+ */
+function sanitizeTikTokUsername(rawUsername) {
+  if (!rawUsername || typeof rawUsername !== 'string') {
+    return 'tiktok_user';
+  }
+  let cleaned = rawUsername.trim();
+  // Never allow URLs in username
+  cleaned = cleaned.replace(/^https?:\/\/[^\s/]+/i, '');
+  cleaned = cleaned.replace(/^@+/, '');
+  // Keep only a-z, A-Z, 0-9, _, .
+  cleaned = cleaned
+    .replace(/[^a-zA-Z0-9_.]/g, '')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^\.+|\.+$/g, '')
+    .slice(0, 64);
+
+  return cleaned || 'tiktok_user';
+}
+
+/**
+ * Extract TikTok username from a TikTok URL if present.
+ */
+function extractTikTokUsername(urlOrString) {
+  try {
+    const parsed = typeof urlOrString === 'string' ? new URL(urlOrString) : urlOrString;
+    const match = parsed.pathname.match(/\/@([^/?#]+)/);
+    if (match && match[1]) {
+      return sanitizeTikTokUsername(decodeURIComponent(match[1]));
+    }
+  } catch (_) {}
+  return null;
+}
+
+/**
+ * Validate that a URL is a legitimate, safe TikTok URL on an allowed TikTok domain.
+ * Throws `{ code: 'INVALID_URL', status: 400, message: 'Please enter a valid TikTok URL.' }` on failure.
+ */
+function validateTikTokUrl(rawUrl) {
+  const invalidError = () => {
+    const err = new Error('Please enter a valid TikTok URL.');
+    err.code = 'INVALID_URL';
+    err.status = 400;
+    return err;
+  };
+
+  if (typeof rawUrl !== 'string') throw invalidError();
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\u0000-\u0020\u007f]/.test(trimmed)) {
+    throw invalidError();
+  }
+
+  // Block obfuscated IP notations immediately
+  const rawHostMatch = trimmed.match(/^https?:\/\/(?:[^/@]+@)?([^/:?#]+)/i);
+  if (rawHostMatch) {
+    const preHost = rawHostMatch[1].toLowerCase();
+    if (/^(0x[0-9a-f]+|\d+)$/i.test(preHost)) {
+      throw invalidError();
+    }
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch (_) {
+    throw invalidError();
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw invalidError();
+  }
+  if (parsed.username || parsed.password) {
+    throw invalidError();
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  if (!host || !ALLOWED_TIKTOK_HOSTS.has(host)) {
+    throw invalidError();
+  }
+
+  // Require a non-empty path (not just https://www.tiktok.com/)
+  const pathClean = parsed.pathname.replace(/\/+$/, '');
+  if (!pathClean || pathClean === '') {
+    throw invalidError();
+  }
+
+  // Strip tracking query params while preserving canonical URL
+  parsed.hash = '';
+  for (const key of [...parsed.searchParams.keys()]) {
+    parsed.searchParams.delete(key);
+  }
+
+  const isPhotoUrl = /\/photo\/(\d+)/i.test(parsed.pathname);
+  const isVideoUrl = /\/video\/(\d+)/i.test(parsed.pathname);
+  const isShortUrl = host === 'vm.tiktok.com' || host === 'vt.tiktok.com' || /^\/t\/[A-Za-z0-9]+/.test(parsed.pathname);
+
+  if (!isPhotoUrl && !isVideoUrl && !isShortUrl) {
+    throw invalidError();
+  }
+
+  const username = extractTikTokUsername(parsed);
+  const normalizedUrl = parsed.toString();
+  const urlHash = crypto.createHash('sha256').update(normalizedUrl).digest('hex');
+
+  return {
+    normalizedUrl,
+    urlHash,
+    hostname: host,
+    username,
+    contentTypeHint: isPhotoUrl ? 'photo' : 'video',
+    isShortUrl,
+  };
+}
+
+/**
+ * Validate that an upstream CDN URL returned by SaveTik is safe to stream (prevents SSRF / open proxy).
+ */
+function isAllowedUpstreamMediaUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    if (!host || isBlockedHostname(host, false)) return false;
+    return ALLOWED_UPSTREAM_MEDIA_HOSTS.some(
+      domain => host === domain || host.endsWith(`.${domain}`)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Generate a cryptographically secure 8-character alphanumeric string ([A-Za-z0-9]).
+ * Guaranteed to mix uppercase, lowercase, and digits (e.g. a8Kx92Lm, Q7pN4zRt).
+ */
+function generateRandomId8() {
+  for (let attempt = 0; attempt < 16; attempt += 1) {
+    let out = '';
+    for (let i = 0; i < 8; i += 1) {
+      out += RANDOM_ALPHABET[crypto.randomInt(0, RANDOM_ALPHABET.length)];
+    }
+    if (/[A-Z]/.test(out) && /[a-z]/.test(out) && /[0-9]/.test(out)) {
+      return out;
+    }
+  }
+  // Deterministic fallback of 8 random chars if 16 draws somehow missed one class
+  let fallback = '';
+  for (let i = 0; i < 8; i += 1) {
+    fallback += RANDOM_ALPHABET[crypto.randomInt(0, RANDOM_ALPHABET.length)];
+  }
+  return fallback;
+}
+
+/**
+ * Determine canonical extension & MIME from Content-Type header and/or file magic bytes.
+ * Never uses user input or query strings.
+ */
+function resolveMediaExtension({ contentType = '', firstChunk = null, fallbackType = 'video' } = {}) {
+  const cleanCt = String(contentType || '').split(';')[0].trim().toLowerCase();
+
+  if (MIME_TO_EXT[cleanCt]) {
+    const ext = MIME_TO_EXT[cleanCt];
+    return { ext, mime: EXT_TO_MIME[ext] };
+  }
+
+  // Magic-byte inspection on first chunk
+  if (Buffer.isBuffer(firstChunk) && firstChunk.length >= 12) {
+    // MP4: 'ftyp' at offset 4..8
+    if (firstChunk.subarray(4, 8).toString('ascii') === 'ftyp') {
+      return { ext: 'mp4', mime: 'video/mp4' };
+    }
+    // MP3: 'ID3' or MPEG sync word
+    if (
+      (firstChunk[0] === 0x49 && firstChunk[1] === 0x44 && firstChunk[2] === 0x33) ||
+      (firstChunk[0] === 0xff && (firstChunk[1] & 0xe0) === 0xe0)
+    ) {
+      return { ext: 'mp3', mime: 'audio/mpeg' };
+    }
+    // JPEG: FF D8 FF
+    if (firstChunk[0] === 0xff && firstChunk[1] === 0xd8 && firstChunk[2] === 0xff) {
+      return { ext: 'jpg', mime: 'image/jpeg' };
+    }
+    // PNG: 89 50 4E 47
+    if (
+      firstChunk[0] === 0x89 &&
+      firstChunk[1] === 0x50 &&
+      firstChunk[2] === 0x4e &&
+      firstChunk[3] === 0x47
+    ) {
+      return { ext: 'png', mime: 'image/png' };
+    }
+    // WEBP: 'RIFF'....'WEBP'
+    if (
+      firstChunk.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      firstChunk.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return { ext: 'webp', mime: 'image/webp' };
+    }
+  }
+
+  if (fallbackType === 'audio' || fallbackType === 'mp3') {
+    return { ext: 'mp3', mime: 'audio/mpeg' };
+  }
+  if (fallbackType === 'photo' || fallbackType === 'image') {
+    return { ext: 'jpg', mime: 'image/jpeg' };
+  }
+  return { ext: 'mp4', mime: 'video/mp4' };
+}
+
+/**
+ * Build custom filenames required by Sections 4, 5, 6, 7, 15, 28:
+ *  - displayFilename:  mdy.web.id/<username>/<random8>.<ext>
+ *  - storageKey:       downloads/<username>/<random8>.<ext>
+ *  - fallbackFilename: mdy.web.id-<username>-<random8>.<ext>
+ */
+function buildCustomFilename(username, ext, explicitRandomId = null) {
+  const safeUser = sanitizeTikTokUsername(username);
+  const safeExt = Object.prototype.hasOwnProperty.call(EXT_TO_MIME, ext) ? ext : 'mp4';
+  const randomId = explicitRandomId && /^[A-Za-z0-9]{8}$/.test(explicitRandomId)
+    ? explicitRandomId
+    : generateRandomId8();
+
+  return {
+    username: safeUser,
+    randomId,
+    extension: safeExt,
+    displayFilename: `mdy.web.id/${safeUser}/${randomId}.${safeExt}`,
+    storageKey: `downloads/${safeUser}/${randomId}.${safeExt}`,
+    fallbackFilename: `mdy.web.id-${safeUser}-${randomId}.${safeExt}`,
+  };
+}
+
+/**
+ * Normalize quality strings / resolutions into canonical internal format (Section 22):
+ *  - 2160p / 2160 / 4K / UHD      -> { label: '4K',  resolution: '2160p', quality: '4k' }
+ *  - 1080p / 1080 / Full HD / FHD -> { label: 'FHD', resolution: '1080p', quality: 'fhd' }
+ *  - 720p  / 720  / HD            -> { label: 'HD',  resolution: '720p',  quality: 'hd' }
+ *  - 480p  / 480  / SD            -> { label: 'SD',  resolution: '480p',  quality: 'sd' }
+ *
+ * Notice: If only a generic label (e.g. "HD" or "SD") is known without a probed or explicit
+ * numeric resolution, `resolution` is only populated when known or when canonical mapping applies.
+ */
+function normalizeQuality(rawInput, probedHeight = null, probedWidth = null) {
+  // 1. If real video dimensions were probed from the stream, use the true resolution!
+  if (Number.isFinite(probedHeight) && probedHeight > 0) {
+    const h = Number(probedHeight);
+    const w = Number(probedWidth) || h;
+    const shortSide = Math.min(h, w);
+    const longSide = Math.max(h, w);
+
+    if (shortSide >= 2160 || (longSide >= 3840 && shortSide >= 1600)) {
+      return { quality: '4k', label: '4K', resolution: '2160p' };
+    }
+    if (shortSide >= 1440 || (longSide >= 2560 && shortSide >= 1200)) {
+      return { quality: '2k', label: '2K', resolution: '1440p' };
+    }
+    if (shortSide >= 1080 || (longSide >= 1920 && shortSide >= 800)) {
+      return { quality: 'fhd', label: 'FHD', resolution: '1080p' };
+    }
+    if (shortSide >= 720 || (longSide >= 1280 && shortSide >= 540)) {
+      return { quality: 'hd', label: 'HD', resolution: '720p' };
+    }
+    return { quality: 'sd', label: 'SD', resolution: '480p' };
+  }
+
+  // 2. Otherwise parse raw provider label / height token
+  const text = String(rawInput || '').trim();
+  const lower = text.toLowerCase();
+
+  if (/\b(2160p?|4k|uhd|ultra\s*hd)\b/i.test(lower)) {
+    return { quality: '4k', label: '4K', resolution: '2160p' };
+  }
+  if (/\b(1440p?|2k|qhd)\b/i.test(lower)) {
+    return { quality: '2k', label: '2K', resolution: '1440p' };
+  }
+  if (/\b(1080p?|fhd|full\s*hd)\b/i.test(lower)) {
+    return { quality: 'fhd', label: 'FHD', resolution: '1080p' };
+  }
+  if (/\b(720p?|hd)\b/i.test(lower)) {
+    return {
+      quality: 'hd',
+      label: 'HD',
+      resolution: /720/.test(lower) ? '720p' : '720p',
+    };
+  }
+  if (/\b(576p?|540p?|480p?|360p?|sd|mp4\s*\[\d+\]|normal|standard)\b/i.test(lower) || lower === 'mp4') {
+    return {
+      quality: 'sd',
+      label: 'SD',
+      resolution: /480/.test(lower) ? '480p' : '480p',
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Select the smart default quality from available qualities: 4K > FHD > HD > SD (Section 25).
+ */
+function selectSmartDefaultQuality(qualities) {
+  if (!Array.isArray(qualities) || qualities.length === 0) return null;
+  for (const tier of QUALITY_PRIORITY) {
+    const found = qualities.find(q => q.quality === tier && q.available);
+    if (found) return found.quality;
+  }
+  return qualities[0].quality;
+}
+
+/**
+ * Decode JWT payload inside a snapcdn URL (`https://dl.snapcdn.app/get?token=<jwt>`) if present.
+ */
+function decodeSnapCdnTokenPayload(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const token = u.searchParams.get('token');
+    if (!token) return null;
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const payloadJson = Buffer.from(parts[1], 'base64url').toString('utf8');
+    return JSON.parse(payloadJson);
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Probe the actual resolution of a remote video URL using FFmpeg header inspection.
+ */
+async function probeRemoteVideoDimensions(videoUrl, timeoutMs = 12_000) {
+  const tools = detectToolchain();
+  if (!tools.ffmpeg) return null;
+
+  try {
+    const res = await runProcess(
+      tools.ffmpeg.cmd,
+      ['-hide_banner', '-probesize', '250000', '-analyzeduration', '500000', '-i', videoUrl],
+      { timeoutMs }
+    );
+    const info = `${res.stderr || ''}\n${res.stdout || ''}`;
+    const dim = info.match(/Stream\s+#\d+:\d+[^\r\n]*Video:[^\r\n]*?,\s*(\d{2,5})x(\d{2,5})\b/);
+    if (!dim) return null;
+    return {
+      width: Number.parseInt(dim[1], 10),
+      height: Number.parseInt(dim[2], 10),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * In-memory short-TTL cache & proxy stream registry.
+ */
+class SavetikStreamRegistry {
+  constructor(ttlMs = 15 * 60 * 1000) {
+    this.ttlMs = ttlMs;
+    this.streams = new Map(); // token -> { targetUrl, username, mediaKind, quality, createdAt, expiresAt }
+    this.thumbs = new Map();  // token -> { targetUrl, createdAt, expiresAt }
+  }
+
+  registerStream({ targetUrl, username, mediaKind = 'video', quality = 'hd' }) {
+    this.prune();
+    const token = crypto.randomBytes(18).toString('base64url');
+    const now = Date.now();
+    this.streams.set(token, {
+      token,
+      targetUrl,
+      username: sanitizeTikTokUsername(username),
+      mediaKind,
+      quality,
+      createdAt: now,
+      expiresAt: now + this.ttlMs,
+    });
+    return token;
+  }
+
+  getStream(token) {
+    this.prune();
+    const entry = this.streams.get(token);
+    if (!entry) return null;
+    if (Date.now() >= entry.expiresAt) {
+      this.streams.delete(token);
+      return null;
+    }
+    return entry;
+  }
+
+  registerThumbnail(targetUrl) {
+    if (!targetUrl) return null;
+    this.prune();
+    const token = crypto.randomBytes(16).toString('base64url');
+    const now = Date.now();
+    this.thumbs.set(token, {
+      token,
+      targetUrl,
+      createdAt: now,
+      expiresAt: now + this.ttlMs,
+    });
+    return token;
+  }
+
+  getThumbnail(token) {
+    this.prune();
+    const entry = this.thumbs.get(token);
+    if (!entry) return null;
+    if (Date.now() >= entry.expiresAt) {
+      this.thumbs.delete(token);
+      return null;
+    }
+    return entry;
+  }
+
+  prune() {
+    const now = Date.now();
+    for (const [k, v] of this.streams.entries()) {
+      if (now >= v.expiresAt) this.streams.delete(k);
+    }
+    for (const [k, v] of this.thumbs.entries()) {
+      if (now >= v.expiresAt) this.thumbs.delete(k);
+    }
+  }
+}
+
+/**
+ * SavetikProvider — Modular provider for TikTok extraction via SaveTik.
+ */
+class SavetikProvider {
+  constructor(options = {}) {
+    this.endpoint = options.endpoint || SAVETIK_API_URL;
+    this.cacheTtlMs = options.cacheTtlMs || 3 * 60 * 1000; // 3 minutes TTL (Section 18)
+    this.probeDimensions = options.probeDimensions !== false;
+    this.httpRequester = options.httpRequester || null; // Injectable for unit tests
+    this.cache = new Map(); // urlHash -> { data, expiresAt }
+    this.registry = options.registry || new SavetikStreamRegistry();
+  }
+
+  /**
+   * DownloaderProvider interface methods:
+   *  - canHandle(url)
+   *  - getMetadata(result)
+   *  - getMedia(result)
+   *  - getQualities(result)
+   */
+  canHandle(rawUrl) {
+    try {
+      validateTikTokUrl(rawUrl);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  getMetadata(result) {
+    if (!result || typeof result !== 'object') return null;
+    return {
+      platform: result.platform || 'tiktok',
+      username: result.username || 'tiktok_user',
+      type: result.type || 'video',
+      title: result.title || 'TikTok Media',
+      thumbnail: result.thumbnail || null,
+    };
+  }
+
+  getMedia(result) {
+    if (!result || typeof result !== 'object') return null;
+    return {
+      type: result.type || 'video',
+      qualities: Array.isArray(result.qualities) ? result.qualities : [],
+      images: Array.isArray(result.images) ? result.images : [],
+      audio: result.audio || {
+        available: Boolean(result.downloads && result.downloads.mp3),
+        url: (result.downloads && result.downloads.mp3) || null,
+      },
+      downloads: result.downloads || {},
+    };
+  }
+
+  getQualities(result) {
+    return result && Array.isArray(result.qualities) ? result.qualities : [];
+  }
+
+  /**
+   * Main entry point: validate TikTok URL, check short-TTL cache, call SaveTik,
+   * parse HTML response, probe real video qualities, and return normalized internal structure.
+   */
+  async extract(rawUrl, options = {}) {
+    // 1. Validate URL security & TikTok domain BEFORE cache lookup (Section 18)
+    let validated = validateTikTokUrl(rawUrl);
+
+    // 2. If short URL (vm.tiktok.com / vt.tiktok.com) without username, resolve redirect first
+    if (!validated.username && validated.isShortUrl && !this.httpRequester) {
+      const resolvedUrl = await this.resolveShortUrl(validated.normalizedUrl);
+      if (resolvedUrl) {
+        validated = validateTikTokUrl(resolvedUrl);
+      }
+    }
+
+    const now = Date.now();
+    if (!options.bypassCache) {
+      const cached = this.cache.get(validated.urlHash);
+      if (cached && cached.expiresAt > now) {
+        return cached.data;
+      }
+    }
+
+    // 3. Call https://savetik.co/api/ajaxSearch from backend
+    const rawJson = await this.callSavetikApi(validated.normalizedUrl);
+
+    // 4. Parse SaveTik JSON + embedded HTML
+    const parsed = await this.parseResponse(rawJson, {
+      normalizedUrl: validated.normalizedUrl,
+      username: validated.username || 'tiktok_user',
+      contentTypeHint: validated.contentTypeHint,
+    });
+
+    // 5. Build internal response with proxied URLs (zero SaveTik URLs exposed to frontend)
+    const result = this.getDownloadLinks(parsed, {
+      normalizedUrl: validated.normalizedUrl,
+      username: parsed.username || validated.username || 'tiktok_user',
+    });
+
+    // Store in short-TTL extraction cache
+    this.cache.set(validated.urlHash, {
+      data: result,
+      expiresAt: Date.now() + this.cacheTtlMs,
+    });
+
+    return result;
+  }
+
+  /**
+   * Resolve short TikTok redirect URLs (vm.tiktok.com / vt.tiktok.com) to extract @username.
+   */
+  async resolveShortUrl(shortUrl) {
+    const tools = detectToolchain();
+    if (!tools.pythonBin) return null;
+    try {
+      const res = await runProcess(
+        tools.pythonBin,
+        [BRIDGE_SCRIPT_PATH, 'resolve', shortUrl, '10'],
+        { timeoutMs: 12_000 }
+      );
+      if (res.code !== 0 || !res.stdout) return null;
+      const parsed = JSON.parse(res.stdout.trim());
+      if (parsed && parsed.ok && parsed.finalUrl) {
+        return parsed.finalUrl;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /**
+   * Perform POST https://savetik.co/api/ajaxSearch with required headers & form body.
+   */
+  async callSavetikApi(tiktokUrl) {
+    const providerError = () => {
+      const err = new Error('Unable to process this TikTok URL right now.');
+      err.code = 'PROVIDER_ERROR';
+      err.status = 502;
+      return err;
+    };
+
+    if (typeof this.httpRequester === 'function') {
+      try {
+        return await this.httpRequester(tiktokUrl, {
+          endpoint: this.endpoint,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'X-Requested-With': 'XMLHttpRequest',
+            Origin: 'https://savetik.co',
+            Referer: 'https://savetik.co/en2',
+          },
+          body: new URLSearchParams({ q: tiktokUrl, lang: 'en', cftoken: '' }).toString(),
+        });
+      } catch (err) {
+        if (err && err.code) throw err;
+        throw providerError();
+      }
+    }
+
+    const tools = detectToolchain();
+    if (!tools.pythonBin) {
+      throw providerError();
+    }
+
+    const res = await runProcess(
+      tools.pythonBin,
+      [BRIDGE_SCRIPT_PATH, 'extract', tiktokUrl, '20'],
+      { timeoutMs: 25_000 }
+    );
+
+    if (res.timedOut || res.code !== 0 || !res.stdout.trim()) {
+      throw providerError();
+    }
+
+    let bridgePayload;
+    try {
+      bridgePayload = JSON.parse(res.stdout.trim());
+    } catch (_) {
+      throw providerError();
+    }
+
+    if (!bridgePayload || !bridgePayload.ok || !bridgePayload.response) {
+      throw providerError();
+    }
+
+    return bridgePayload.response;
+  }
+
+  /**
+   * Parse the top-level JSON returned by SaveTik (`{ status: "ok", data: "<html...>" }`).
+   */
+  async parseResponse(rawJson, context = {}) {
+    if (!rawJson || typeof rawJson !== 'object') {
+      const err = new Error('Unable to process this TikTok URL right now.');
+      err.code = 'PROVIDER_ERROR';
+      err.status = 502;
+      throw err;
+    }
+
+    if (rawJson.status && rawJson.status !== 'ok') {
+      const err = new Error('No downloadable media was found.');
+      err.code = 'MEDIA_NOT_FOUND';
+      err.status = 404;
+      throw err;
+    }
+
+    const html = typeof rawJson.data === 'string' ? rawJson.data : '';
+    if (!html.trim()) {
+      const err = new Error('No downloadable media was found.');
+      err.code = 'MEDIA_NOT_FOUND';
+      err.status = 404;
+      throw err;
+    }
+
+    // Extract title & thumbnail with flexible selectors
+    const titleMatch =
+      html.match(/<div[^>]+class=["'][^"']*content[^"']*["'][^>]*>[\s\S]*?<h3[^>]*>([\s\S]*?)<\/h3>/i) ||
+      html.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i) ||
+      html.match(/<div[^>]+class=["'][^"']*title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+
+    const title = titleMatch ? stripHtmlTags(titleMatch[1]) || 'TikTok Media' : 'TikTok Media';
+
+    const thumbMatch =
+      html.match(/<div[^>]+class=["'][^"']*image-tik[^"']*["'][^>]*>[\s\S]*?<img[^>]+src=["']([^"']+)["']/i) ||
+      html.match(/<div[^>]+class=["'][^"']*thumbnail[^"']*["'][^>]*>[\s\S]*?<img[^>]+src=["']([^"']+)["']/i) ||
+      html.match(/<video[^>]+poster=["']([^"']+)["']/i);
+
+    const thumbnail = thumbMatch ? decodeHtmlEntities(thumbMatch[1].trim()) : null;
+
+    // Extract username from HTML if not already extracted from URL
+    let username = context.username;
+    if (!username || username === 'tiktok_user') {
+      const htmlUserMatch = html.match(/@([a-zA-Z0-9_.]{2,40})/);
+      if (htmlUserMatch) {
+        username = sanitizeTikTokUsername(htmlUserMatch[1]);
+      }
+    }
+    username = sanitizeTikTokUsername(username || 'tiktok_user');
+
+    const audioInfo = this.parseAudio(html, context);
+    const photoInfo = this.parsePhoto(html, context);
+
+    const isPhoto =
+      context.contentTypeHint === 'photo' ||
+      photoInfo.images.length > 0;
+
+    if (isPhoto) {
+      if (photoInfo.images.length === 0 && !audioInfo.mp3Url && !photoInfo.slideshowUrl) {
+        const err = new Error('No downloadable media was found.');
+        err.code = 'MEDIA_NOT_FOUND';
+        err.status = 404;
+        throw err;
+      }
+      return {
+        type: 'photo',
+        username,
+        title,
+        thumbnail: thumbnail || photoInfo.images[0] || null,
+        images: photoInfo.images,
+        slideshowUrl: photoInfo.slideshowUrl || null,
+        mp3Url: audioInfo.mp3Url || null,
+        qualities: [],
+        videoLinks: {},
+      };
+    }
+
+    const videoInfo = await this.parseVideo(html, context);
+    if (videoInfo.qualities.length === 0 && !audioInfo.mp3Url) {
+      const err = new Error('No downloadable media was found.');
+      err.code = 'MEDIA_NOT_FOUND';
+      err.status = 404;
+      throw err;
+    }
+
+    return {
+      type: 'video',
+      username,
+      title,
+      thumbnail,
+      images: [],
+      slideshowUrl: null,
+      mp3Url: audioInfo.mp3Url || null,
+      qualities: videoInfo.qualities,
+      videoLinks: videoInfo.videoLinks,
+    };
+  }
+
+  /**
+   * Extract all anchor download links from SaveTik HTML with flexible fallback selectors.
+   */
+  extractAnchorCandidates(html) {
+    const anchors = [];
+    const anchorRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+    let match;
+    while ((match = anchorRegex.exec(html)) !== null) {
+      const attrs = match[1] || '';
+      const innerHtml = match[2] || '';
+      const text = stripHtmlTags(innerHtml);
+
+      const hrefMatch = attrs.match(/\bhref=["']([^"']+)["']/i);
+      const href = hrefMatch ? decodeHtmlEntities(hrefMatch[1].trim()) : '';
+
+      const titleAttrMatch = attrs.match(/\btitle=["']([^"']+)["']/i);
+      const titleAttr = titleAttrMatch ? decodeHtmlEntities(titleAttrMatch[1].trim()) : '';
+
+      const classMatch = attrs.match(/\bclass=["']([^"']+)["']/i);
+      const className = classMatch ? classMatch[1] : '';
+
+      const idMatch = attrs.match(/\bid=["']([^"']+)["']/i);
+      const id = idMatch ? idMatch[1] : '';
+
+      const dataAudioMatch = attrs.match(/\bdata-audioUrl=["']([^"']+)["']/i);
+      const dataAudioUrl = dataAudioMatch ? decodeHtmlEntities(dataAudioMatch[1].trim()) : null;
+
+      const dataImageMatch = attrs.match(/\bdata-imageData=["']([^"']+)["']/i);
+      const dataImageData = dataImageMatch ? decodeHtmlEntities(dataImageMatch[1].trim()) : null;
+
+      anchors.push({
+        href,
+        text,
+        titleAttr,
+        className,
+        id,
+        dataAudioUrl,
+        dataImageData,
+      });
+    }
+    return anchors;
+  }
+
+  /**
+   * Parse video download links (4K, FHD, HD, SD / Normal) from SaveTik HTML.
+   */
+  async parseVideo(html, context = {}) {
+    const anchors = this.extractAnchorCandidates(html);
+    const rawCandidates = [];
+
+    for (const a of anchors) {
+      if (!a.href || a.href === '#' || a.href === '/') continue;
+      if (/tiktokio\.to|Download TikTok Profile|Download more videos/i.test(`${a.href} ${a.text}`)) {
+        continue;
+      }
+      if (!isAllowedUpstreamMediaUrl(a.href)) continue;
+
+      const combinedLabel = `${a.text} ${a.titleAttr}`.trim();
+      if (/mp3|audio/i.test(combinedLabel)) continue;
+      if (/photo/i.test(combinedLabel)) continue;
+
+      // Determine whether SaveTik labeled this button as HD, 4K, FHD, or standard MP4
+      const jwtPayload = decodeSnapCdnTokenPayload(a.href);
+      const jwtFilename = (jwtPayload && jwtPayload.filename) || '';
+      const isHdLabeled = /\b(hd|fhd|1080p?|720p?|4k|2160p?)\b/i.test(combinedLabel) || /-hd\.mp4/i.test(jwtFilename);
+
+      if (/mp4|video|download/i.test(combinedLabel) || /\.mp4/i.test(jwtFilename)) {
+        rawCandidates.push({
+          url: a.href,
+          buttonText: a.text || a.titleAttr || 'Download MP4',
+          isHdLabeled,
+          jwtFilename,
+        });
+      }
+    }
+
+    // Fallback: check <video id="vid" data-src="..."> if no anchor buttons matched
+    if (rawCandidates.length === 0) {
+      const vidMatch = html.match(/<video[^>]+data-src=["']([^"']+)["']/i);
+      if (vidMatch) {
+        const vidUrl = decodeHtmlEntities(vidMatch[1].trim());
+        if (isAllowedUpstreamMediaUrl(vidUrl)) {
+          rawCandidates.push({
+            url: vidUrl,
+            buttonText: 'Download MP4',
+            isHdLabeled: false,
+            jwtFilename: '',
+          });
+        }
+      }
+    }
+
+    // Deduplicate by URL
+    const uniqueCandidates = [];
+    const seenUrls = new Set();
+    for (const c of rawCandidates) {
+      if (seenUrls.has(c.url)) continue;
+      seenUrls.add(c.url);
+      uniqueCandidates.push(c);
+    }
+
+    // Probe real dimensions in parallel when enabled so we report accurate 4K / FHD / HD / SD
+    const probedList = await Promise.all(
+      uniqueCandidates.map(async candidate => {
+        let dims = null;
+        if (this.probeDimensions && !context.skipProbe) {
+          dims = await probeRemoteVideoDimensions(candidate.url);
+        }
+        const norm = normalizeQuality(
+          candidate.buttonText,
+          dims ? dims.height : null,
+          dims ? dims.width : null
+        );
+        return {
+          ...candidate,
+          dims,
+          normalized: norm || {
+            quality: candidate.isHdLabeled ? 'hd' : 'sd',
+            label: candidate.isHdLabeled ? 'HD' : 'SD',
+            resolution: candidate.isHdLabeled ? '720p' : '480p',
+          },
+        };
+      })
+    );
+
+    // Map into canonical quality tiers (4k, fhd, hd, sd) without duplicates
+    const qualityMap = new Map();
+    for (const item of probedList) {
+      const qKey = item.normalized.quality;
+      if (!qualityMap.has(qKey)) {
+        qualityMap.set(qKey, {
+          quality: item.normalized.quality,
+          label: item.normalized.label,
+          resolution: item.normalized.resolution,
+          upstreamUrl: item.url,
+          available: true,
+        });
+      }
+    }
+
+    // Sort strictly in 4K > FHD > HD > SD priority order (Section 21 & 25)
+    const qualities = [];
+    for (const tierKey of QUALITY_PRIORITY) {
+      if (qualityMap.has(tierKey)) {
+        qualities.push(qualityMap.get(tierKey));
+      }
+    }
+
+    // Also identify `hd` and `normal` links for `downloads: { hd, normal, mp3 }` (Section 2)
+    const hdCandidate =
+      probedList.find(p => p.isHdLabeled) ||
+      probedList.find(p => ['4k', 'fhd', 'hd'].includes(p.normalized.quality)) ||
+      probedList[0] ||
+      null;
+    const normalCandidate =
+      probedList.find(p => !p.isHdLabeled) ||
+      probedList.find(p => p.normalized.quality === 'sd') ||
+      probedList[probedList.length - 1] ||
+      null;
+
+    return {
+      qualities,
+      videoLinks: {
+        hd: hdCandidate ? hdCandidate.url : null,
+        normal: normalCandidate ? normalCandidate.url : null,
+      },
+    };
+  }
+
+  /**
+   * Parse photo / slideshow download links from SaveTik HTML (Section 11).
+   */
+  parsePhoto(html) {
+    const anchors = this.extractAnchorCandidates(html);
+    const images = [];
+    const seen = new Set();
+    let slideshowUrl = null;
+
+    // 1. Primary selector: download links inside .photo-list / Download Photo buttons
+    for (const a of anchors) {
+      const combined = `${a.text} ${a.titleAttr} ${a.className}`.toLowerCase();
+      if (a.href && a.href !== '#' && isAllowedUpstreamMediaUrl(a.href)) {
+        const jwtPayload = decodeSnapCdnTokenPayload(a.href);
+        const jwtFile = (jwtPayload && jwtPayload.filename) || '';
+        if (
+          combined.includes('download photo') ||
+          combined.includes('download image') ||
+          /\.(jpe?g|png|webp)$/i.test(jwtFile)
+        ) {
+          if (!seen.has(a.href)) {
+            seen.add(a.href);
+            images.push(a.href);
+          }
+        } else if (
+          (combined.includes('slideshow') || combined.includes('render video')) &&
+          !slideshowUrl
+        ) {
+          slideshowUrl = a.href;
+        }
+      }
+
+      // Fallback: base64-encoded image URL inside data-imageData attribute
+      if (a.dataImageData && images.length === 0) {
+        try {
+          const decoded = Buffer.from(a.dataImageData, 'base64').toString('utf8');
+          for (const candidate of decoded.split(/[|,;\s]+/)) {
+            if (isAllowedUpstreamMediaUrl(candidate) && !seen.has(candidate)) {
+              seen.add(candidate);
+              images.push(candidate);
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 2. Fallback selector: <img> tags inside .photo-list .download-items__thumb
+    if (images.length === 0) {
+      const photoListMatch = html.match(/<div[^>]+class=["'][^"']*photo-list[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*<\/div>/i);
+      if (photoListMatch) {
+        const imgRegex = /<img[^>]+src=["']([^"']+)["']/gi;
+        let m;
+        while ((m = imgRegex.exec(photoListMatch[1])) !== null) {
+          const src = decodeHtmlEntities(m[1].trim());
+          if (isAllowedUpstreamMediaUrl(src) && !seen.has(src)) {
+            seen.add(src);
+            images.push(src);
+          }
+        }
+      }
+    }
+
+    return {
+      images,
+      slideshowUrl,
+    };
+  }
+
+  /**
+   * Parse MP3 / audio download link from SaveTik HTML (Section 12).
+   */
+  parseAudio(html) {
+    const anchors = this.extractAnchorCandidates(html);
+    for (const a of anchors) {
+      if (!a.href || a.href === '#') continue;
+      if (!isAllowedUpstreamMediaUrl(a.href)) continue;
+
+      const combined = `${a.text} ${a.titleAttr}`.toLowerCase();
+      const jwtPayload = decodeSnapCdnTokenPayload(a.href);
+      const jwtFile = (jwtPayload && jwtPayload.filename) || '';
+
+      if (combined.includes('mp3') || combined.includes('audio') || /\.mp3$/i.test(jwtFile)) {
+        return { mp3Url: a.href };
+      }
+    }
+
+    // Fallback: check data-audioUrl on #ConvertToVideo
+    for (const a of anchors) {
+      if (a.dataAudioUrl && isAllowedUpstreamMediaUrl(a.dataAudioUrl)) {
+        return { mp3Url: a.dataAudioUrl };
+      }
+    }
+
+    return { mp3Url: null };
+  }
+
+  /**
+   * Register all upstream media URLs in the server-side stream registry and return
+   * the normalized public response object containing ONLY backend proxy URLs.
+   */
+  getDownloadLinks(parsedData, context = {}) {
+    const username = sanitizeTikTokUsername(parsedData.username || context.username || 'tiktok_user');
+
+    const thumbToken =
+      parsedData.thumbnail && isAllowedUpstreamMediaUrl(parsedData.thumbnail)
+        ? this.registry.registerThumbnail(parsedData.thumbnail)
+        : null;
+    const proxiedThumbnail = thumbToken ? `/api/download/thumb/${thumbToken}` : null;
+
+    let mp3ProxyUrl = null;
+    let mp3Token = null;
+    if (parsedData.mp3Url) {
+      mp3Token = this.registry.registerStream({
+        targetUrl: parsedData.mp3Url,
+        username,
+        mediaKind: 'audio',
+        quality: 'mp3',
+      });
+      mp3ProxyUrl = `/api/download/stream/${mp3Token}`;
+    }
+
+    if (parsedData.type === 'photo') {
+      const proxiedImages = parsedData.images.map((imgUrl, idx) => {
+        const token = this.registry.registerStream({
+          targetUrl: imgUrl,
+          username,
+          mediaKind: 'photo',
+          quality: `photo_${idx + 1}`,
+        });
+        return `/api/download/stream/${token}`;
+      });
+
+      let proxiedSlideshow = null;
+      if (parsedData.slideshowUrl) {
+        const slideToken = this.registry.registerStream({
+          targetUrl: parsedData.slideshowUrl,
+          username,
+          mediaKind: 'video',
+          quality: 'slideshow',
+        });
+        proxiedSlideshow = `/api/download/stream/${slideToken}`;
+      }
+
+      const response = {
+        success: true,
+        platform: 'tiktok',
+        username,
+        type: 'photo',
+        title: parsedData.title || 'TikTok Photo',
+        thumbnail: proxiedThumbnail || proxiedImages[0] || null,
+        images: proxiedImages,
+        qualities: [],
+        audio: {
+          available: Boolean(mp3ProxyUrl),
+          url: mp3ProxyUrl,
+        },
+        downloadAllZip: '/api/download/zip',
+        downloads: {
+          images: proxiedImages,
+          zip: '/api/download/zip',
+          ...(mp3ProxyUrl ? { mp3: mp3ProxyUrl } : {}),
+          ...(proxiedSlideshow ? { slideshow: proxiedSlideshow } : {}),
+        },
+      };
+
+      if (proxiedSlideshow) {
+        response.slideshow = proxiedSlideshow;
+      }
+
+      return response;
+    }
+
+    // Video type
+    const publicQualities = parsedData.qualities.map(q => {
+      const token = this.registry.registerStream({
+        targetUrl: q.upstreamUrl,
+        username,
+        mediaKind: 'video',
+        quality: q.quality,
+      });
+      return {
+        quality: q.quality,
+        label: q.label,
+        resolution: q.resolution,
+        url: `/api/download/stream/${token}`,
+        available: true,
+        _token: token,
+      };
+    });
+
+    // Register hd and normal download links
+    let hdProxyUrl = null;
+    if (parsedData.videoLinks && parsedData.videoLinks.hd) {
+      const existingHigh =
+        publicQualities.find(q => q.quality === '4k') ||
+        publicQualities.find(q => q.quality === '2k') ||
+        publicQualities.find(q => q.quality === 'fhd') ||
+        publicQualities.find(q => q.quality === 'hd');
+      if (existingHigh) {
+        hdProxyUrl = existingHigh.url;
+      } else {
+        const hdToken = this.registry.registerStream({
+          targetUrl: parsedData.videoLinks.hd,
+          username,
+          mediaKind: 'video',
+          quality: 'hd',
+        });
+        hdProxyUrl = `/api/download/stream/${hdToken}`;
+      }
+    }
+
+    let normalProxyUrl = null;
+    if (parsedData.videoLinks && parsedData.videoLinks.normal) {
+      const existingSd = publicQualities.find(q => q.quality === 'sd');
+      if (existingSd) {
+        normalProxyUrl = existingSd.url;
+      } else {
+        const normalToken = this.registry.registerStream({
+          targetUrl: parsedData.videoLinks.normal,
+          username,
+          mediaKind: 'video',
+          quality: 'sd',
+        });
+        normalProxyUrl = `/api/download/stream/${normalToken}`;
+      }
+    }
+
+    const sanitizedQualities = publicQualities.map(({ _token, ...rest }) => rest);
+    const defaultQuality = selectSmartDefaultQuality(sanitizedQualities);
+
+    return {
+      success: true,
+      platform: 'tiktok',
+      username,
+      type: 'video',
+      title: parsedData.title || 'TikTok Video',
+      thumbnail: proxiedThumbnail,
+      defaultQuality,
+      qualities: sanitizedQualities,
+      audio: {
+        available: Boolean(mp3ProxyUrl),
+        url: mp3ProxyUrl,
+      },
+      downloads: {
+        ...(hdProxyUrl ? { hd: hdProxyUrl } : {}),
+        ...(normalProxyUrl ? { normal: normalProxyUrl } : {}),
+        ...(mp3ProxyUrl ? { mp3: mp3ProxyUrl } : {}),
+      },
+    };
+  }
+
+  /**
+   * Download all photos for a TikTok photo post and bundle them into a real ZIP archive:
+   *  - Outer ZIP filename: mdy.web.id-<username>-<random8>.zip
+   *  - Internal entries:   mdy.web.id/<username>/<random8>.<ext>
+   */
+  async downloadAllPhotosZip(rawUrl) {
+    const extracted = await this.extract(rawUrl);
+    if (extracted.type !== 'photo' || !Array.isArray(extracted.images) || extracted.images.length === 0) {
+      const err = new Error('No downloadable photos were found for this URL.');
+      err.code = 'MEDIA_NOT_FOUND';
+      err.status = 404;
+      throw err;
+    }
+
+    const username = sanitizeTikTokUsername(extracted.username);
+    const entries = [];
+
+    for (let i = 0; i < extracted.images.length; i += 1) {
+      const token = this.resolveStreamTokenForRequest(extracted, 'photo', i);
+      const streamEntry = token ? this.registry.getStream(token) : null;
+      if (!streamEntry || !isAllowedUpstreamMediaUrl(streamEntry.targetUrl)) continue;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 30_000);
+      try {
+        const upstream = await fetch(streamEntry.targetUrl, {
+          method: 'GET',
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            Accept: '*/*',
+          },
+          redirect: 'follow',
+          signal: controller.signal,
+        });
+        if (!upstream.ok) continue;
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        if (buf.length === 0) continue;
+
+        const resolved = resolveMediaExtension({
+          contentType: upstream.headers.get('content-type') || '',
+          firstChunk: buf.subarray(0, 32),
+          fallbackType: 'photo',
+        });
+        const fileInfo = buildCustomFilename(username, resolved.ext);
+        const entryName = sanitizeZipEntryPath(fileInfo.displayFilename);
+        entries.push({
+          name: entryName,
+          data: buf,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (entries.length === 0) {
+      const err = new Error('Unable to process this TikTok URL right now.');
+      err.code = 'PROVIDER_ERROR';
+      err.status = 502;
+      throw err;
+    }
+
+    const zipRandom = generateRandomId8();
+    const displayFilename = `mdy.web.id-${username}-${zipRandom}.zip`;
+    const storageKey = `downloads/${username}/${zipRandom}.zip`;
+    const zipBuffer = createZipArchive(entries);
+
+    return {
+      username,
+      displayFilename,
+      storageKey,
+      count: entries.length,
+      zipBuffer,
+    };
+  }
+
+  /**
+   * Resolve a stream token from an extracted result based on requested quality ('4k', 'fhd', 'hd', 'sd', 'mp3', 'photo', 'normal').
+   */
+  resolveStreamTokenForRequest(extractedData, requestedQuality, photoIndex = 0) {
+    const q = String(requestedQuality || '').toLowerCase().trim();
+
+    const extractTokenFromProxyUrl = proxyUrl => {
+      if (!proxyUrl || typeof proxyUrl !== 'string') return null;
+      const m = proxyUrl.match(/\/api\/download\/stream\/([A-Za-z0-9_-]+)/);
+      return m ? m[1] : null;
+    };
+
+    if (q === 'mp3' || q === 'audio') {
+      const url = extractedData.downloads && extractedData.downloads.mp3;
+      return extractTokenFromProxyUrl(url);
+    }
+
+    if (extractedData.type === 'photo') {
+      if (q === 'slideshow' && extractedData.slideshow) {
+        return extractTokenFromProxyUrl(extractedData.slideshow);
+      }
+      const images = extractedData.images || [];
+      const idx = Number.isInteger(Number(photoIndex)) ? Number(photoIndex) : 0;
+      if (idx >= 0 && idx < images.length) {
+        return extractTokenFromProxyUrl(images[idx]);
+      }
+      return null;
+    }
+
+    // Video quality lookup
+    const qualities = Array.isArray(extractedData.qualities) ? extractedData.qualities : [];
+    const exactMatch = qualities.find(item => item.quality === q && item.available);
+    if (exactMatch) {
+      return extractTokenFromProxyUrl(exactMatch.url);
+    }
+
+    // Note: Section 27 strictly forbids returning a lower resolution (e.g. 1080p) when 4k is requested!
+    // If 'hd' is requested and the source has a higher or equal HD stream in downloads.hd (e.g. FHD 1080p from "Download MP4 HD"),
+    // allow fulfilling 'hd' only when the available stream is >= 720p (fhd or hd), never when only sd is available.
+    if (
+      q === 'hd' &&
+      extractedData.downloads &&
+      extractedData.downloads.hd &&
+      qualities.some(item => ['4k', 'fhd', 'hd'].includes(item.quality) && item.available)
+    ) {
+      return extractTokenFromProxyUrl(extractedData.downloads.hd);
+    }
+
+    if (q === 'normal' && extractedData.downloads && extractedData.downloads.normal) {
+      return extractTokenFromProxyUrl(extractedData.downloads.normal);
+    }
+
+    return null;
+  }
+}
+
+const savetikProvider = new SavetikProvider();
+
+module.exports = {
+  SavetikProvider,
+  SavetikStreamRegistry,
+  savetikProvider,
+  validateTikTokUrl,
+  extractTikTokUsername,
+  sanitizeTikTokUsername,
+  isAllowedUpstreamMediaUrl,
+  generateRandomId8,
+  resolveMediaExtension,
+  buildCustomFilename,
+  normalizeQuality,
+  selectSmartDefaultQuality,
+  ALLOWED_TIKTOK_HOSTS,
+  QUALITY_PRIORITY,
+};
