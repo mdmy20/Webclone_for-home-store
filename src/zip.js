@@ -138,6 +138,7 @@ function createZipBuffer(entries) {
 
 module.exports = {
   createZipBuffer,
+  createZipArchive: createZipBuffer,
   sanitizeZipEntryPath,
   crc32,
 };

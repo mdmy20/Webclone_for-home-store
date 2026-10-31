@@ -306,6 +306,37 @@
     els.downloadReadySection.classList.add('hidden');
   }
 
+  const FRIENDLY_ERRORS = {
+    INVALID_URL: {
+      title: 'URL Tidak Valid',
+      message: 'Silakan masukkan URL TikTok atau media yang valid.',
+    },
+    TIKTOK_PROVIDER_ERROR: {
+      title: 'Layanan TikTok Sibuk',
+      message: 'TikTok sementara tidak dapat diproses. Silakan coba lagi.',
+    },
+    TIKTOK_TIMEOUT: {
+      title: 'Waktu Koneksi Habis',
+      message: 'Koneksi ke penyedia TikTok melebihi batas waktu (timeout). Silakan coba lagi.',
+    },
+    TIKTOK_RATE_LIMITED: {
+      title: 'Terlalu Banyak Permintaan',
+      message: 'Terlalu banyak permintaan ke TikTok saat ini. Silakan tunggu sebentar.',
+    },
+    TIKTOK_NO_MEDIA: {
+      title: 'Media Tidak Ditemukan',
+      message: 'Media TikTok tidak ditemukan atau akun bersifat privat.',
+    },
+    TIKTOK_PARSE_ERROR: {
+      title: 'Gagal Membaca Media',
+      message: 'TikTok sementara tidak dapat diproses. Silakan coba lagi.',
+    },
+    QUALITY_UNAVAILABLE: {
+      title: 'Kualitas Tidak Tersedia',
+      message: 'Kualitas yang dipilih tidak tersedia untuk media ini.',
+    },
+  };
+
   function showError(errObj) {
     stopPolling();
     stopExpiryTimer();
@@ -314,9 +345,16 @@
     els.mediaWorkspace.classList.add('hidden');
     els.errorPanel.classList.remove('hidden');
 
-    const code = (errObj && errObj.code) || 'INTERNAL_ERROR';
-    const title = (errObj && errObj.title) || code.replace(/_/g, ' ');
-    const message = (errObj && errObj.message) || 'Please check the URL and try again.';
+    const code = (errObj && errObj.code) || 'TIKTOK_PROVIDER_ERROR';
+    const mapped = FRIENDLY_ERRORS[code];
+    const title =
+      (errObj && errObj.title) ||
+      (mapped && mapped.title) ||
+      code.replace(/_/g, ' ');
+    const message =
+      (errObj && errObj.message) ||
+      (mapped && mapped.message) ||
+      'TikTok sementara tidak dapat diproses. Silakan coba lagi.';
 
     els.errorTitle.textContent = title;
     els.errorCodeBadge.textContent = code;
@@ -348,44 +386,48 @@
     const dict = I18N[state.settings.language] || I18N.en;
     els.analyzeBtnText.textContent = dict.analyzing;
 
+    let response;
+    let payload;
     try {
-      // Route TikTok URLs through our backend SaveTik endpoint (/api/download)
-      if (isTikTokInputUrl(rawUrl)) {
-        const response = await fetch('/api/download', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: rawUrl }),
-        });
-        const payload = await response.json();
-        if (!response.ok || !payload.success) {
-          showError(payload.error || { code: 'PROVIDER_ERROR', message: 'Unable to process this TikTok URL right now.' });
-          return;
-        }
+      // Unified Backend Endpoint: POST /api/analyze (routes TikTok -> SaveTik, YouTube -> AHM7)
+      response = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: rawUrl }),
+      });
+      payload = await response.json();
+    } catch (_) {
+      els.analyzeBtn.disabled = false;
+      els.analyzeBtnText.textContent = dict.analyze;
+      showError({
+        code: isTikTokInputUrl(rawUrl) ? 'TIKTOK_PROVIDER_ERROR' : 'SOURCE_UNAVAILABLE',
+        title: 'Gagal Terhubung ke Server',
+        message: isTikTokInputUrl(rawUrl)
+          ? 'TikTok sementara tidak dapat diproses. Silakan coba lagi.'
+          : 'Could not reach the server. Please try again.',
+      });
+      return;
+    }
+
+    try {
+      if (!response.ok || !payload || !payload.success) {
+        showError(
+          (payload && payload.error) || {
+            code: isTikTokInputUrl(rawUrl) ? 'TIKTOK_PROVIDER_ERROR' : 'PROCESSING_FAILED',
+            message: 'TikTok sementara tidak dapat diproses. Silakan coba lagi.',
+          }
+        );
+        return;
+      }
+
+      if (payload.platform === 'tiktok' || payload.provider === 'tiktok') {
         state.tiktokData = payload;
         renderTikTokWorkspace(payload);
         return;
       }
 
-      const response = await fetch('/api/v1/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: rawUrl }),
-      });
-
-      const payload = await response.json();
-      if (!response.ok || !payload.success) {
-        showError(payload.error || { code: 'PROCESSING_FAILED', title: 'Analysis failed' });
-        return;
-      }
-
-      state.media = payload.data;
+      state.media = payload.data || payload;
       renderMediaWorkspace(state.media);
-    } catch (_) {
-      showError({
-        code: 'SOURCE_UNAVAILABLE',
-        title: 'Network error',
-        message: 'Could not reach the Tiksavegram server. Please try again.',
-      });
     } finally {
       els.analyzeBtn.disabled = false;
       els.analyzeBtnText.textContent = dict.analyze;

@@ -264,6 +264,12 @@ function createAppServer(options = {}) {
       if (err.code === 'INVALID_URL') {
         return new AppError('INVALID_URL', err.message || 'Please enter a valid TikTok URL.');
       }
+      if (err.code === 'TIKTOK_NO_MEDIA') {
+        return new AppError(
+          'TIKTOK_NO_MEDIA',
+          err.message || 'Media TikTok tidak ditemukan atau akun bersifat privat.'
+        );
+      }
       if (err.code === 'MEDIA_NOT_FOUND') {
         return new AppError('MEDIA_NOT_FOUND', err.message || 'No downloadable media was found.');
       }
@@ -273,6 +279,30 @@ function createAppServer(options = {}) {
           err.message || 'The selected quality is no longer available.'
         );
       }
+      if (err.code === 'TIKTOK_TIMEOUT') {
+        return new AppError(
+          'TIKTOK_TIMEOUT',
+          err.message || 'Koneksi ke penyedia TikTok melebihi batas waktu. Silakan coba lagi.'
+        );
+      }
+      if (err.code === 'TIKTOK_RATE_LIMITED') {
+        return new AppError(
+          'TIKTOK_RATE_LIMITED',
+          err.message || 'Terlalu banyak permintaan ke TikTok saat ini. Silakan tunggu sebentar.'
+        );
+      }
+      if (err.code === 'TIKTOK_PARSE_ERROR') {
+        return new AppError(
+          'TIKTOK_PARSE_ERROR',
+          err.message || 'Gagal membaca respons media TikTok. Silakan coba lagi.'
+        );
+      }
+      if (err.code === 'TIKTOK_PROVIDER_ERROR') {
+        return new AppError(
+          'TIKTOK_PROVIDER_ERROR',
+          err.message || 'TikTok sementara tidak dapat diproses. Silakan coba lagi.'
+        );
+      }
       if (err.code === 'PROVIDER_ERROR') {
         return new AppError(
           'PROVIDER_ERROR',
@@ -280,7 +310,10 @@ function createAppServer(options = {}) {
         );
       }
     }
-    return new AppError('PROVIDER_ERROR', 'Unable to process this TikTok URL right now.');
+    return new AppError(
+      'TIKTOK_PROVIDER_ERROR',
+      'TikTok sementara tidak dapat diproses. Silakan coba lagi.'
+    );
   }
 
   /**
@@ -352,6 +385,7 @@ function createAppServer(options = {}) {
         `attachment; filename="${fileInfo.displayFilename}"`
       );
       res.setHeader('X-Display-Filename', fileInfo.displayFilename);
+      res.setHeader('X-Filesystem-Filename', fileInfo.filesystemFilename || fileInfo.fallbackFilename);
       res.setHeader('X-Fallback-Filename', fileInfo.fallbackFilename);
       res.setHeader('X-Storage-Key', fileInfo.storageKey);
       res.setHeader('Cache-Control', 'private, no-store');
@@ -627,14 +661,14 @@ function createAppServer(options = {}) {
     }
   }
 
-  async function handleAnalyze(req, res, clientHash, requestId) {
+  async function handleAnalyze(req, res, clientHash, requestId, preParsedBody = null) {
     const rl = rateLimiter.check(`analyze:${clientHash}`, config.rateLimitAnalyze);
     if (!rl.allowed) {
       res.setHeader('Retry-After', String(rl.retryAfterSec));
       throw new AppError('RATE_LIMITED');
     }
 
-    const body = await readJsonBody(req);
+    const body = preParsedBody || (await readJsonBody(req));
     const rawUrl = body.url;
 
     const validated = await validateAndNormalizeUrl(rawUrl);
@@ -1155,6 +1189,32 @@ function createAppServer(options = {}) {
         return await handleSavetikThumbnailToken(req, res, token);
       }
 
+      if (pathname === '/api/health/providers') {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        if (config.env === 'production') {
+          const diagToken = process.env.DIAGNOSTICS_TOKEN || '';
+          const reqToken = req.headers['x-diagnostics-token'] || '';
+          if (!diagToken || reqToken !== diagToken) {
+            throw new AppError('AUTH_REQUIRED', 'Diagnostics endpoint is restricted in production.');
+          }
+        }
+        const reachable =
+          typeof activeSavetikProvider.checkReachability === 'function'
+            ? await activeSavetikProvider.checkReachability()
+            : true;
+        return sendJson(res, 200, {
+          tiktok: {
+            provider: 'savetik',
+            configured: true,
+            reachable,
+          },
+          youtube: {
+            provider: 'ahm7',
+            configured: Boolean(activeAhm7Provider && activeAhm7Provider.baseUrl),
+          },
+        });
+      }
+
       if (pathname === '/api/v1/health') {
         if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
         return handleHealth(req, res);
@@ -1165,7 +1225,42 @@ function createAppServer(options = {}) {
         return handleSources(req, res);
       }
 
-      if (pathname === '/api/v1/analyze' || pathname === '/api/analyze') {
+      if (pathname === '/api/analyze') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        const body = await readJsonBody(req);
+        const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+        const isTikTokTarget =
+          (typeof activeSavetikProvider.canHandle === 'function' &&
+            activeSavetikProvider.canHandle(rawUrl)) ||
+          /https?:\/\/(?:[a-z0-9-]+\.)?tiktok\.com\b/i.test(rawUrl);
+
+        if (isTikTokTarget) {
+          try {
+            const extracted = await activeSavetikProvider.extract(rawUrl);
+            logSavetikEvent({
+              username: extracted.username,
+              type: extracted.type,
+              quality: extracted.defaultQuality || (extracted.type === 'photo' ? 'photo' : 'hd'),
+              status: 'success',
+            });
+            return sendJson(res, 200, extracted);
+          } catch (err) {
+            logSavetikEvent({
+              username: 'unknown',
+              type: 'unknown',
+              quality: 'auto',
+              status: 'error',
+            });
+            throw toSavetikAppError(err);
+          }
+        }
+
+        // Delegate non-TikTok URLs to standard analyze handler using parsed body
+        req._parsedBody = body;
+        return await handleAnalyze(req, res, clientHash, requestId, body);
+      }
+
+      if (pathname === '/api/v1/analyze') {
         if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
         return await handleAnalyze(req, res, clientHash, requestId);
       }
@@ -1248,6 +1343,8 @@ function createAppServer(options = {}) {
 
 if (require.main === module) {
   const app = createAppServer({ startWorkers: true });
+  process.stdout.write('TikTok Provider: SaveTik configured\n');
+  process.stdout.write('YouTube Provider: AHM7 configured\n');
   app.server.listen(config.port, config.host, () => {
     logger.info('tiksavegram_server_listening', {
       host: config.host,

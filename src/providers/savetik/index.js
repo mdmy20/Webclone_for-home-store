@@ -25,8 +25,30 @@ const { isBlockedIp, isBlockedHostname } = require('../../security');
 const { detectToolchain, runProcess } = require('../../tooling');
 const { createZipArchive, sanitizeZipEntryPath } = require('../../zip');
 
-const SAVETIK_API_URL = 'https://savetik.co/api/ajaxSearch';
+const SAVETIK_API_URL = process.env.SAVETIK_BASE_URL || 'https://savetik.co/api/ajaxSearch';
 const BRIDGE_SCRIPT_PATH = path.join(__dirname, 'savetik_bridge.py');
+
+const SAVETIK_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36',
+  Accept: 'application/json, text/javascript, */*; q=0.01',
+  'X-Requested-With': 'XMLHttpRequest',
+  Origin: 'https://savetik.co',
+  Referer: 'https://savetik.co/en2',
+  'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+};
+
+const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+
+function logTikTokProvider(message) {
+  if (process.env.LOG_LEVEL !== 'silent') {
+    process.stdout.write(`[TikTokProvider] ${message}\n`);
+  }
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
 
 const ALLOWED_TIKTOK_HOSTS = new Set([
   'tiktok.com',
@@ -330,6 +352,7 @@ function buildCustomFilename(username, ext, explicitRandomId = null) {
     randomId,
     extension: safeExt,
     displayFilename: `mdy.web.id/${safeUser}/${randomId}.${safeExt}`,
+    filesystemFilename: `${safeUser}-${randomId}.${safeExt}`,
     storageKey: `downloads/${safeUser}/${randomId}.${safeExt}`,
     fallbackFilename: `mdy.web.id-${safeUser}-${randomId}.${safeExt}`,
   };
@@ -532,11 +555,16 @@ class SavetikStreamRegistry {
 class SavetikProvider {
   constructor(options = {}) {
     this.endpoint = options.endpoint || SAVETIK_API_URL;
-    this.cacheTtlMs = options.cacheTtlMs || 3 * 60 * 1000; // 3 minutes TTL (Section 18)
+    this.cacheTtlMs = options.cacheTtlMs || 3 * 60 * 1000; // 3 minutes TTL (Section 14 & 18)
+    this.timeoutMs = Math.max(30_000, Number(options.timeoutMs) || 30_000); // Min 30s (Section 4)
+    this.retryDelaysMs = Array.isArray(options.retryDelaysMs)
+      ? options.retryDelaysMs
+      : [1000, 2000]; // Attempt 1, Attempt 2 (+1s), Attempt 3 (+2s)
     this.probeDimensions = options.probeDimensions !== false;
     this.httpRequester = options.httpRequester || null; // Injectable for unit tests
     this.cache = new Map(); // urlHash -> { data, expiresAt }
     this.registry = options.registry || new SavetikStreamRegistry();
+    this.lastDiagnostic = null;
   }
 
   /**
@@ -655,62 +683,297 @@ class SavetikProvider {
   }
 
   /**
-   * Perform POST https://savetik.co/api/ajaxSearch with required headers & form body.
+   * Perform POST https://savetik.co/api/ajaxSearch with required headers,
+   * 30s minimum timeout, and 3-attempt retry (Attempt 1, +1s Attempt 2, +2s Attempt 3).
    */
   async callSavetikApi(tiktokUrl) {
-    const providerError = () => {
-      const err = new Error('Unable to process this TikTok URL right now.');
-      err.code = 'PROVIDER_ERROR';
-      err.status = 502;
+    const createTikTokError = (code, status, message) => {
+      const err = new Error(
+        message || 'TikTok sementara tidak dapat diproses. Silakan coba lagi.'
+      );
+      err.code = code || 'TIKTOK_PROVIDER_ERROR';
+      err.status = status || 502;
       return err;
     };
 
-    if (typeof this.httpRequester === 'function') {
+    const maxAttempts = 1 + this.retryDelaysMs.length; // 3 attempts
+    let lastError = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      logTikTokProvider(`Request started (attempt ${attempt}/${maxAttempts})`);
+
       try {
-        return await this.httpRequester(tiktokUrl, {
+        const singleResult = await this.performSingleSavetikRequest(tiktokUrl);
+
+        logTikTokProvider(`SaveTik HTTP status: ${singleResult.httpStatus}`);
+        logTikTokProvider(
+          `Response content-type: ${singleResult.contentType || 'application/json'}`
+        );
+        logTikTokProvider(`Response size: ${singleResult.responseSize || 0}`);
+
+        this.lastDiagnostic = {
+          backendToSavetik: singleResult.httpStatus === 200 ? 'PASS' : 'FAIL',
+          httpStatus: singleResult.httpStatus,
+          contentType: singleResult.contentType || 'application/json',
+          responseReceived: singleResult.responseSize > 0 ? 'YES' : 'NO',
+          jsonParse: singleResult.isJson ? 'PASS' : 'FAIL',
+        };
+
+        if (singleResult.httpStatus !== 200) {
+          const status = singleResult.httpStatus;
+          logTikTokProvider(`HTTP ${status}`);
+
+          if (RETRYABLE_HTTP_STATUS.has(status) && attempt < maxAttempts) {
+            await sleep(this.retryDelaysMs[attempt - 1]);
+            continue;
+          }
+
+          if (status === 429) {
+            throw createTikTokError(
+              'TIKTOK_RATE_LIMITED',
+              429,
+              'Terlalu banyak permintaan ke TikTok saat ini. Silakan tunggu sebentar.'
+            );
+          }
+
+          throw createTikTokError(
+            'TIKTOK_PROVIDER_ERROR',
+            502,
+            'TikTok sementara tidak dapat diproses. Silakan coba lagi.'
+          );
+        }
+
+        if (!singleResult.isJson || !singleResult.response || typeof singleResult.response !== 'object') {
+          logTikTokProvider('Invalid JSON response');
+          throw createTikTokError(
+            'TIKTOK_PARSE_ERROR',
+            502,
+            'TikTok sementara tidak dapat diproses. Silakan coba lagi.'
+          );
+        }
+
+        return singleResult.response;
+      } catch (err) {
+        lastError = err;
+        const isTimeout =
+          (err && (err.code === 'TIKTOK_TIMEOUT' || err.code === 'ETIMEDOUT' || err.name === 'AbortError')) ||
+          /timeout/i.test(String(err && err.message));
+        const httpStatus = err && Number(err.httpStatus || err.status);
+        const isRetryableStatus = Number.isFinite(httpStatus) && RETRYABLE_HTTP_STATUS.has(httpStatus);
+        const isNetworkErr =
+          !err.code ||
+          err.code === 'ECONNRESET' ||
+          err.code === 'ENOTFOUND' ||
+          err.code === 'ECONNREFUSED' ||
+          err.code === 'FETCH_ERROR';
+
+        if (isTimeout) {
+          logTikTokProvider('Request failed: TIMEOUT');
+        }
+
+        // Do NOT retry on parse errors, 403, 400, or explicit non-retryable errors
+        const canRetry =
+          attempt < maxAttempts &&
+          (isTimeout || isRetryableStatus || isNetworkErr) &&
+          err.code !== 'TIKTOK_PARSE_ERROR' &&
+          err.code !== 'INVALID_URL';
+
+        if (canRetry) {
+          await sleep(this.retryDelaysMs[attempt - 1]);
+          continue;
+        }
+
+        if (isTimeout) {
+          throw createTikTokError(
+            'TIKTOK_TIMEOUT',
+            504,
+            'Koneksi ke penyedia TikTok melebihi batas waktu. Silakan coba lagi.'
+          );
+        }
+
+        if (err && err.code) {
+          throw err;
+        }
+
+        throw createTikTokError(
+          'TIKTOK_PROVIDER_ERROR',
+          502,
+          'TikTok sementara tidak dapat diproses. Silakan coba lagi.'
+        );
+      }
+    }
+
+    throw (
+      lastError ||
+      createTikTokError(
+        'TIKTOK_PROVIDER_ERROR',
+        502,
+        'TikTok sementara tidak dapat diproses. Silakan coba lagi.'
+      )
+    );
+  }
+
+  /**
+   * Perform a single HTTP request to SaveTik using either the injected requester,
+   * the Python curl_cffi TLS bridge (30s timeout), or Node fetch with AbortController (30s timeout).
+   */
+  async performSingleSavetikRequest(tiktokUrl) {
+    const formBody = new URLSearchParams({
+      q: tiktokUrl,
+      lang: 'en',
+      cftoken: '',
+    }).toString();
+
+    if (typeof this.httpRequester === 'function') {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      try {
+        const customRes = await this.httpRequester(tiktokUrl, {
           endpoint: this.endpoint,
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            'X-Requested-With': 'XMLHttpRequest',
-            Origin: 'https://savetik.co',
-            Referer: 'https://savetik.co/en2',
-          },
-          body: new URLSearchParams({ q: tiktokUrl, lang: 'en', cftoken: '' }).toString(),
+          headers: { ...SAVETIK_HEADERS },
+          body: formBody,
+          signal: controller.signal,
+          timeoutMs: this.timeoutMs,
         });
-      } catch (err) {
-        if (err && err.code) throw err;
-        throw providerError();
+
+        // Support both raw SaveTik JSON object return and full { httpStatus, contentType, response } return
+        if (customRes && typeof customRes === 'object' && 'httpStatus' in customRes) {
+          const rawStr = customRes.rawText || JSON.stringify(customRes.response || '');
+          return {
+            httpStatus: Number(customRes.httpStatus) || 200,
+            contentType: customRes.contentType || 'application/json; charset=utf-8',
+            responseSize: Buffer.byteLength(rawStr),
+            isJson: customRes.isJson !== false && typeof customRes.response === 'object',
+            response: customRes.response || null,
+          };
+        }
+
+        if (typeof customRes === 'string') {
+          try {
+            const parsed = JSON.parse(customRes);
+            return {
+              httpStatus: 200,
+              contentType: 'application/json',
+              responseSize: Buffer.byteLength(customRes),
+              isJson: true,
+              response: parsed,
+            };
+          } catch (_) {
+            return {
+              httpStatus: 200,
+              contentType: 'text/html',
+              responseSize: Buffer.byteLength(customRes),
+              isJson: false,
+              response: null,
+            };
+          }
+        }
+
+        const serialized = JSON.stringify(customRes || {});
+        return {
+          httpStatus: 200,
+          contentType: 'application/json; charset=utf-8',
+          responseSize: Buffer.byteLength(serialized),
+          isJson: Boolean(customRes && typeof customRes === 'object'),
+          response: customRes,
+        };
+      } finally {
+        clearTimeout(timer);
       }
     }
 
     const tools = detectToolchain();
-    if (!tools.pythonBin) {
-      throw providerError();
+    const timeoutSec = Math.max(30, Math.ceil(this.timeoutMs / 1000));
+
+    if (tools.pythonBin) {
+      const res = await runProcess(
+        tools.pythonBin,
+        [BRIDGE_SCRIPT_PATH, 'extract', tiktokUrl, String(timeoutSec), this.endpoint],
+        { timeoutMs: this.timeoutMs + 5000 }
+      );
+
+      if (res.timedOut) {
+        const timeoutErr = new Error('SaveTik request timed out.');
+        timeoutErr.code = 'TIKTOK_TIMEOUT';
+        timeoutErr.status = 504;
+        throw timeoutErr;
+      }
+
+      if (res.stdout && res.stdout.trim()) {
+        let bridgePayload = null;
+        try {
+          bridgePayload = JSON.parse(res.stdout.trim());
+        } catch (_) {
+          bridgePayload = null;
+        }
+
+        if (bridgePayload) {
+          if (bridgePayload.isTimeout || bridgePayload.error === 'TIMEOUT') {
+            const timeoutErr = new Error('SaveTik request timed out.');
+            timeoutErr.code = 'TIKTOK_TIMEOUT';
+            timeoutErr.status = 504;
+            throw timeoutErr;
+          }
+
+          if (bridgePayload.httpStatus) {
+            return {
+              httpStatus: Number(bridgePayload.httpStatus),
+              contentType: bridgePayload.contentType || 'application/json',
+              responseSize: Number(bridgePayload.responseSize || 0),
+              isJson: Boolean(bridgePayload.isJson),
+              response: bridgePayload.response || null,
+            };
+          }
+        }
+      }
     }
 
-    const res = await runProcess(
-      tools.pythonBin,
-      [BRIDGE_SCRIPT_PATH, 'extract', tiktokUrl, '20'],
-      { timeoutMs: 25_000 }
-    );
-
-    if (res.timedOut || res.code !== 0 || !res.stdout.trim()) {
-      throw providerError();
-    }
-
-    let bridgePayload;
+    // Fallback to native Node fetch with 30s AbortController if Python bridge is unavailable
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      bridgePayload = JSON.parse(res.stdout.trim());
-    } catch (_) {
-      throw providerError();
-    }
+      const resp = await fetch(this.endpoint, {
+        method: 'POST',
+        headers: SAVETIK_HEADERS,
+        body: formBody,
+        signal: controller.signal,
+      });
+      const contentType = resp.headers.get('content-type') || '';
+      const text = await resp.text();
+      const responseSize = Buffer.byteLength(text);
 
-    if (!bridgePayload || !bridgePayload.ok || !bridgePayload.response) {
-      throw providerError();
-    }
+      if (resp.status !== 200) {
+        return {
+          httpStatus: resp.status,
+          contentType,
+          responseSize,
+          isJson: false,
+          response: null,
+        };
+      }
 
-    return bridgePayload.response;
+      try {
+        const parsed = JSON.parse(text);
+        return {
+          httpStatus: 200,
+          contentType,
+          responseSize,
+          isJson: true,
+          response: parsed,
+        };
+      } catch (_) {
+        return {
+          httpStatus: 200,
+          contentType,
+          responseSize,
+          isJson: false,
+          response: null,
+        };
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -778,6 +1041,8 @@ class SavetikProvider {
         err.status = 404;
         throw err;
       }
+      logTikTokProvider('Parsed response successfully');
+      logTikTokProvider(`Media candidates: ${photoInfo.images.length}`);
       return {
         type: 'photo',
         username,
@@ -799,6 +1064,11 @@ class SavetikProvider {
       throw err;
     }
 
+    logTikTokProvider('Parsed response successfully');
+    logTikTokProvider(
+      `Media candidates: ${videoInfo.qualities.length + (audioInfo.mp3Url ? 1 : 0)}`
+    );
+
     return {
       type: 'video',
       username,
@@ -813,19 +1083,28 @@ class SavetikProvider {
   }
 
   /**
-   * Extract all anchor download links from SaveTik HTML with flexible fallback selectors.
+   * Extract all anchor & button download links from SaveTik HTML with flexible fallback selectors.
+   * Checks href, data-url, data-href, data-audioUrl, and data-imageData (Section 6).
    */
   extractAnchorCandidates(html) {
     const anchors = [];
-    const anchorRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+    const tagRegex = /<(?:a|button)\b([^>]*)>([\s\S]*?)<\/(?:a|button)>/gi;
     let match;
-    while ((match = anchorRegex.exec(html)) !== null) {
+    while ((match = tagRegex.exec(html)) !== null) {
       const attrs = match[1] || '';
       const innerHtml = match[2] || '';
       const text = stripHtmlTags(innerHtml);
 
       const hrefMatch = attrs.match(/\bhref=["']([^"']+)["']/i);
-      const href = hrefMatch ? decodeHtmlEntities(hrefMatch[1].trim()) : '';
+      const dataUrlMatch = attrs.match(/\bdata-url=["']([^"']+)["']/i);
+      const dataHrefMatch = attrs.match(/\bdata-href=["']([^"']+)["']/i);
+
+      const rawHref =
+        (hrefMatch && hrefMatch[1]) ||
+        (dataUrlMatch && dataUrlMatch[1]) ||
+        (dataHrefMatch && dataHrefMatch[1]) ||
+        '';
+      const href = rawHref ? decodeHtmlEntities(rawHref.trim()) : '';
 
       const titleAttrMatch = attrs.match(/\btitle=["']([^"']+)["']/i);
       const titleAttr = titleAttrMatch ? decodeHtmlEntities(titleAttrMatch[1].trim()) : '';
@@ -1126,11 +1405,13 @@ class SavetikProvider {
 
       const response = {
         success: true,
+        provider: 'tiktok',
         platform: 'tiktok',
         username,
         type: 'photo',
         title: parsedData.title || 'TikTok Photo',
         thumbnail: proxiedThumbnail || proxiedImages[0] || null,
+        media: proxiedImages,
         images: proxiedImages,
         qualities: [],
         audio: {
@@ -1166,6 +1447,7 @@ class SavetikProvider {
         label: q.label,
         resolution: q.resolution,
         url: `/api/download/stream/${token}`,
+        mimeType: 'video/mp4',
         available: true,
         _token: token,
       };
@@ -1213,6 +1495,7 @@ class SavetikProvider {
 
     return {
       success: true,
+      provider: 'tiktok',
       platform: 'tiktok',
       username,
       type: 'video',
@@ -1220,6 +1503,13 @@ class SavetikProvider {
       thumbnail: proxiedThumbnail,
       defaultQuality,
       qualities: sanitizedQualities,
+      media: sanitizedQualities.map(q => ({
+        label: q.label,
+        quality: q.quality,
+        resolution: q.resolution,
+        url: q.url,
+        mimeType: q.mimeType,
+      })),
       audio: {
         available: Boolean(mp3ProxyUrl),
         url: mp3ProxyUrl,
@@ -1247,44 +1537,68 @@ class SavetikProvider {
     }
 
     const username = sanitizeTikTokUsername(extracted.username);
-    const entries = [];
 
-    for (let i = 0; i < extracted.images.length; i += 1) {
-      const token = this.resolveStreamTokenForRequest(extracted, 'photo', i);
-      const streamEntry = token ? this.registry.getStream(token) : null;
-      if (!streamEntry || !isAllowedUpstreamMediaUrl(streamEntry.targetUrl)) continue;
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 30_000);
-      try {
-        const upstream = await fetch(streamEntry.targetUrl, {
-          method: 'GET',
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            Accept: '*/*',
-          },
-          redirect: 'follow',
-          signal: controller.signal,
-        });
-        if (!upstream.ok) continue;
-        const buf = Buffer.from(await upstream.arrayBuffer());
-        if (buf.length === 0) continue;
-
-        const resolved = resolveMediaExtension({
-          contentType: upstream.headers.get('content-type') || '',
-          firstChunk: buf.subarray(0, 32),
-          fallbackType: 'photo',
-        });
-        const fileInfo = buildCustomFilename(username, resolved.ext);
-        const entryName = sanitizeZipEntryPath(fileInfo.displayFilename);
-        entries.push({
-          name: entryName,
-          data: buf,
-        });
-      } finally {
-        clearTimeout(timer);
+    const fetchPhotoBuffer = async targetUrl => {
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 25_000);
+        try {
+          const upstream = await fetch(targetUrl, {
+            method: 'GET',
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36',
+              Accept: '*/*',
+            },
+            redirect: 'follow',
+            signal: controller.signal,
+          });
+          if (!upstream.ok) {
+            if (attempt < 2) continue;
+            return null;
+          }
+          const buf = Buffer.from(await upstream.arrayBuffer());
+          if (buf.length === 0) return null;
+          return {
+            buf,
+            contentType: upstream.headers.get('content-type') || '',
+          };
+        } catch (_) {
+          if (attempt < 2) {
+            await sleep(500);
+            continue;
+          }
+          return null;
+        } finally {
+          clearTimeout(timer);
+        }
       }
+      return null;
+    };
+
+    const fetchedPhotos = await Promise.all(
+      extracted.images.map(async (_, i) => {
+        const token = this.resolveStreamTokenForRequest(extracted, 'photo', i);
+        const streamEntry = token ? this.registry.getStream(token) : null;
+        if (!streamEntry || !isAllowedUpstreamMediaUrl(streamEntry.targetUrl)) return null;
+        return await fetchPhotoBuffer(streamEntry.targetUrl);
+      })
+    );
+
+    const entries = [];
+    for (const item of fetchedPhotos) {
+      if (!item || !item.buf) continue;
+      const resolved = resolveMediaExtension({
+        contentType: item.contentType,
+        firstChunk: item.buf.subarray(0, 32),
+        fallbackType: 'photo',
+      });
+      const fileInfo = buildCustomFilename(username, resolved.ext);
+      const entryName = sanitizeZipEntryPath(fileInfo.displayFilename);
+      entries.push({
+        name: entryName,
+        data: item.buf,
+      });
     }
 
     if (entries.length === 0) {
@@ -1362,14 +1676,186 @@ class SavetikProvider {
 
     return null;
   }
+
+  /**
+   * Check whether SaveTik is reachable from the backend (Section 15).
+   */
+  async checkReachability() {
+    const now = Date.now();
+    if (this._reachabilityCache && this._reachabilityCache.expiresAt > now) {
+      return this._reachabilityCache.reachable;
+    }
+
+    const tools = detectToolchain();
+    if (tools.pythonBin) {
+      try {
+        const res = await runProcess(
+          tools.pythonBin,
+          [BRIDGE_SCRIPT_PATH, 'ping', 'https://savetik.co/en2', '15'],
+          { timeoutMs: 18_000 }
+        );
+        if (res.code === 0 && res.stdout) {
+          const parsed = JSON.parse(res.stdout.trim());
+          const ok = Boolean(parsed && parsed.ok);
+          this._reachabilityCache = {
+            reachable: ok,
+            expiresAt: Date.now() + 60_000,
+          };
+          return ok;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  /**
+   * Run full Section 20 diagnostic check against a TikTok URL.
+   */
+  async diagnose(rawUrl) {
+    const report = {
+      frontendToBackend: 'PASS',
+      backendToSavetik: 'FAIL',
+      httpStatus: 'N/A',
+      contentType: 'N/A',
+      responseReceived: 'NO',
+      jsonParse: 'FAIL',
+      htmlParse: 'FAIL',
+      mediaFound: 0,
+      finalErrorCode: 'NONE',
+    };
+
+    try {
+      const result = await this.extract(rawUrl, { bypassCache: true });
+      const diag = this.lastDiagnostic || {};
+      report.backendToSavetik = diag.backendToSavetik || 'PASS';
+      report.httpStatus = diag.httpStatus || 200;
+      report.contentType = diag.contentType || 'application/json';
+      report.responseReceived = diag.responseReceived || 'YES';
+      report.jsonParse = diag.jsonParse || 'PASS';
+      report.htmlParse = 'PASS';
+      report.mediaFound =
+        result.type === 'photo'
+          ? (result.images && result.images.length) || 0
+          : (result.qualities && result.qualities.length) || 0;
+      report.finalErrorCode = 'NONE';
+    } catch (err) {
+      const diag = this.lastDiagnostic || {};
+      report.backendToSavetik = diag.backendToSavetik || 'FAIL';
+      report.httpStatus = diag.httpStatus || err.status || 'ERR';
+      report.contentType = diag.contentType || 'N/A';
+      report.responseReceived = diag.responseReceived || 'NO';
+      report.jsonParse = diag.jsonParse || 'FAIL';
+      report.finalErrorCode = err.code || 'TIKTOK_PROVIDER_ERROR';
+    }
+
+    const formatted = [
+      'TikTok diagnostic',
+      '-----------------',
+      `Frontend → Backend: ${report.frontendToBackend}`,
+      `Backend → SaveTik: ${report.backendToSavetik}`,
+      `HTTP Status: ${report.httpStatus}`,
+      `Content-Type: ${report.contentType}`,
+      `Response received: ${report.responseReceived}`,
+      `JSON parse: ${report.jsonParse}`,
+      `HTML parse: ${report.htmlParse}`,
+      `Media found: ${report.mediaFound}`,
+      `Final error code: ${report.finalErrorCode}`,
+    ].join('\n');
+
+    return { report, formatted };
+  }
+}
+
+/**
+ * FallbackTikTokProvider (Section 18) — Only active when explicitly configured with a valid
+ * FALLBACK_TIKTOK_BASE_URL. Never invents fake endpoints or mock data.
+ */
+class FallbackTikTokProvider extends SavetikProvider {
+  constructor(options = {}) {
+    const fallbackUrl =
+      options.endpoint !== undefined
+        ? options.endpoint
+        : process.env.FALLBACK_TIKTOK_BASE_URL || '';
+    super({ ...options, endpoint: fallbackUrl });
+    this.fallbackConfigured = Boolean(fallbackUrl && /^https?:\/\//i.test(fallbackUrl));
+  }
+
+  isConfigured() {
+    return this.fallbackConfigured;
+  }
+}
+
+/**
+ * TikTokProvider Abstraction (Section 18):
+ *  TikTokProvider
+ *   ├── SaveTikProvider
+ *   └── FallbackTikTokProvider
+ */
+class TikTokProvider {
+  constructor(options = {}) {
+    this.providerName = (
+      options.providerName ||
+      process.env.TIKTOK_PROVIDER ||
+      'savetik'
+    ).toLowerCase();
+    this.savetik = options.savetikProvider || new SavetikProvider(options);
+    this.fallback =
+      options.fallbackProvider ||
+      new FallbackTikTokProvider({ registry: this.savetik.registry });
+    this.registry = this.savetik.registry;
+  }
+
+  canHandle(rawUrl) {
+    return this.savetik.canHandle(rawUrl);
+  }
+
+  async extract(rawUrl, options = {}) {
+    try {
+      return await this.savetik.extract(rawUrl, options);
+    } catch (primaryErr) {
+      if (
+        primaryErr &&
+        primaryErr.code !== 'INVALID_URL' &&
+        this.fallback &&
+        this.fallback.isConfigured()
+      ) {
+        return await this.fallback.extract(rawUrl, options);
+      }
+      throw primaryErr;
+    }
+  }
+
+  resolveStreamTokenForRequest(extractedData, requestedQuality, photoIndex = 0) {
+    return this.savetik.resolveStreamTokenForRequest(
+      extractedData,
+      requestedQuality,
+      photoIndex
+    );
+  }
+
+  async downloadAllPhotosZip(rawUrl) {
+    return await this.savetik.downloadAllPhotosZip(rawUrl);
+  }
+
+  async checkReachability() {
+    return await this.savetik.checkReachability();
+  }
+
+  async diagnose(rawUrl) {
+    return await this.savetik.diagnose(rawUrl);
+  }
 }
 
 const savetikProvider = new SavetikProvider();
+const tiktokProvider = new TikTokProvider({ savetikProvider });
 
 module.exports = {
   SavetikProvider,
+  FallbackTikTokProvider,
+  TikTokProvider,
   SavetikStreamRegistry,
   savetikProvider,
+  tiktokProvider,
   validateTikTokUrl,
   extractTikTokUsername,
   sanitizeTikTokUsername,

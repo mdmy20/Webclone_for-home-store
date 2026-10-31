@@ -28,6 +28,31 @@ const ERROR_CATALOG = {
     title: 'Provider error',
     message: 'Unable to process this TikTok URL right now.',
   },
+  TIKTOK_PROVIDER_ERROR: {
+    status: 502,
+    title: 'TikTok Provider Error',
+    message: 'TikTok sementara tidak dapat diproses. Silakan coba lagi.',
+  },
+  TIKTOK_TIMEOUT: {
+    status: 504,
+    title: 'TikTok Timeout',
+    message: 'Koneksi ke penyedia TikTok melebihi batas waktu. Silakan coba lagi.',
+  },
+  TIKTOK_RATE_LIMITED: {
+    status: 429,
+    title: 'TikTok Rate Limited',
+    message: 'Terlalu banyak permintaan ke TikTok saat ini. Silakan tunggu sebentar.',
+  },
+  TIKTOK_NO_MEDIA: {
+    status: 404,
+    title: 'Media Tidak Ditemukan',
+    message: 'Media TikTok tidak ditemukan atau akun bersifat privat.',
+  },
+  TIKTOK_PARSE_ERROR: {
+    status: 502,
+    title: 'TikTok Parse Error',
+    message: 'Gagal membaca respons media TikTok. Silakan coba lagi.',
+  },
   ACCOUNT_PROVIDER_UNAVAILABLE: {
     status: 503,
     title: 'Account pack unavailable',
