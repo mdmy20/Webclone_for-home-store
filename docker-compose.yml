@@ -1,0 +1,17 @@
+services:
+  tiksavegram-web:
+    build: .
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env.example
+    environment:
+      - NODE_ENV=production
+      - STORAGE_PATH=/app/storage
+      - DATABASE_URL=sqlite:/app/storage/tiksavegram.db
+    volumes:
+      - tiksavegram_storage:/app/storage
+    restart: unless-stopped
+
+volumes:
+  tiksavegram_storage:

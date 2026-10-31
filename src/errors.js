@@ -1,0 +1,142 @@
+'use strict';
+
+/**
+ * Consistent application errors.
+ * Every API error is returned as:
+ *   { success: false, error: { code, title, message } }
+ */
+
+const ERROR_CATALOG = {
+  INVALID_URL: { status: 400, title: 'Invalid URL', message: 'Please enter a valid media URL.' },
+  URL_BLOCKED: {
+    status: 400,
+    title: 'Invalid URL',
+    message: 'This address cannot be used. Private, local, and internal network addresses are not allowed.',
+  },
+  SOURCE_UNSUPPORTED: {
+    status: 422,
+    title: 'Source not supported',
+    message: 'Tiksavegram cannot process this website yet.',
+  },
+  SOURCE_UNAVAILABLE: {
+    status: 503,
+    title: 'Source unavailable',
+    message: 'This source is currently unavailable.',
+  },
+  MEDIA_NOT_FOUND: {
+    status: 404,
+    title: 'Media not found',
+    message: 'No downloadable media was found at this URL.',
+  },
+  MEDIA_PRIVATE: { status: 403, title: 'Private media', message: 'This media cannot be accessed.' },
+  AUTH_REQUIRED: {
+    status: 403,
+    title: 'Authentication required',
+    message: 'This media requires access that Tiksavegram cannot use.',
+  },
+  DRM_PROTECTED: {
+    status: 451,
+    title: 'Protected media',
+    message: 'This media uses protection that Tiksavegram does not bypass.',
+  },
+  LIVE_UNSUPPORTED: {
+    status: 422,
+    title: 'Live stream',
+    message: 'Live streams cannot be downloaded. Try again after the broadcast has ended.',
+  },
+  PLAYLIST_UNSUPPORTED: {
+    status: 422,
+    title: 'Playlist not supported',
+    message: 'Please submit the URL of a single video or audio item.',
+  },
+  MEDIA_TOO_LONG: {
+    status: 413,
+    title: 'Media too long',
+    message: 'This media exceeds the maximum supported duration.',
+  },
+  FILE_TOO_LARGE: {
+    status: 413,
+    title: 'File too large',
+    message: 'The requested file exceeds the maximum supported size.',
+  },
+  QUALITY_UNAVAILABLE: {
+    status: 422,
+    title: 'Quality unavailable',
+    message: 'The selected quality is not provided by the source.',
+  },
+  FORMAT_UNAVAILABLE: {
+    status: 422,
+    title: 'Format unavailable',
+    message: 'The selected format cannot be generated for this media.',
+  },
+  MEDIA_EXPIRED: {
+    status: 410,
+    title: 'Analysis expired',
+    message: 'This analysis has expired. Please analyze the URL again.',
+  },
+  PROCESSING_FAILED: {
+    status: 500,
+    title: 'Processing failed',
+    message: 'The media could not be processed.',
+  },
+  TIMEOUT: { status: 504, title: 'Request timed out', message: 'Please try again.' },
+  RATE_LIMITED: { status: 429, title: 'Too many requests', message: 'Please wait before trying again.' },
+  UPSTREAM_RATE_LIMITED: {
+    status: 503,
+    title: 'Source is busy',
+    message: 'The source is temporarily limiting requests. Please try again later.',
+  },
+  TOO_MANY_ACTIVE_JOBS: {
+    status: 429,
+    title: 'Too many requests',
+    message: 'You already have several downloads in progress. Please wait for them to finish.',
+  },
+  JOB_NOT_FOUND: { status: 404, title: 'Not found', message: 'This download job does not exist.' },
+  DOWNLOAD_EXPIRED: {
+    status: 410,
+    title: 'Download expired',
+    message: 'This download link has expired. Please process the media again.',
+  },
+  DOWNLOAD_NOT_READY: {
+    status: 409,
+    title: 'Not ready',
+    message: 'This file is not ready yet.',
+  },
+  CANCELLED: { status: 409, title: 'Cancelled', message: 'This download was cancelled.' },
+  BAD_REQUEST: { status: 400, title: 'Bad request', message: 'The request is invalid.' },
+  PAYLOAD_TOO_LARGE: { status: 413, title: 'Bad request', message: 'The request body is too large.' },
+  NOT_FOUND: { status: 404, title: 'Not found', message: 'The requested resource was not found.' },
+  METHOD_NOT_ALLOWED: { status: 405, title: 'Not allowed', message: 'Method not allowed.' },
+  TOOLING_UNAVAILABLE: {
+    status: 503,
+    title: 'Service unavailable',
+    message: 'The media processing service is not available right now.',
+  },
+  INTERNAL_ERROR: { status: 500, title: 'Something went wrong', message: 'An unexpected error occurred.' },
+};
+
+class AppError extends Error {
+  constructor(code, overrideMessage, details) {
+    const entry = ERROR_CATALOG[code] || ERROR_CATALOG.INTERNAL_ERROR;
+    super(overrideMessage || entry.message);
+    this.name = 'AppError';
+    this.code = ERROR_CATALOG[code] ? code : 'INTERNAL_ERROR';
+    this.status = entry.status;
+    this.title = entry.title;
+    this.details = details;
+  }
+
+  toJSON() {
+    return {
+      success: false,
+      error: { code: this.code, title: this.title, message: this.message },
+    };
+  }
+}
+
+function toAppError(err) {
+  if (err instanceof AppError) return err;
+  return new AppError('INTERNAL_ERROR');
+}
+
+module.exports = { AppError, ERROR_CATALOG, toAppError };

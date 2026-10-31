@@ -1,0 +1,831 @@
+'use strict';
+
+/**
+ * Tiksavegram Frontend Application
+ * Connects to the real /api/v1/* backend pipeline.
+ */
+
+(function () {
+  const STORAGE_KEYS = {
+    HISTORY: 'tiksavegram_history_v1',
+    SETTINGS: 'tiksavegram_settings_v1',
+  };
+
+  const DEFAULT_SETTINGS = {
+    preferredQuality: 'auto',
+    preferredFormat: 'mp4',
+    autoDownload: false,
+    language: 'en',
+    theme: 'dark',
+  };
+
+  const I18N = {
+    en: {
+      heroHeadline: 'Download your media in the quality you want.',
+      heroSubheadline: 'Fast, simple media downloading from supported sources.',
+      inputPlaceholder: 'Paste a video or media URL',
+      analyze: 'Analyze',
+      analyzing: 'Analyzing...',
+      prepareDownload: 'Prepare Download',
+      downloadFile: 'Download File',
+    },
+    id: {
+      heroHeadline: 'Unduh media Anda dalam kualitas yang Anda inginkan.',
+      heroSubheadline: 'Pengunduhan media cepat dan sederhana dari sumber yang didukung.',
+      inputPlaceholder: 'Tempel URL video atau media',
+      analyze: 'Analisis',
+      analyzing: 'Menganalisis...',
+      prepareDownload: 'Siapkan Unduhan',
+      downloadFile: 'Unduh File',
+    },
+  };
+
+  const state = {
+    currentView: 'home',
+    settings: loadSettings(),
+    history: loadHistory(),
+    currentUrl: '',
+    media: null,
+    selectedFormat: 'mp4',
+    selectedQuality: 'auto',
+    activeJobId: null,
+    pollTimer: null,
+    expiryTimer: null,
+  };
+
+  // DOM Elements
+  const els = {
+    brandLink: document.getElementById('brandLink'),
+    navHome: document.getElementById('navHome'),
+    navHistory: document.getElementById('navHistory'),
+    navSettings: document.getElementById('navSettings'),
+    historyCountBadge: document.getElementById('historyCountBadge'),
+
+    viewHome: document.getElementById('viewHome'),
+    viewHistory: document.getElementById('viewHistory'),
+    viewSettings: document.getElementById('viewSettings'),
+
+    heroHeadline: document.getElementById('heroHeadline'),
+    heroSubheadline: document.getElementById('heroSubheadline'),
+    analyzeForm: document.getElementById('analyzeForm'),
+    urlInput: document.getElementById('urlInput'),
+    clearUrlBtn: document.getElementById('clearUrlBtn'),
+    analyzeBtn: document.getElementById('analyzeBtn'),
+    analyzeBtnText: document.getElementById('analyzeBtnText'),
+
+    analyzingPanel: document.getElementById('analyzingPanel'),
+    errorPanel: document.getElementById('errorPanel'),
+    errorTitle: document.getElementById('errorTitle'),
+    errorCodeBadge: document.getElementById('errorCodeBadge'),
+    errorMessage: document.getElementById('errorMessage'),
+    errorResetBtn: document.getElementById('errorResetBtn'),
+
+    mediaWorkspace: document.getElementById('mediaWorkspace'),
+    mediaThumbImg: document.getElementById('mediaThumbImg'),
+    mediaThumbFallback: document.getElementById('mediaThumbFallback'),
+    mediaDurationChip: document.getElementById('mediaDurationChip'),
+    mediaSourceIndicator: document.getElementById('mediaSourceIndicator'),
+    mediaMaxBadge: document.getElementById('mediaMaxBadge'),
+    mediaTitle: document.getElementById('mediaTitle'),
+    mediaAuthor: document.getElementById('mediaAuthor'),
+
+    selectorSection: document.getElementById('selectorSection'),
+    formatOptions: document.getElementById('formatOptions'),
+    qualityBlock: document.getElementById('qualityBlock'),
+    qualityHint: document.getElementById('qualityHint'),
+    qualityOptions: document.getElementById('qualityOptions'),
+    startJobBtn: document.getElementById('startJobBtn'),
+
+    jobProgressSection: document.getElementById('jobProgressSection'),
+    jobStateBadge: document.getElementById('jobStateBadge'),
+    jobStageText: document.getElementById('jobStageText'),
+    jobPercentText: document.getElementById('jobPercentText'),
+    jobProgressBar: document.getElementById('jobProgressBar'),
+    jobSpecSummary: document.getElementById('jobSpecSummary'),
+    cancelJobBtn: document.getElementById('cancelJobBtn'),
+
+    downloadReadySection: document.getElementById('downloadReadySection'),
+    downloadExpiryText: document.getElementById('downloadExpiryText'),
+    readyFileName: document.getElementById('readyFileName'),
+    readyFormat: document.getElementById('readyFormat'),
+    readyResolution: document.getElementById('readyResolution'),
+    readyFileSize: document.getElementById('readyFileSize'),
+    downloadFileLink: document.getElementById('downloadFileLink'),
+    reconfigureBtn: document.getElementById('reconfigureBtn'),
+
+    historyEmptyState: document.getElementById('historyEmptyState'),
+    historyList: document.getElementById('historyList'),
+    clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+
+    settingPreferredQuality: document.getElementById('settingPreferredQuality'),
+    settingPreferredFormat: document.getElementById('settingPreferredFormat'),
+    settingAutoDownload: document.getElementById('settingAutoDownload'),
+    settingLanguage: document.getElementById('settingLanguage'),
+    settingTheme: document.getElementById('settingTheme'),
+    settingsClearHistoryBtn: document.getElementById('settingsClearHistoryBtn'),
+  };
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+      if (!raw) return { ...DEFAULT_SETTINGS };
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    } catch (_) {
+      return { ...DEFAULT_SETTINGS };
+    }
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+    } catch (_) {}
+  }
+
+  function loadHistory() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.HISTORY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.slice(0, 50) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveHistory() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(state.history.slice(0, 50)));
+    } catch (_) {}
+    updateHistoryBadge();
+  }
+
+  function addHistoryEntry(entry) {
+    state.history = [
+      entry,
+      ...state.history.filter(item => item.jobId !== entry.jobId),
+    ].slice(0, 50);
+    saveHistory();
+    renderHistory();
+  }
+
+  function updateHistoryBadge() {
+    const count = state.history.length;
+    if (count > 0) {
+      els.historyCountBadge.textContent = String(count);
+      els.historyCountBadge.classList.remove('hidden');
+    } else {
+      els.historyCountBadge.classList.add('hidden');
+    }
+  }
+
+  function formatDuration(seconds) {
+    if (!Number.isFinite(seconds) || seconds <= 0) return null;
+    const total = Math.round(seconds);
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (hrs > 0) {
+      return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return '—';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function formatRemainingTime(expiresAt) {
+    if (!expiresAt) return '';
+    const diffMs = expiresAt - Date.now();
+    if (diffMs <= 0) return 'Expired';
+    const totalSecs = Math.ceil(diffMs / 1000);
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    if (mins > 0) {
+      return `Expires in ${mins}m ${secs}s`;
+    }
+    return `Expires in ${secs}s`;
+  }
+
+  function applySettingsToDocument() {
+    document.documentElement.setAttribute('data-theme', state.settings.theme || 'dark');
+    const dict = I18N[state.settings.language] || I18N.en;
+    els.heroHeadline.textContent = dict.heroHeadline;
+    els.heroSubheadline.textContent = dict.heroSubheadline;
+    els.urlInput.placeholder = dict.inputPlaceholder;
+    els.analyzeBtnText.textContent = dict.analyze;
+    els.startJobBtn.textContent = dict.prepareDownload;
+    els.downloadFileLink.textContent = dict.downloadFile;
+
+    els.settingPreferredQuality.value = state.settings.preferredQuality;
+    els.settingPreferredFormat.value = state.settings.preferredFormat;
+    els.settingAutoDownload.checked = Boolean(state.settings.autoDownload);
+    els.settingLanguage.value = state.settings.language;
+    els.settingTheme.value = state.settings.theme;
+  }
+
+  function switchView(viewName) {
+    state.currentView = viewName;
+    for (const btn of [els.navHome, els.navHistory, els.navSettings]) {
+      btn.classList.toggle('active', btn.dataset.view === viewName);
+    }
+    els.viewHome.classList.toggle('hidden', viewName !== 'home');
+    els.viewHistory.classList.toggle('hidden', viewName !== 'history');
+    els.viewSettings.classList.toggle('hidden', viewName !== 'settings');
+
+    if (viewName === 'history') {
+      renderHistory();
+    }
+  }
+
+  function stopPolling() {
+    if (state.pollTimer) {
+      clearTimeout(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  function stopExpiryTimer() {
+    if (state.expiryTimer) {
+      clearInterval(state.expiryTimer);
+      state.expiryTimer = null;
+    }
+  }
+
+  function hideAllWorkspacePanels() {
+    els.analyzingPanel.classList.add('hidden');
+    els.errorPanel.classList.add('hidden');
+    els.mediaWorkspace.classList.add('hidden');
+    els.jobProgressSection.classList.add('hidden');
+    els.downloadReadySection.classList.add('hidden');
+  }
+
+  function showError(errObj) {
+    stopPolling();
+    stopExpiryTimer();
+    els.analyzingPanel.classList.add('hidden');
+    els.mediaWorkspace.classList.add('hidden');
+    els.errorPanel.classList.remove('hidden');
+
+    const code = (errObj && errObj.code) || 'INTERNAL_ERROR';
+    const title = (errObj && errObj.title) || 'Something went wrong';
+    const message = (errObj && errObj.message) || 'Please check the URL and try again.';
+
+    els.errorTitle.textContent = title;
+    els.errorCodeBadge.textContent = code;
+    els.errorMessage.textContent = message;
+  }
+
+  async function handleAnalyzeSubmit(event) {
+    if (event) event.preventDefault();
+    const rawUrl = els.urlInput.value.trim();
+    if (!rawUrl) {
+      showError({
+        code: 'INVALID_URL',
+        title: 'Invalid URL',
+        message: 'Please enter a valid media URL.',
+      });
+      return;
+    }
+
+    stopPolling();
+    stopExpiryTimer();
+    state.currentUrl = rawUrl;
+    state.media = null;
+    state.activeJobId = null;
+
+    hideAllWorkspacePanels();
+    els.analyzingPanel.classList.remove('hidden');
+    els.analyzeBtn.disabled = true;
+    const dict = I18N[state.settings.language] || I18N.en;
+    els.analyzeBtnText.textContent = dict.analyzing;
+
+    try {
+      const response = await fetch('/api/v1/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: rawUrl }),
+      });
+
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        showError(payload.error || { code: 'PROCESSING_FAILED', title: 'Analysis failed' });
+        return;
+      }
+
+      state.media = payload.data;
+      renderMediaWorkspace(state.media);
+    } catch (_) {
+      showError({
+        code: 'SOURCE_UNAVAILABLE',
+        title: 'Network error',
+        message: 'Could not reach the Tiksavegram server. Please try again.',
+      });
+    } finally {
+      els.analyzeBtn.disabled = false;
+      els.analyzeBtnText.textContent = dict.analyze;
+    }
+  }
+
+  function renderMediaWorkspace(media) {
+    els.analyzingPanel.classList.add('hidden');
+    els.errorPanel.classList.add('hidden');
+    els.mediaWorkspace.classList.remove('hidden');
+    els.selectorSection.classList.remove('hidden');
+    els.jobProgressSection.classList.add('hidden');
+    els.downloadReadySection.classList.add('hidden');
+
+    els.mediaSourceIndicator.textContent = `● ${media.source.name}`;
+    els.mediaTitle.textContent = media.title || 'Untitled Media';
+    els.mediaAuthor.textContent = media.author || media.source.name;
+
+    if (media.maxHeight) {
+      const badgeSuffix =
+        media.maxHeight >= 2160
+          ? ' 4K'
+          : media.maxHeight >= 1440
+            ? ' 2K'
+            : media.maxHeight >= 1080
+              ? ' FHD'
+              : media.maxHeight >= 720
+                ? ' HD'
+                : '';
+      els.mediaMaxBadge.textContent = `MAX ${media.maxHeight}P${badgeSuffix}`;
+      els.mediaMaxBadge.classList.remove('hidden');
+    } else {
+      els.mediaMaxBadge.classList.add('hidden');
+    }
+
+    const durText = formatDuration(media.duration);
+    if (durText) {
+      els.mediaDurationChip.textContent = durText;
+      els.mediaDurationChip.classList.remove('hidden');
+    } else {
+      els.mediaDurationChip.classList.add('hidden');
+    }
+
+    if (media.thumbnailUrl) {
+      els.mediaThumbImg.src = media.thumbnailUrl;
+      els.mediaThumbImg.classList.remove('hidden');
+      els.mediaThumbFallback.classList.add('hidden');
+      els.mediaThumbImg.onerror = () => {
+        els.mediaThumbImg.classList.add('hidden');
+        els.mediaThumbFallback.classList.remove('hidden');
+      };
+    } else {
+      els.mediaThumbImg.classList.add('hidden');
+      els.mediaThumbFallback.classList.remove('hidden');
+    }
+
+    // Choose initial format based on user preference & source availability
+    const availableFormats = media.formats.filter(f => f.available);
+    const preferredFormatAvail = availableFormats.find(
+      f => f.id === state.settings.preferredFormat
+    );
+    state.selectedFormat = preferredFormatAvail
+      ? preferredFormatAvail.id
+      : availableFormats[0]
+        ? availableFormats[0].id
+        : 'mp4';
+
+    // Choose initial quality based on user preference & source availability
+    const availableQualities = media.qualities.filter(q => q.available);
+    const preferredQualAvail = availableQualities.find(
+      q => q.id === state.settings.preferredQuality
+    );
+    state.selectedQuality = preferredQualAvail
+      ? preferredQualAvail.id
+      : availableQualities[0]
+        ? availableQualities[0].id
+        : 'auto';
+
+    renderFormatSelector(media);
+    renderQualitySelector(media);
+  }
+
+  function renderFormatSelector(media) {
+    els.formatOptions.innerHTML = '';
+    for (const fmt of media.formats) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `option-btn${state.selectedFormat === fmt.id ? ' selected' : ''}`;
+      btn.disabled = !fmt.available;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', state.selectedFormat === fmt.id ? 'true' : 'false');
+
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = fmt.label;
+
+      const badgeSpan = document.createElement('span');
+      badgeSpan.className = 'option-badge';
+      badgeSpan.textContent = fmt.type === 'audio' ? 'AUDIO' : 'VIDEO';
+
+      btn.appendChild(labelSpan);
+      btn.appendChild(badgeSpan);
+
+      btn.addEventListener('click', () => {
+        if (!fmt.available) return;
+        state.selectedFormat = fmt.id;
+        renderFormatSelector(media);
+        renderQualitySelector(media);
+      });
+
+      els.formatOptions.appendChild(btn);
+    }
+  }
+
+  function renderQualitySelector(media) {
+    els.qualityOptions.innerHTML = '';
+
+    if (state.selectedFormat === 'mp3') {
+      els.qualityHint.textContent = 'Audio extraction uses highest available source stream';
+      const audioNotice = document.createElement('button');
+      audioNotice.type = 'button';
+      audioNotice.className = 'option-btn selected';
+      audioNotice.disabled = true;
+      audioNotice.innerHTML = '<span>Best Audio Stream</span><span class="option-badge">MP3</span>';
+      els.qualityOptions.appendChild(audioNotice);
+      return;
+    }
+
+    els.qualityHint.textContent = 'Unavailable qualities are disabled — never upscaled';
+
+    for (const q of media.qualities) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isSelected = q.available && state.selectedQuality === q.id;
+      btn.className = `option-btn${isSelected ? ' selected' : ''}`;
+      btn.disabled = !q.available;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+      if (q.reason) {
+        btn.title = q.reason;
+      }
+
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = q.available ? q.label : q.displayLabel;
+
+      const badgeSpan = document.createElement('span');
+      badgeSpan.className = 'option-badge';
+      badgeSpan.textContent = q.available
+        ? q.estimatedSize
+          ? formatBytes(q.estimatedSize)
+          : q.badge || ''
+        : 'N/A';
+
+      btn.appendChild(labelSpan);
+      btn.appendChild(badgeSpan);
+
+      btn.addEventListener('click', () => {
+        if (!q.available) return;
+        state.selectedQuality = q.id;
+        renderQualitySelector(media);
+      });
+
+      els.qualityOptions.appendChild(btn);
+    }
+  }
+
+  async function startDownloadJob() {
+    if (!state.media) return;
+    stopPolling();
+    stopExpiryTimer();
+
+    els.selectorSection.classList.add('hidden');
+    els.downloadReadySection.classList.add('hidden');
+    els.jobProgressSection.classList.remove('hidden');
+
+    updateJobProgressUI({
+      status: 'QUEUED',
+      stageDetail: 'Queued for processing...',
+      progress: 0,
+      format: state.selectedFormat.toUpperCase(),
+      qualityLabel: state.selectedFormat === 'mp3' ? 'AUDIO' : state.selectedQuality.toUpperCase(),
+    });
+
+    try {
+      const response = await fetch('/api/v1/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mediaId: state.media.mediaId,
+          quality: state.selectedFormat === 'mp3' ? 'auto' : state.selectedQuality,
+          format: state.selectedFormat,
+        }),
+      });
+
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        showError(payload.error || { code: 'PROCESSING_FAILED', title: 'Could not create job' });
+        return;
+      }
+
+      const job = payload.data;
+      state.activeJobId = job.jobId;
+      updateJobProgressUI(job);
+      pollJobStatus(job.jobId);
+    } catch (_) {
+      showError({
+        code: 'PROCESSING_FAILED',
+        title: 'Processing failed',
+        message: 'Could not start media processing. Please try again.',
+      });
+    }
+  }
+
+  function updateJobProgressUI(job) {
+    els.jobStateBadge.textContent = job.status;
+    els.jobStageText.textContent = job.stageDetail || 'Processing...';
+    els.jobSpecSummary.textContent = `${job.format || 'MP4'} · ${job.qualityLabel || 'AUTO'}`;
+
+    if (typeof job.progress === 'number' && Number.isFinite(job.progress)) {
+      const clamped = Math.max(0, Math.min(100, Math.round(job.progress)));
+      els.jobPercentText.textContent = `${clamped}%`;
+      els.jobProgressBar.classList.remove('indeterminate');
+      els.jobProgressBar.style.width = `${clamped}%`;
+    } else {
+      els.jobPercentText.textContent = 'Processing...';
+      els.jobProgressBar.classList.add('indeterminate');
+    }
+  }
+
+  async function pollJobStatus(jobId) {
+    stopPolling();
+    try {
+      const response = await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`);
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        showError(payload.error || { code: 'PROCESSING_FAILED', title: 'Processing failed' });
+        return;
+      }
+
+      const job = payload.data;
+      if (job.status === 'READY' && job.download) {
+        renderDownloadReady(job);
+        return;
+      }
+
+      if (job.status === 'FAILED' || job.status === 'EXPIRED') {
+        showError({
+          code: (job.error && job.error.code) || job.status,
+          title: job.stageDetail || 'Processing failed',
+          message: (job.error && job.error.message) || 'The media could not be processed.',
+        });
+        return;
+      }
+
+      if (job.status === 'CANCELLED') {
+        els.jobProgressSection.classList.add('hidden');
+        els.selectorSection.classList.remove('hidden');
+        return;
+      }
+
+      updateJobProgressUI(job);
+      state.pollTimer = setTimeout(() => pollJobStatus(jobId), 650);
+    } catch (_) {
+      state.pollTimer = setTimeout(() => pollJobStatus(jobId), 1200);
+    }
+  }
+
+  function renderDownloadReady(job) {
+    stopPolling();
+    stopExpiryTimer();
+
+    els.jobProgressSection.classList.add('hidden');
+    els.selectorSection.classList.add('hidden');
+    els.downloadReadySection.classList.remove('hidden');
+
+    const dl = job.download;
+    els.readyFileName.textContent = dl.filename;
+    els.readyFormat.textContent = dl.format;
+    els.readyResolution.textContent =
+      dl.width && dl.height
+        ? `${dl.width}×${dl.height} · ${dl.quality}`
+        : dl.quality || 'Audio Stream';
+    els.readyFileSize.textContent = formatBytes(dl.size);
+    els.downloadFileLink.href = dl.url;
+    els.downloadFileLink.setAttribute('download', dl.filename);
+
+    const updateExpiry = () => {
+      const text = formatRemainingTime(dl.expiresAt);
+      els.downloadExpiryText.textContent = text;
+      if (text === 'Expired') {
+        stopExpiryTimer();
+        els.downloadFileLink.classList.add('disabled');
+      }
+    };
+    updateExpiry();
+    state.expiryTimer = setInterval(updateExpiry, 1000);
+
+    addHistoryEntry({
+      jobId: job.jobId,
+      title: job.title || (state.media && state.media.title) || 'Media',
+      source: job.source || (state.media && state.media.source) || { id: 'other', name: 'Other' },
+      url: state.currentUrl,
+      format: dl.format,
+      quality: dl.quality,
+      size: dl.size,
+      downloadUrl: dl.url,
+      filename: dl.filename,
+      createdAt: Date.now(),
+      expiresAt: dl.expiresAt,
+    });
+
+    if (state.settings.autoDownload) {
+      els.downloadFileLink.click();
+    }
+  }
+
+  async function cancelActiveJob() {
+    stopPolling();
+    const jobId = state.activeJobId;
+    state.activeJobId = null;
+    els.jobProgressSection.classList.add('hidden');
+    els.selectorSection.classList.remove('hidden');
+
+    if (jobId) {
+      try {
+        await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+      } catch (_) {}
+    }
+  }
+
+  function renderHistory() {
+    updateHistoryBadge();
+    els.historyList.innerHTML = '';
+
+    if (state.history.length === 0) {
+      els.historyEmptyState.classList.remove('hidden');
+      els.historyList.classList.add('hidden');
+      return;
+    }
+
+    els.historyEmptyState.classList.add('hidden');
+    els.historyList.classList.remove('hidden');
+
+    const now = Date.now();
+    for (const item of state.history) {
+      const isExpired = !item.expiresAt || now >= item.expiresAt;
+      const card = document.createElement('div');
+      card.className = 'history-item';
+      card.setAttribute('role', 'listitem');
+
+      const main = document.createElement('div');
+      main.className = 'history-item-main';
+
+      const meta = document.createElement('div');
+      meta.className = 'history-item-meta';
+
+      const sourceSpan = document.createElement('span');
+      sourceSpan.className = 'source-indicator';
+      sourceSpan.textContent = `● ${(item.source && item.source.name) || 'Other'}`;
+
+      const badgeSpan = document.createElement('span');
+      badgeSpan.className = 'code-badge';
+      badgeSpan.textContent = `${item.format || 'MP4'} · ${item.quality || 'AUTO'}`;
+
+      const statusSpan = document.createElement('span');
+      statusSpan.className = 'code-badge';
+      statusSpan.textContent = isExpired ? 'EXPIRED' : 'AVAILABLE';
+
+      meta.appendChild(sourceSpan);
+      meta.appendChild(badgeSpan);
+      meta.appendChild(statusSpan);
+
+      const titleEl = document.createElement('p');
+      titleEl.className = 'history-item-title';
+      titleEl.textContent = item.title || 'Media';
+
+      const subEl = document.createElement('p');
+      subEl.className = 'history-item-sub';
+      const dateStr = new Date(item.createdAt || now).toLocaleString();
+      subEl.textContent = `${formatBytes(item.size)} · ${dateStr}`;
+
+      main.appendChild(meta);
+      main.appendChild(titleEl);
+      main.appendChild(subEl);
+
+      const actions = document.createElement('div');
+      actions.className = 'history-item-actions';
+
+      if (!isExpired && item.downloadUrl) {
+        const dlBtn = document.createElement('a');
+        dlBtn.href = item.downloadUrl;
+        dlBtn.download = item.filename || 'media';
+        dlBtn.className = 'btn-primary';
+        dlBtn.textContent = 'Download';
+        actions.appendChild(dlBtn);
+      } else if (item.url) {
+        const reBtn = document.createElement('button');
+        reBtn.type = 'button';
+        reBtn.className = 'btn-secondary';
+        reBtn.textContent = 'Re-analyze';
+        reBtn.addEventListener('click', () => {
+          els.urlInput.value = item.url;
+          els.clearUrlBtn.classList.remove('hidden');
+          switchView('home');
+          handleAnalyzeSubmit();
+        });
+        actions.appendChild(reBtn);
+      }
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn-ghost';
+      removeBtn.textContent = 'Remove';
+      removeBtn.addEventListener('click', () => {
+        state.history = state.history.filter(h => h.jobId !== item.jobId);
+        saveHistory();
+        renderHistory();
+      });
+      actions.appendChild(removeBtn);
+
+      card.appendChild(main);
+      card.appendChild(actions);
+      els.historyList.appendChild(card);
+    }
+  }
+
+  // Event Listeners
+  els.brandLink.addEventListener('click', e => {
+    e.preventDefault();
+    switchView('home');
+  });
+  els.navHome.addEventListener('click', () => switchView('home'));
+  els.navHistory.addEventListener('click', () => switchView('history'));
+  els.navSettings.addEventListener('click', () => switchView('settings'));
+
+  els.urlInput.addEventListener('input', () => {
+    els.clearUrlBtn.classList.toggle('hidden', !els.urlInput.value);
+  });
+
+  els.clearUrlBtn.addEventListener('click', () => {
+    els.urlInput.value = '';
+    els.clearUrlBtn.classList.add('hidden');
+    els.urlInput.focus();
+  });
+
+  els.analyzeForm.addEventListener('submit', handleAnalyzeSubmit);
+
+  els.errorResetBtn.addEventListener('click', () => {
+    hideAllWorkspacePanels();
+    els.urlInput.focus();
+  });
+
+  els.startJobBtn.addEventListener('click', startDownloadJob);
+  els.cancelJobBtn.addEventListener('click', cancelActiveJob);
+
+  els.reconfigureBtn.addEventListener('click', () => {
+    stopExpiryTimer();
+    els.downloadReadySection.classList.add('hidden');
+    els.selectorSection.classList.remove('hidden');
+  });
+
+  els.clearHistoryBtn.addEventListener('click', () => {
+    state.history = [];
+    saveHistory();
+    renderHistory();
+  });
+
+  els.settingsClearHistoryBtn.addEventListener('click', () => {
+    state.history = [];
+    saveHistory();
+    renderHistory();
+  });
+
+  els.settingPreferredQuality.addEventListener('change', () => {
+    state.settings.preferredQuality = els.settingPreferredQuality.value;
+    saveSettings();
+  });
+
+  els.settingPreferredFormat.addEventListener('change', () => {
+    state.settings.preferredFormat = els.settingPreferredFormat.value;
+    saveSettings();
+  });
+
+  els.settingAutoDownload.addEventListener('change', () => {
+    state.settings.autoDownload = els.settingAutoDownload.checked;
+    saveSettings();
+  });
+
+  els.settingLanguage.addEventListener('change', () => {
+    state.settings.language = els.settingLanguage.value;
+    saveSettings();
+    applySettingsToDocument();
+  });
+
+  els.settingTheme.addEventListener('change', () => {
+    state.settings.theme = els.settingTheme.value;
+    saveSettings();
+    applySettingsToDocument();
+  });
+
+  // Initialize
+  applySettingsToDocument();
+  updateHistoryBadge();
+})();

@@ -1,0 +1,822 @@
+'use strict';
+
+/**
+ * Tiksavegram HTTP API & Static Application Server.
+ *
+ * Implements the versioned REST API (/api/v1/*):
+ *  - POST   /api/v1/analyze
+ *  - POST   /api/v1/jobs
+ *  - GET    /api/v1/jobs/:id
+ *  - DELETE /api/v1/jobs/:id
+ *  - GET    /api/v1/download/:token
+ *  - GET    /api/v1/thumbnail/:mediaId
+ *  - GET    /api/v1/health
+ *  - GET    /api/v1/sources
+ */
+
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const config = require('./config');
+const logger = require('./logger');
+const { getDb } = require('./db');
+const { AppError, toAppError } = require('./errors');
+const {
+  validateAndNormalizeUrl,
+  sanitizeFilename,
+  getClientIp,
+  hashClientIp,
+  RateLimiter,
+} = require('./security');
+const { detectToolchain } = require('./tooling');
+const { sourceDetector } = require('./adapters');
+const { MediaWorker } = require('./worker');
+const { CleanupWorker } = require('./cleanup');
+
+const PUBLIC_DIR = path.join(config.rootDir, 'public');
+
+const MIME_BY_EXT = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+function setSecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "connect-src 'self'",
+      "media-src 'self' blob:",
+      "font-src 'self' data:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'",
+    ].join('; ')
+  );
+}
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Length', Buffer.byteLength(body));
+  res.end(body);
+}
+
+function readJsonBody(req, maxBytes = 16 * 1024) {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks = [];
+
+    req.on('data', chunk => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new AppError('PAYLOAD_TOO_LARGE'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (chunks.length === 0) {
+        resolve({});
+        return;
+      }
+      const raw = Buffer.concat(chunks).toString('utf8');
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          reject(new AppError('BAD_REQUEST', 'Request body must be a JSON object.'));
+          return;
+        }
+        resolve(parsed);
+      } catch (_) {
+        reject(new AppError('BAD_REQUEST', 'Malformed JSON request body.'));
+      }
+    });
+
+    req.on('error', err => reject(err));
+  });
+}
+
+function formatMediaResponse(row) {
+  const plan = typeof row.plan_json === 'string' ? JSON.parse(row.plan_json) : row.plan_json;
+  const adapter = sourceDetector.getAdapterById(row.source);
+  return {
+    mediaId: row.id,
+    source: {
+      id: adapter.id,
+      name: adapter.name,
+    },
+    title: row.title || 'Untitled Media',
+    author: row.author || adapter.name,
+    duration: row.duration,
+    thumbnailUrl: row.thumbnail_url ? `/api/v1/thumbnail/${row.id}` : null,
+    mediaType: row.media_type,
+    maxHeight: plan.maxHeight,
+    qualities: plan.qualities.map(q => ({
+      id: q.id,
+      height: q.height,
+      label: q.label,
+      badge: q.badge,
+      displayLabel: q.displayLabel,
+      available: q.available,
+      reason: q.reason || null,
+      estimatedSize: q.estimatedSize || null,
+    })),
+    formats: plan.formats.map(f => ({
+      id: f.id,
+      label: f.label,
+      type: f.type,
+      mime: f.mime,
+      available: f.available,
+    })),
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+  };
+}
+
+function formatJobResponse(job) {
+  const adapter = sourceDetector.getAdapterById(job.source);
+  const qualityLabel =
+    job.container === 'mp3'
+      ? 'AUDIO'
+      : job.resolved_quality
+        ? `${job.resolved_quality}P`
+        : job.output_height
+          ? `${job.output_height}P`
+          : 'AUTO';
+
+  const base = {
+    jobId: job.id,
+    mediaId: job.media_id,
+    source: {
+      id: adapter.id,
+      name: adapter.name,
+    },
+    title: job.title || 'Media Download',
+    status: job.status,
+    stageDetail: job.stage_detail || null,
+    progress: job.progress === null || job.progress === undefined ? null : Number(job.progress),
+    requestedQuality: job.requested_quality,
+    resolvedQuality: job.resolved_quality,
+    qualityLabel,
+    format: String(job.container || 'mp4').toUpperCase(),
+    container: job.container,
+    createdAt: job.created_at,
+    updatedAt: job.updated_at,
+    startedAt: job.started_at,
+    finishedAt: job.finished_at,
+    expiresAt: job.expires_at,
+    error: job.error_code
+      ? {
+          code: job.error_code,
+          message: job.error_message || 'The media could not be processed.',
+        }
+      : null,
+    download: null,
+  };
+
+  if (job.status === 'READY' && job.download_token) {
+    base.download = {
+      token: job.download_token,
+      url: `/api/v1/download/${job.download_token}`,
+      filename: job.output_filename || sanitizeFilename(job.title || 'media', job.container),
+      format: String(job.container || 'mp4').toUpperCase(),
+      container: job.container,
+      quality: qualityLabel,
+      width: job.output_width || null,
+      height: job.output_height || null,
+      size: job.output_size || 0,
+      mime: job.output_mime || 'application/octet-stream',
+      expiresAt: job.expires_at,
+    };
+  }
+
+  return base;
+}
+
+function createAppServer(options = {}) {
+  const startWorkers = options.startWorkers !== false;
+  const rateLimiter = new RateLimiter(options.rateLimitWindowMs || config.rateLimitWindowMs);
+  const mediaWorker = new MediaWorker(options.workerOptions || {});
+  const cleanupWorker = new CleanupWorker(options.cleanupOptions || {});
+
+  if (startWorkers) {
+    mediaWorker.start();
+    cleanupWorker.start();
+  }
+
+  async function handleAnalyze(req, res, clientHash, requestId) {
+    const rl = rateLimiter.check(`analyze:${clientHash}`, config.rateLimitAnalyze);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      throw new AppError('RATE_LIMITED');
+    }
+
+    const body = await readJsonBody(req);
+    const rawUrl = body.url;
+
+    const validated = await validateAndNormalizeUrl(rawUrl);
+    const db = getDb();
+    const now = Date.now();
+
+    // Check metadata cache first
+    const cached = db
+      .prepare(
+        `SELECT * FROM media_metadata
+         WHERE url_hash = ? AND expires_at > ?
+         ORDER BY created_at DESC
+         LIMIT 1`
+      )
+      .get(validated.urlHash, now);
+
+    if (cached) {
+      logger.info('analyze_cache_hit', {
+        requestId,
+        source: cached.source,
+        mediaId: cached.id,
+        url: logger.redactUrl(validated.normalizedUrl),
+      });
+      return sendJson(res, 200, {
+        success: true,
+        data: formatMediaResponse(cached),
+      });
+    }
+
+    const adapter = sourceDetector.detect(validated);
+    const startTime = Date.now();
+    const analysis = await adapter.analyze(validated.normalizedUrl);
+
+    const mediaId = `med_${crypto.randomBytes(12).toString('hex')}`;
+    const expiresAt = Date.now() + config.metadataCacheTtlMs;
+
+    db.prepare(
+      `INSERT INTO media_metadata (
+        id, url_hash, normalized_url, source, extractor, title, author,
+        thumbnail_url, duration, media_type, plan_json, created_at, expires_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      mediaId,
+      validated.urlHash,
+      validated.normalizedUrl,
+      analysis.source,
+      analysis.extractor || adapter.id,
+      analysis.title,
+      analysis.author,
+      analysis.thumbnailUrl,
+      analysis.duration,
+      analysis.mediaType,
+      JSON.stringify(analysis.plan),
+      Date.now(),
+      expiresAt
+    );
+
+    const saved = db.prepare('SELECT * FROM media_metadata WHERE id = ?').get(mediaId);
+    logger.info('analyze_completed', {
+      requestId,
+      source: analysis.source,
+      mediaId,
+      durationMs: Date.now() - startTime,
+      maxHeight: analysis.plan.maxHeight,
+      url: logger.redactUrl(validated.normalizedUrl),
+    });
+
+    return sendJson(res, 200, {
+      success: true,
+      data: formatMediaResponse(saved),
+    });
+  }
+
+  async function handleCreateJob(req, res, clientHash, requestId) {
+    const rl = rateLimiter.check(`jobs:${clientHash}`, config.rateLimitJobs);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      throw new AppError('RATE_LIMITED');
+    }
+
+    const db = getDb();
+    const activeCountRow = db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM download_jobs
+         WHERE client_hash = ?
+           AND status IN ('QUEUED', 'ANALYZING', 'DOWNLOADING', 'PROCESSING', 'MERGING', 'FINALIZING')`
+      )
+      .get(clientHash);
+
+    if (activeCountRow && activeCountRow.cnt >= config.maxActiveJobsPerClient) {
+      throw new AppError('TOO_MANY_ACTIVE_JOBS');
+    }
+
+    const body = await readJsonBody(req);
+    const mediaId = typeof body.mediaId === 'string' ? body.mediaId.trim() : '';
+    const requestedQuality = body.quality !== undefined ? String(body.quality) : 'auto';
+    const requestedFormat = body.format !== undefined ? String(body.format) : 'mp4';
+
+    if (!mediaId || !/^med_[a-f0-9]{16,40}$/.test(mediaId)) {
+      throw new AppError('BAD_REQUEST', 'A valid mediaId is required.');
+    }
+
+    const mediaRow = db.prepare('SELECT * FROM media_metadata WHERE id = ?').get(mediaId);
+    if (!mediaRow) {
+      throw new AppError('MEDIA_EXPIRED');
+    }
+
+    if (Date.now() > mediaRow.expires_at + config.mediaRecordTtlMs) {
+      throw new AppError('MEDIA_EXPIRED');
+    }
+
+    const adapter = sourceDetector.getAdapterById(mediaRow.source);
+    const jobSpec = adapter.createDownloadJob(
+      { plan: mediaRow.plan_json },
+      { quality: requestedQuality, format: requestedFormat }
+    );
+
+    const jobId = `job_${crypto.randomBytes(12).toString('hex')}`;
+    const now = Date.now();
+
+    db.prepare(
+      `INSERT INTO download_jobs (
+        id, media_id, client_hash, source, normalized_url, title,
+        requested_quality, resolved_quality, container, selector_json,
+        status, stage_detail, progress, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', 'Queued for processing...', 0, ?, ?)`
+    ).run(
+      jobId,
+      mediaRow.id,
+      clientHash,
+      mediaRow.source,
+      mediaRow.normalized_url,
+      mediaRow.title,
+      jobSpec.requestedQuality,
+      jobSpec.resolvedQuality,
+      jobSpec.container,
+      JSON.stringify(jobSpec.selector),
+      now,
+      now
+    );
+
+    mediaWorker.nudge();
+
+    const createdJob = db.prepare('SELECT * FROM download_jobs WHERE id = ?').get(jobId);
+    logger.info('job_created', {
+      requestId,
+      jobId,
+      mediaId: mediaRow.id,
+      source: mediaRow.source,
+      requestedQuality: jobSpec.requestedQuality,
+      resolvedQuality: jobSpec.resolvedQuality,
+      container: jobSpec.container,
+    });
+
+    return sendJson(res, 202, {
+      success: true,
+      data: formatJobResponse(createdJob),
+    });
+  }
+
+  async function handleGetJob(req, res, jobId) {
+    if (!/^job_[a-f0-9]{16,40}$/.test(jobId)) {
+      throw new AppError('JOB_NOT_FOUND');
+    }
+
+    const db = getDb();
+    let job = db.prepare('SELECT * FROM download_jobs WHERE id = ?').get(jobId);
+    if (!job) {
+      throw new AppError('JOB_NOT_FOUND');
+    }
+
+    // Expire on read if past expiration timestamp
+    if (job.status === 'READY' && job.expires_at && Date.now() >= job.expires_at) {
+      cleanupWorker.removeJobFiles(job.id, job.output_path);
+      db.prepare(
+        `UPDATE download_jobs
+         SET status = 'EXPIRED',
+             stage_detail = 'Download link expired',
+             output_path = NULL,
+             updated_at = ?
+         WHERE id = ?`
+      ).run(Date.now(), job.id);
+      job = db.prepare('SELECT * FROM download_jobs WHERE id = ?').get(jobId);
+    }
+
+    return sendJson(res, 200, {
+      success: true,
+      data: formatJobResponse(job),
+    });
+  }
+
+  async function handleDeleteJob(req, res, jobId) {
+    if (!/^job_[a-f0-9]{16,40}$/.test(jobId)) {
+      throw new AppError('JOB_NOT_FOUND');
+    }
+
+    const db = getDb();
+    const job = db.prepare('SELECT * FROM download_jobs WHERE id = ?').get(jobId);
+    if (!job) {
+      throw new AppError('JOB_NOT_FOUND');
+    }
+
+    const now = Date.now();
+    if (['QUEUED', 'ANALYZING', 'DOWNLOADING', 'PROCESSING', 'MERGING', 'FINALIZING'].includes(job.status)) {
+      db.prepare(
+        `UPDATE download_jobs
+         SET cancel_requested = 1,
+             status = CASE WHEN status = 'QUEUED' THEN 'CANCELLED' ELSE status END,
+             stage_detail = 'Cancelled by user',
+             updated_at = ?
+         WHERE id = ?`
+      ).run(now, jobId);
+    } else {
+      cleanupWorker.removeJobFiles(job.id, job.output_path);
+      db.prepare(
+        `UPDATE download_jobs
+         SET status = 'CANCELLED',
+             stage_detail = 'Removed',
+             output_path = NULL,
+             updated_at = ?
+         WHERE id = ?`
+      ).run(now, jobId);
+    }
+
+    const updated = db.prepare('SELECT * FROM download_jobs WHERE id = ?').get(jobId);
+    return sendJson(res, 200, {
+      success: true,
+      data: formatJobResponse(updated),
+    });
+  }
+
+  async function handleDownload(req, res, token) {
+    if (!token || !/^[A-Za-z0-9_-]{16,64}$/.test(token)) {
+      throw new AppError('DOWNLOAD_EXPIRED');
+    }
+
+    const db = getDb();
+    const job = db
+      .prepare('SELECT * FROM download_jobs WHERE download_token = ?')
+      .get(token);
+
+    if (!job) {
+      throw new AppError('DOWNLOAD_EXPIRED');
+    }
+
+    const now = Date.now();
+    if (job.status === 'EXPIRED' || (job.expires_at && now >= job.expires_at)) {
+      cleanupWorker.removeJobFiles(job.id, job.output_path);
+      if (job.status !== 'EXPIRED') {
+        db.prepare(
+          `UPDATE download_jobs
+           SET status = 'EXPIRED',
+               stage_detail = 'Download link expired',
+               output_path = NULL,
+               updated_at = ?
+           WHERE id = ?`
+        ).run(now, job.id);
+      }
+      throw new AppError('DOWNLOAD_EXPIRED');
+    }
+
+    if (job.status !== 'READY' || !job.output_path) {
+      throw new AppError('DOWNLOAD_NOT_READY');
+    }
+
+    // Verify file path stays strictly within config.jobsDir
+    const resolvedOutput = path.resolve(job.output_path);
+    const resolvedJobsDir = path.resolve(config.jobsDir);
+    if (!resolvedOutput.startsWith(resolvedJobsDir + path.sep) || !fs.existsSync(resolvedOutput)) {
+      throw new AppError('DOWNLOAD_EXPIRED');
+    }
+
+    const stat = fs.statSync(resolvedOutput);
+    if (!stat.isFile() || stat.size <= 0) {
+      throw new AppError('DOWNLOAD_EXPIRED');
+    }
+
+    const safeName = sanitizeFilename(job.title || 'tiksavegram-media', job.container);
+    const asciiFallback = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+    const encodedUtf8 = encodeURIComponent(safeName);
+
+    res.setHeader('Content-Type', job.output_mime || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`
+    );
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
+      const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
+      let start = startStr ? Number.parseInt(startStr, 10) : 0;
+      let end = endStr ? Number.parseInt(endStr, 10) : stat.size - 1;
+      if (!startStr && endStr) {
+        start = Math.max(0, stat.size - Number.parseInt(endStr, 10));
+        end = stat.size - 1;
+      }
+      if (start < 0 || start >= stat.size || end < start) {
+        res.statusCode = 416;
+        res.setHeader('Content-Range', `bytes */${stat.size}`);
+        res.end();
+        return;
+      }
+      end = Math.min(end, stat.size - 1);
+      const chunkSize = end - start + 1;
+
+      res.statusCode = 206;
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+      res.setHeader('Content-Length', String(chunkSize));
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      fs.createReadStream(resolvedOutput, { start, end }).pipe(res);
+      return;
+    }
+
+    res.statusCode = 200;
+    res.setHeader('Content-Length', String(stat.size));
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    fs.createReadStream(resolvedOutput).pipe(res);
+  }
+
+  async function handleThumbnail(req, res, mediaId) {
+    if (!/^med_[a-f0-9]{16,40}$/.test(mediaId)) {
+      throw new AppError('NOT_FOUND');
+    }
+    const db = getDb();
+    const row = db
+      .prepare('SELECT thumbnail_url FROM media_metadata WHERE id = ?')
+      .get(mediaId);
+
+    if (!row || !row.thumbnail_url) {
+      throw new AppError('NOT_FOUND');
+    }
+
+    const validated = await validateAndNormalizeUrl(row.thumbnail_url);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const upstream = await fetch(validated.normalizedUrl, {
+        headers: { 'User-Agent': 'Tiksavegram/1.0' },
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      if (!upstream.ok) {
+        throw new AppError('NOT_FOUND');
+      }
+      const ct = (upstream.headers.get('content-type') || 'image/jpeg').toLowerCase();
+      if (!ct.startsWith('image/')) {
+        throw new AppError('NOT_FOUND');
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length > config.maxThumbnailBytes) {
+        throw new AppError('FILE_TOO_LARGE');
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', ct);
+      res.setHeader('Cache-Control', 'private, max-age=600');
+      res.setHeader('Content-Length', String(buf.length));
+      res.end(buf);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new AppError('NOT_FOUND');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function handleHealth(req, res) {
+    const db = getDb();
+    const dbCheck = db.prepare('SELECT 1 AS ok').get();
+    const tools = detectToolchain();
+    const jobCounts = db
+      .prepare('SELECT status, COUNT(*) AS count FROM download_jobs GROUP BY status')
+      .all();
+
+    const stats = {};
+    for (const row of jobCounts) {
+      stats[row.status] = row.count;
+    }
+
+    return sendJson(res, 200, {
+      success: true,
+      data: {
+        status: dbCheck && tools.ready ? 'healthy' : 'degraded',
+        service: 'tiksavegram',
+        version: '1.0.0',
+        timestamp: new Date().toISOString(),
+        database: Boolean(dbCheck && dbCheck.ok === 1),
+        storageWritable: fs.existsSync(config.jobsDir),
+        toolchain: {
+          ffmpeg: Boolean(tools.ffmpeg),
+          ytDlp: Boolean(tools.ytDlp),
+        },
+        jobs: stats,
+      },
+    });
+  }
+
+  function handleSources(req, res) {
+    return sendJson(res, 200, {
+      success: true,
+      data: {
+        sources: sourceDetector.listSupportedSources(),
+        qualities: [
+          { id: 'auto', label: 'AUTO', description: 'Best available quality from the source' },
+          { id: '720', label: '720P', badge: 'HD' },
+          { id: '1080', label: '1080P', badge: 'FHD' },
+          { id: '1440', label: '1440P', badge: '2K' },
+          { id: '2160', label: '2160P', badge: '4K' },
+        ],
+        formats: [
+          { id: 'mp4', label: 'MP4', type: 'video' },
+          { id: 'webm', label: 'WEBM', type: 'video' },
+          { id: 'mp3', label: 'MP3', type: 'audio' },
+        ],
+      },
+    });
+  }
+
+  function serveStaticFile(req, res, pathname) {
+    const spaRoutes = new Set(['/', '/history', '/settings']);
+    const relativeTarget = spaRoutes.has(pathname) ? '/index.html' : pathname;
+    const safePath = path.normalize(relativeTarget).replace(/^(\.\.(\/|\\|$))+/, '');
+    const fullPath = path.resolve(PUBLIC_DIR, `.${safePath}`);
+
+    if (!fullPath.startsWith(path.resolve(PUBLIC_DIR))) {
+      throw new AppError('NOT_FOUND');
+    }
+
+    if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+      throw new AppError('NOT_FOUND');
+    }
+
+    const ext = path.extname(fullPath).toLowerCase();
+    const contentType = MIME_BY_EXT[ext] || 'application/octet-stream';
+    const content = fs.readFileSync(fullPath);
+
+    res.statusCode = 200;
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', ext === '.html' ? 'no-cache' : 'public, max-age=300');
+    res.setHeader('Content-Length', String(content.length));
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    res.end(content);
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const startTime = Date.now();
+    const requestId = `req_${crypto.randomBytes(6).toString('hex')}`;
+    setSecurityHeaders(res);
+    res.setHeader('X-Request-Id', requestId);
+
+    const clientIp = getClientIp(req);
+    const clientHash = hashClientIp(clientIp);
+
+    let pathname = '/';
+    try {
+      const parsed = new URL(req.url || '/', 'http://tiksavegram.local');
+      pathname = parsed.pathname;
+    } catch (_) {
+      const err = new AppError('BAD_REQUEST');
+      sendJson(res, err.status, err.toJSON());
+      return;
+    }
+
+    try {
+      // General per-IP rate limit
+      const generalRl = rateLimiter.check(`general:${clientHash}`, config.rateLimitGeneral);
+      if (!generalRl.allowed) {
+        res.setHeader('Retry-After', String(generalRl.retryAfterSec));
+        throw new AppError('RATE_LIMITED');
+      }
+
+      if (pathname === '/api/v1/health') {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        return handleHealth(req, res);
+      }
+
+      if (pathname === '/api/v1/sources') {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        return handleSources(req, res);
+      }
+
+      if (pathname === '/api/v1/analyze') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await handleAnalyze(req, res, clientHash, requestId);
+      }
+
+      if (pathname === '/api/v1/jobs') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await handleCreateJob(req, res, clientHash, requestId);
+      }
+
+      const jobMatch = pathname.match(/^\/api\/v1\/jobs\/([^/]+)$/);
+      if (jobMatch) {
+        const jobId = decodeURIComponent(jobMatch[1]);
+        if (req.method === 'GET') {
+          return await handleGetJob(req, res, jobId);
+        }
+        if (req.method === 'DELETE') {
+          return await handleDeleteJob(req, res, jobId);
+        }
+        throw new AppError('METHOD_NOT_ALLOWED');
+      }
+
+      const dlMatch = pathname.match(/^\/api\/v1\/download\/([^/]+)$/);
+      if (dlMatch) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          throw new AppError('METHOD_NOT_ALLOWED');
+        }
+        const token = decodeURIComponent(dlMatch[1]);
+        return await handleDownload(req, res, token);
+      }
+
+      const thumbMatch = pathname.match(/^\/api\/v1\/thumbnail\/([^/]+)$/);
+      if (thumbMatch) {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        const mediaId = decodeURIComponent(thumbMatch[1]);
+        return await handleThumbnail(req, res, mediaId);
+      }
+
+      if (pathname.startsWith('/api/')) {
+        throw new AppError('NOT_FOUND');
+      }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        throw new AppError('METHOD_NOT_ALLOWED');
+      }
+
+      return serveStaticFile(req, res, pathname);
+    } catch (err) {
+      const appErr = toAppError(err);
+      logger.warn('http_request_error', {
+        requestId,
+        method: req.method,
+        pathname,
+        errorCode: appErr.code,
+        httpStatus: appErr.status,
+        durationMs: Date.now() - startTime,
+      });
+      if (!res.headersSent) {
+        sendJson(res, appErr.status, appErr.toJSON());
+      } else {
+        res.end();
+      }
+    }
+  });
+
+  async function close() {
+    cleanupWorker.stop();
+    await mediaWorker.stop();
+    await new Promise(resolve => server.close(() => resolve()));
+  }
+
+  return {
+    server,
+    mediaWorker,
+    cleanupWorker,
+    rateLimiter,
+    close,
+  };
+}
+
+if (require.main === module) {
+  const app = createAppServer({ startWorkers: true });
+  app.server.listen(config.port, config.host, () => {
+    logger.info('tiksavegram_server_listening', {
+      host: config.host,
+      port: config.port,
+      env: config.env,
+    });
+  });
+
+  const shutdown = async () => {
+    await app.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+module.exports = { createAppServer };

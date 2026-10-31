@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Tiksavegram — Fast, simple media downloading from supported sources in the quality you want." />
+  <meta name="theme-color" content="#09090b" />
+  <title>Tiksavegram — Media Downloader</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar" role="banner">
+      <div class="topbar-inner">
+        <a href="/" class="brand" id="brandLink" aria-label="Tiksavegram Home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">Tiksavegram</span>
+        </a>
+        <nav class="topnav" aria-label="Primary Navigation">
+          <button type="button" class="nav-link active" data-view="home" id="navHome">Home</button>
+          <button type="button" class="nav-link" data-view="history" id="navHistory">
+            <span>History</span>
+            <span class="nav-count hidden" id="historyCountBadge">0</span>
+          </button>
+          <button type="button" class="nav-link" data-view="settings" id="navSettings">Settings</button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="main-container" role="main">
+      <!-- HOME VIEW -->
+      <section class="view-section active" id="viewHome" aria-labelledby="heroHeadline">
+        <div class="hero-block">
+          <h1 class="hero-title" id="heroHeadline">Download your media in the quality you want.</h1>
+          <p class="hero-subtitle" id="heroSubheadline">Fast, simple media downloading from supported sources.</p>
+
+          <form class="url-form" id="analyzeForm" novalidate>
+            <div class="url-input-group">
+              <input
+                type="url"
+                id="urlInput"
+                class="url-input"
+                name="url"
+                placeholder="Paste a video or media URL"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-label="Paste a video or media URL"
+                required
+              />
+              <button
+                type="button"
+                class="icon-btn hidden"
+                id="clearUrlBtn"
+                title="Clear URL"
+                aria-label="Clear URL"
+              >
+                ✕
+              </button>
+              <button type="submit" class="btn-primary analyze-btn" id="analyzeBtn">
+                <span id="analyzeBtnText">Analyze</span>
+              </button>
+            </div>
+          </form>
+
+          <div class="supported-sources-bar" aria-label="Supported sources">
+            <span class="source-pill">● TikTok</span>
+            <span class="source-pill">● YouTube</span>
+            <span class="source-pill">● Instagram</span>
+            <span class="source-pill">● Threads</span>
+            <span class="source-pill">● X</span>
+            <span class="source-pill">● Facebook</span>
+            <span class="source-pill">● Reddit</span>
+            <span class="source-pill">● Other</span>
+          </div>
+        </div>
+
+        <!-- ANALYZING SKELETON / STATUS -->
+        <div class="surface-card status-panel hidden" id="analyzingPanel" role="status" aria-live="polite">
+          <div class="status-row">
+            <span class="spinner" aria-hidden="true"></span>
+            <div class="status-text-group">
+              <p class="status-title" id="analyzingTitle">Analyzing media streams...</p>
+              <p class="status-subtitle">Inspecting available resolutions, codecs, and formats from source.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- ERROR PANEL -->
+        <div class="surface-card error-panel hidden" id="errorPanel" role="alert" aria-live="assertive">
+          <div class="error-header">
+            <div class="error-title-wrap">
+              <span class="error-dot" aria-hidden="true"></span>
+              <h2 class="error-title" id="errorTitle">Invalid URL</h2>
+            </div>
+            <span class="code-badge" id="errorCodeBadge">INVALID_URL</span>
+          </div>
+          <p class="error-message" id="errorMessage">Please enter a valid media URL.</p>
+          <div class="error-actions">
+            <button type="button" class="btn-secondary" id="errorResetBtn">Try another URL</button>
+          </div>
+        </div>
+
+        <!-- ANALYZED MEDIA WORKSPACE (Progressive Disclosure) -->
+        <div class="surface-card media-workspace hidden" id="mediaWorkspace">
+          <div class="media-summary">
+            <div class="media-thumb-wrap" id="mediaThumbWrap">
+              <img id="mediaThumbImg" class="media-thumb hidden" alt="Media thumbnail" />
+              <div class="media-thumb-fallback" id="mediaThumbFallback" aria-hidden="true">
+                <span class="fallback-glyph">▶</span>
+              </div>
+              <span class="duration-chip hidden" id="mediaDurationChip">00:00</span>
+            </div>
+
+            <div class="media-meta">
+              <div class="media-meta-top">
+                <span class="source-indicator" id="mediaSourceIndicator">● YouTube</span>
+                <span class="source-max-badge hidden" id="mediaMaxBadge">2160P 4K SOURCE</span>
+              </div>
+              <h2 class="media-title" id="mediaTitle">Media Title</h2>
+              <p class="media-author" id="mediaAuthor">Author</p>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- FORMAT & QUALITY CONTROLS -->
+          <div class="selector-grid" id="selectorSection">
+            <div class="selector-block">
+              <div class="selector-header">
+                <label class="selector-label">Format</label>
+                <span class="selector-hint" id="formatHint">Container</span>
+              </div>
+              <div class="segmented-control" id="formatOptions" role="radiogroup" aria-label="Output format"></div>
+            </div>
+
+            <div class="selector-block" id="qualityBlock">
+              <div class="selector-header">
+                <label class="selector-label">Quality</label>
+                <span class="selector-hint" id="qualityHint">Source resolution</span>
+              </div>
+              <div class="quality-grid" id="qualityOptions" role="radiogroup" aria-label="Video quality"></div>
+            </div>
+
+            <div class="workspace-actions">
+              <button type="button" class="btn-primary prepare-btn" id="startJobBtn">
+                Prepare Download
+              </button>
+            </div>
+          </div>
+
+          <!-- ACTIVE JOB PROGRESS -->
+          <div class="job-progress-section hidden" id="jobProgressSection" role="status" aria-live="polite">
+            <div class="job-progress-header">
+              <div class="job-stage-wrap">
+                <span class="spinner spinner-sm" id="jobSpinner" aria-hidden="true"></span>
+                <span class="job-state-badge" id="jobStateBadge">QUEUED</span>
+                <span class="job-stage-text" id="jobStageText">Queued for processing...</span>
+              </div>
+              <span class="job-percent" id="jobPercentText">0%</span>
+            </div>
+
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill" id="jobProgressBar" style="width: 0%"></div>
+            </div>
+
+            <div class="job-progress-footer">
+              <span class="job-spec-summary" id="jobSpecSummary">MP4 · AUTO</span>
+              <button type="button" class="btn-ghost" id="cancelJobBtn">Cancel</button>
+            </div>
+          </div>
+
+          <!-- READY DOWNLOAD PANEL -->
+          <div class="download-ready-section hidden" id="downloadReadySection" aria-live="polite">
+            <div class="ready-banner">
+              <div class="ready-status-line">
+                <span class="ready-dot" aria-hidden="true"></span>
+                <span class="ready-label">READY TO DOWNLOAD</span>
+                <span class="expiry-pill" id="downloadExpiryText">Expires in 60m</span>
+              </div>
+
+              <div class="file-details-grid">
+                <div class="file-detail-item">
+                  <span class="detail-key">File name</span>
+                  <span class="detail-val mono" id="readyFileName">video.mp4</span>
+                </div>
+                <div class="file-detail-item">
+                  <span class="detail-key">Format</span>
+                  <span class="detail-val" id="readyFormat">MP4</span>
+                </div>
+                <div class="file-detail-item">
+                  <span class="detail-key">Resolution</span>
+                  <span class="detail-val" id="readyResolution">1920×1080 · 1080P</span>
+                </div>
+                <div class="file-detail-item">
+                  <span class="detail-key">File size</span>
+                  <span class="detail-val" id="readyFileSize">0 MB</span>
+                </div>
+              </div>
+
+              <div class="ready-actions">
+                <a
+                  href="#"
+                  class="btn-primary download-cta"
+                  id="downloadFileLink"
+                  download
+                >
+                  Download File
+                </a>
+                <button type="button" class="btn-secondary" id="reconfigureBtn">
+                  Change Quality / Format
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- HISTORY VIEW -->
+      <section class="view-section hidden" id="viewHistory" aria-labelledby="historyHeading">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title" id="historyHeading">History</h1>
+            <p class="section-subtitle">Recent downloads stored locally in your browser.</p>
+          </div>
+          <button type="button" class="btn-secondary" id="clearHistoryBtn">Clear History</button>
+        </div>
+
+        <div class="surface-card empty-state" id="historyEmptyState">
+          <p class="empty-title">No downloads in history yet.</p>
+          <p class="empty-subtitle">Analyzed and downloaded media will appear here on this device.</p>
+        </div>
+
+        <div class="history-list hidden" id="historyList" role="list"></div>
+      </section>
+
+      <!-- SETTINGS VIEW -->
+      <section class="view-section hidden" id="viewSettings" aria-labelledby="settingsHeading">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title" id="settingsHeading">Settings</h1>
+            <p class="section-subtitle">Configure default preferences for this browser.</p>
+          </div>
+        </div>
+
+        <div class="surface-card settings-card">
+          <div class="setting-row">
+            <div class="setting-info">
+              <label class="setting-title" for="settingPreferredQuality">Preferred Quality</label>
+              <p class="setting-desc">Pre-select this quality when available from the source.</p>
+            </div>
+            <select id="settingPreferredQuality" class="setting-select">
+              <option value="auto">AUTO (Best available)</option>
+              <option value="2160">2160P (4K)</option>
+              <option value="1440">1440P (2K)</option>
+              <option value="1080">1080P (FHD)</option>
+              <option value="720">720P (HD)</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <label class="setting-title" for="settingPreferredFormat">Preferred Format</label>
+              <p class="setting-desc">Default output container when analyzing media.</p>
+            </div>
+            <select id="settingPreferredFormat" class="setting-select">
+              <option value="mp4">MP4 (Video)</option>
+              <option value="webm">WEBM (Video)</option>
+              <option value="mp3">MP3 (Audio)</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <label class="setting-title" for="settingAutoDownload">Automatic Download</label>
+              <p class="setting-desc">Automatically trigger browser file save when processing finishes.</p>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="settingAutoDownload" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <label class="setting-title" for="settingLanguage">Language</label>
+              <p class="setting-desc">Interface display language.</p>
+            </div>
+            <select id="settingLanguage" class="setting-select">
+              <option value="en">English</option>
+              <option value="id">Bahasa Indonesia</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <label class="setting-title" for="settingTheme">Theme</label>
+              <p class="setting-desc">Minimal dark surface contrast.</p>
+            </div>
+            <select id="settingTheme" class="setting-select">
+              <option value="dark">Dark (Default)</option>
+              <option value="obsidian">Obsidian High-Contrast</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Local Storage</span>
+              <p class="setting-desc">Remove all saved download history from this browser.</p>
+            </div>
+            <button type="button" class="btn-secondary" id="settingsClearHistoryBtn">Clear Local History</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer" role="contentinfo">
+      <div class="footer-inner">
+        <span class="footer-brand">Tiksavegram</span>
+        <span class="footer-note">Processes publicly accessible media only. Temporary files expire automatically.</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
