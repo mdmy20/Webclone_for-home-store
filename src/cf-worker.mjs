@@ -599,8 +599,8 @@ function normalizeEdgeUsername(rawInput) {
 }
 
 const EDGE_MAX_POSTS = 5000;
-const EDGE_PAGE_SIZE = 35;
-const EDGE_MAX_PAGES = 40;
+const EDGE_PAGE_SIZE = 15;
+const EDGE_MAX_PAGES = 60;
 
 // 0 / 'all' => every available post
 function parseEdgeLimit(raw) {
@@ -793,9 +793,12 @@ async function resolveEdgeCreatorPosts(username, neededCount = 25, mediaType = '
 
     if (!scanAll && allPosts.filter(typeMatches).length >= cap) break;
     if (allPosts.length >= EDGE_MAX_POSTS) break;
-    const hasMore = Boolean(payload.hasMorePrevious || payload.hasMore);
-    const nextCursor = Number(payload.cursor || 0);
-    if (!hasMore || !nextCursor || nextCursor === cursor) break;
+    if (!payload.hasMorePrevious && !payload.hasMore) break;
+    const timestamps = list.map((it) => Number(it.createTime || 0)).filter((t) => t > 0);
+    let nextCursor = timestamps.length ? Math.min(...timestamps) * 1000 : 0;
+    if (!nextCursor || nextCursor >= cursor) {
+      nextCursor = cursor - 7 * 86400000;
+    }
     cursor = nextCursor;
   }
 
@@ -1049,12 +1052,14 @@ export default {
         const selectedPostIds = Array.isArray(body.selectedPostIds) ? body.selectedPostIds.map(String) : [];
 
         // Encode job parameters into a stateless jobId so any Cloudflare edge isolate can process it
+        const cachedProfile = edgeProfileCache.get(uname);
+        const isAll = !selectedPostIds.length || (cachedProfile && selectedPostIds.length >= cachedProfile.allPosts.length);
         const jobSpec = {
           u: uname,
           m: mediaType,
           l: limit,
           s: sort,
-          ids: selectedPostIds.slice(0, 50),
+          ids: isAll ? [] : selectedPostIds,
           t: Date.now(),
         };
         const jobId = `apk_${toBase64Url(JSON.stringify(jobSpec))}`;
@@ -1130,7 +1135,7 @@ export default {
         }
 
         let targetPosts = cached.allPosts || [];
-        if (spec.ids && spec.ids.length > 0) {
+        if (!spec.all && spec.ids && spec.ids.length > 0) {
           const idSet = new Set(spec.ids.map(String));
           targetPosts = targetPosts.filter((p) => idSet.has(String(p.id)));
         } else {
