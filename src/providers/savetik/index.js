@@ -623,6 +623,7 @@ class SavetikProvider {
       type: result.type || 'video',
       qualities: Array.isArray(result.qualities) ? result.qualities : [],
       images: Array.isArray(result.images) ? result.images : [],
+      slides: Array.isArray(result.slides) ? result.slides : [],
       audio: result.audio || {
         available: Boolean(result.downloads && result.downloads.mp3),
         url: (result.downloads && result.downloads.mp3) || null,
@@ -805,12 +806,34 @@ class SavetikProvider {
     }
 
     if (photoImages.length > 0 || (savetikParsed && savetikParsed.type === 'photo')) {
+      // Build high-fidelity slides from SaveTik parsed data or TikWM image assets
+      let slides =
+        savetikParsed && Array.isArray(savetikParsed.slides) && savetikParsed.slides.length > 0
+          ? savetikParsed.slides
+          : null;
+
+      if (!slides || slides.length === 0) {
+        slides = photoImages.map((img, idx) => ({
+          index: idx + 1,
+          photoUrl: img,
+          thumbnailUrl: img,
+          motionUrl: null,
+          isLivePhoto: false,
+          type: 'photo',
+        }));
+      }
+
       const parsedPhoto = {
         type: 'photo',
         username,
         title,
-        thumbnail: thumbnail || photoImages[0] || null,
-        images: photoImages,
+        thumbnail:
+          thumbnail ||
+          (slides[0] && slides[0].thumbnailUrl) ||
+          photoImages[0] ||
+          null,
+        images: photoImages.length > 0 ? photoImages : slides.map(s => s.photoUrl).filter(Boolean),
+        slides,
         slideshowUrl: (savetikParsed && savetikParsed.slideshowUrl) || null,
         mp3Url: mp3Upstream,
         qualities: [],
@@ -1394,8 +1417,13 @@ class SavetikProvider {
         type: 'photo',
         username,
         title,
-        thumbnail: thumbnail || photoInfo.images[0] || null,
+        thumbnail:
+          thumbnail ||
+          (photoInfo.slides && photoInfo.slides[0] && photoInfo.slides[0].thumbnailUrl) ||
+          photoInfo.images[0] ||
+          null,
         images: photoInfo.images,
+        slides: photoInfo.slides || [],
         slideshowUrl: photoInfo.slideshowUrl || null,
         mp3Url: audioInfo.mp3Url || null,
         qualities: [],
@@ -1609,53 +1637,152 @@ class SavetikProvider {
 
   /**
    * Parse photo / slideshow download links from SaveTik HTML (Section 11).
+   * Supports rich per-slide extraction with real Live Photo detection.
    */
   parsePhoto(html) {
     const anchors = this.extractAnchorCandidates(html);
     const images = [];
     const seen = new Set();
+    const slides = [];
     let slideshowUrl = null;
 
-    // 1. Primary selector: download links inside .photo-list / Download Photo buttons
+    // 1. Structured selector: parse individual .download-items slide blocks
+    const slideItemRegex = /<div[^>]+class=["'][^"']*download-items[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*<\/li>/gi;
+    let itemMatch;
+    let slideIndex = 0;
+
+    while ((itemMatch = slideItemRegex.exec(html)) !== null) {
+      const blockHtml = itemMatch[1];
+      slideIndex += 1;
+
+      // Extract slide thumbnail from .download-items__thumb
+      let slideThumb = null;
+      const thumbMatch = blockHtml.match(
+        /<div[^>]+class=["'][^"']*download-items__thumb[^"']*["'][^>]*>[\s\S]*?<img[^>]+src=["']([^"']+)["']/i
+      );
+      if (thumbMatch) {
+        const decoded = decodeHtmlEntities(thumbMatch[1].trim());
+        if (isAllowedUpstreamMediaUrl(decoded)) {
+          slideThumb = decoded;
+        }
+      }
+
+      // Extract anchors specifically within this slide block
+      const blockAnchors = this.extractAnchorCandidates(blockHtml);
+      let slidePhotoUrl = null;
+      let slideMotionUrl = null;
+
+      for (const a of blockAnchors) {
+        if (!a.href || a.href === '#' || !isAllowedUpstreamMediaUrl(a.href)) continue;
+        const combined = `${a.text} ${a.titleAttr} ${a.className}`.toLowerCase();
+        const jwtPayload = decodeSnapCdnTokenPayload(a.href);
+        const jwtFile = (jwtPayload && jwtPayload.filename) || '';
+
+        const isMotion =
+          combined.includes('live photo') ||
+          combined.includes('motion') ||
+          combined.includes('live') ||
+          combined.includes('video') ||
+          /\.mp4$/i.test(jwtFile);
+
+        const isPhoto =
+          combined.includes('download photo') ||
+          combined.includes('download image') ||
+          /\.(jpe?g|png|webp)$/i.test(jwtFile);
+
+        if (isMotion && !slideMotionUrl) {
+          slideMotionUrl = a.href;
+        } else if (isPhoto && !slidePhotoUrl) {
+          slidePhotoUrl = a.href;
+        } else if (!slidePhotoUrl) {
+          slidePhotoUrl = a.href;
+        }
+      }
+
+      if (slidePhotoUrl) {
+        if (!seen.has(slidePhotoUrl)) {
+          seen.add(slidePhotoUrl);
+          images.push(slidePhotoUrl);
+        }
+        slides.push({
+          index: slideIndex,
+          thumbnailUrl: slideThumb || slidePhotoUrl,
+          photoUrl: slidePhotoUrl,
+          motionUrl: slideMotionUrl || null,
+          isLivePhoto: Boolean(slideMotionUrl),
+          type: slideMotionUrl ? 'live_photo' : 'photo',
+        });
+      }
+    }
+
+    // Check for global slideshowUrl from all anchors
     for (const a of anchors) {
       const combined = `${a.text} ${a.titleAttr} ${a.className}`.toLowerCase();
       if (a.href && a.href !== '#' && isAllowedUpstreamMediaUrl(a.href)) {
-        const jwtPayload = decodeSnapCdnTokenPayload(a.href);
-        const jwtFile = (jwtPayload && jwtPayload.filename) || '';
         if (
-          combined.includes('download photo') ||
-          combined.includes('download image') ||
-          /\.(jpe?g|png|webp)$/i.test(jwtFile)
-        ) {
-          if (!seen.has(a.href)) {
-            seen.add(a.href);
-            images.push(a.href);
-          }
-        } else if (
           (combined.includes('slideshow') || combined.includes('render video')) &&
           !slideshowUrl
         ) {
           slideshowUrl = a.href;
         }
       }
+    }
 
-      // Fallback: base64-encoded image URL inside data-imageData attribute
-      if (a.dataImageData && images.length === 0) {
-        try {
-          const decoded = Buffer.from(a.dataImageData, 'base64').toString('utf8');
-          for (const candidate of decoded.split(/[|,;\s]+/)) {
-            if (isAllowedUpstreamMediaUrl(candidate) && !seen.has(candidate)) {
-              seen.add(candidate);
-              images.push(candidate);
+    // 2. Fallback selector: if no .download-items were matched, check general anchors
+    if (slides.length === 0) {
+      for (const a of anchors) {
+        const combined = `${a.text} ${a.titleAttr} ${a.className}`.toLowerCase();
+        if (a.href && a.href !== '#' && isAllowedUpstreamMediaUrl(a.href)) {
+          const jwtPayload = decodeSnapCdnTokenPayload(a.href);
+          const jwtFile = (jwtPayload && jwtPayload.filename) || '';
+          if (
+            combined.includes('download photo') ||
+            combined.includes('download image') ||
+            /\.(jpe?g|png|webp)$/i.test(jwtFile)
+          ) {
+            if (!seen.has(a.href)) {
+              seen.add(a.href);
+              images.push(a.href);
+              slides.push({
+                index: slides.length + 1,
+                thumbnailUrl: a.href,
+                photoUrl: a.href,
+                motionUrl: null,
+                isLivePhoto: false,
+                type: 'photo',
+              });
             }
           }
-        } catch (_) {}
+        }
+
+        // Fallback: base64-encoded image URL inside data-imageData attribute
+        if (a.dataImageData && images.length === 0) {
+          try {
+            const decoded = Buffer.from(a.dataImageData, 'base64').toString('utf8');
+            for (const candidate of decoded.split(/[|,;\s]+/)) {
+              if (isAllowedUpstreamMediaUrl(candidate) && !seen.has(candidate)) {
+                seen.add(candidate);
+                images.push(candidate);
+                slides.push({
+                  index: slides.length + 1,
+                  thumbnailUrl: candidate,
+                  photoUrl: candidate,
+                  motionUrl: null,
+                  isLivePhoto: false,
+                  type: 'photo',
+                });
+              }
+            }
+          } catch (_) {}
+        }
       }
     }
 
-    // 2. Fallback selector: <img> tags inside .photo-list .download-items__thumb
+    // 3. Fallback selector: <img> tags inside .photo-list .download-items__thumb
     if (images.length === 0) {
-      const photoListMatch = html.match(/<div[^>]+class=["'][^"']*photo-list[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*<\/div>/i);
+      const photoListMatch = html.match(
+        /<div[^>]+class=["'][^"']*photo-list[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*<\/div>/i
+      );
       if (photoListMatch) {
         const imgRegex = /<img[^>]+src=["']([^"']+)["']/gi;
         let m;
@@ -1664,6 +1791,14 @@ class SavetikProvider {
           if (isAllowedUpstreamMediaUrl(src) && !seen.has(src)) {
             seen.add(src);
             images.push(src);
+            slides.push({
+              index: slides.length + 1,
+              thumbnailUrl: src,
+              photoUrl: src,
+              motionUrl: null,
+              isLivePhoto: false,
+              type: 'photo',
+            });
           }
         }
       }
@@ -1671,6 +1806,7 @@ class SavetikProvider {
 
     return {
       images,
+      slides,
       slideshowUrl,
     };
   }
@@ -1729,15 +1865,62 @@ class SavetikProvider {
     }
 
     if (parsedData.type === 'photo') {
-      const proxiedImages = parsedData.images.map((imgUrl, idx) => {
-        const token = this.registry.registerStream({
-          targetUrl: imgUrl,
+      const slidesInput =
+        Array.isArray(parsedData.slides) && parsedData.slides.length > 0
+          ? parsedData.slides
+          : (parsedData.images || []).map((img, idx) => ({
+              index: idx + 1,
+              photoUrl: img,
+              thumbnailUrl: img,
+              motionUrl: null,
+              isLivePhoto: false,
+              type: 'photo',
+            }));
+
+      const publicSlides = [];
+      const proxiedImages = [];
+      const proxiedLivePhotos = [];
+
+      for (let idx = 0; idx < slidesInput.length; idx += 1) {
+        const s = slidesInput[idx];
+        const photoToken = this.registry.registerStream({
+          targetUrl: s.photoUrl,
           username,
           mediaKind: 'photo',
           quality: `photo_${idx + 1}`,
         });
-        return `/api/download/stream/${token}`;
-      });
+        const proxiedPhoto = `/api/download/stream/${photoToken}`;
+        proxiedImages.push(proxiedPhoto);
+
+        let proxiedMotion = null;
+        if (s.motionUrl && isAllowedUpstreamMediaUrl(s.motionUrl)) {
+          const motionToken = this.registry.registerStream({
+            targetUrl: s.motionUrl,
+            username,
+            mediaKind: 'video',
+            quality: `live_photo_${idx + 1}`,
+          });
+          proxiedMotion = `/api/download/stream/${motionToken}`;
+        }
+        proxiedLivePhotos.push(proxiedMotion);
+
+        let proxiedThumb = null;
+        if (s.thumbnailUrl && isAllowedUpstreamMediaUrl(s.thumbnailUrl)) {
+          const thumbToken = this.registry.registerThumbnail(s.thumbnailUrl);
+          proxiedThumb = `/api/download/thumb/${thumbToken}`;
+        } else {
+          proxiedThumb = proxiedPhoto;
+        }
+
+        publicSlides.push({
+          index: idx + 1,
+          type: proxiedMotion ? 'live_photo' : 'photo',
+          isLivePhoto: Boolean(proxiedMotion),
+          photoUrl: proxiedPhoto,
+          motionUrl: proxiedMotion,
+          thumbnailUrl: proxiedThumb,
+        });
+      }
 
       let proxiedSlideshow = null;
       if (parsedData.slideshowUrl) {
@@ -1757,7 +1940,13 @@ class SavetikProvider {
         username,
         type: 'photo',
         title: parsedData.title || 'TikTok Photo',
-        thumbnail: proxiedThumbnail || proxiedImages[0] || null,
+        thumbnail:
+          proxiedThumbnail ||
+          (publicSlides[0] && publicSlides[0].thumbnailUrl) ||
+          proxiedImages[0] ||
+          null,
+        totalSlides: publicSlides.length,
+        slides: publicSlides,
         media: proxiedImages,
         images: proxiedImages,
         qualities: [],
@@ -1768,6 +1957,7 @@ class SavetikProvider {
         downloadAllZip: '/api/download/zip',
         downloads: {
           images: proxiedImages,
+          livePhotos: proxiedLivePhotos,
           zip: '/api/download/zip',
           ...(mp3ProxyUrl ? { mp3: mp3ProxyUrl } : {}),
           ...(proxiedSlideshow ? { slideshow: proxiedSlideshow } : {}),
@@ -1870,13 +2060,14 @@ class SavetikProvider {
   }
 
   /**
-   * Download all photos for a TikTok photo post and bundle them into a real ZIP archive:
+   * Download all photos for a TikTok photo post and bundle them into a real FLAT ZIP archive:
    *  - Outer ZIP filename: mdy.web.id-<username>-<random8>.zip
-   *  - Internal entries:   mdy.web.id/<username>/<random8>.<ext>
+   *  - Internal entries:   001.jpg, 002.jpg, 002-live.mp4, 003.jpg (no subfolders, no profile.json)
+   *  - Fully supports companion Live Photo motion assets
    */
   async downloadAllPhotosZip(rawUrl) {
     const extracted = await this.extract(rawUrl);
-    if (extracted.type !== 'photo' || !Array.isArray(extracted.images) || extracted.images.length === 0) {
+    if (extracted.type !== 'photo') {
       const err = new Error('No downloadable photos were found for this URL.');
       err.code = 'MEDIA_NOT_FOUND';
       err.status = 404;
@@ -1884,19 +2075,46 @@ class SavetikProvider {
     }
 
     const username = sanitizeTikTokUsername(extracted.username);
+    const slides =
+      Array.isArray(extracted.slides) && extracted.slides.length > 0
+        ? extracted.slides
+        : (extracted.images || []).map((img, i) => ({
+            index: i + 1,
+            photoUrl: img,
+            motionUrl: null,
+            isLivePhoto: false,
+          }));
 
-    const fetchPhotoBuffer = async targetUrl => {
+    if (slides.length === 0) {
+      const err = new Error('No downloadable photos were found for this URL.');
+      err.code = 'MEDIA_NOT_FOUND';
+      err.status = 404;
+      throw err;
+    }
+
+    const fetchMediaBuffer = async targetUrl => {
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 25_000);
         try {
+          const upstreamHeaders = {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36',
+            Accept: '*/*',
+          };
+          try {
+            const u = new URL(targetUrl);
+            const h = u.hostname.toLowerCase();
+            if (h.includes('snapcdn') || h.includes('tik-cdn')) {
+              upstreamHeaders.Referer = 'https://savetik.co/';
+            } else if (h.includes('tiktok') || h.includes('byteoversea')) {
+              upstreamHeaders.Referer = 'https://www.tiktok.com/';
+            }
+          } catch (_) {}
+
           const upstream = await fetch(targetUrl, {
             method: 'GET',
-            headers: {
-              'User-Agent':
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36',
-              Accept: '*/*',
-            },
+            headers: upstreamHeaders,
             redirect: 'follow',
             signal: controller.signal,
           });
@@ -1923,29 +2141,65 @@ class SavetikProvider {
       return null;
     };
 
-    const fetchedPhotos = await Promise.all(
-      extracted.images.map(async (_, i) => {
-        const token = this.resolveStreamTokenForRequest(extracted, 'photo', i);
-        const streamEntry = token ? this.registry.getStream(token) : null;
-        if (!streamEntry || !isAllowedUpstreamMediaUrl(streamEntry.targetUrl)) return null;
-        return await fetchPhotoBuffer(streamEntry.targetUrl);
-      })
-    );
-
     const entries = [];
-    for (const item of fetchedPhotos) {
-      if (!item || !item.buf) continue;
-      const resolved = resolveMediaExtension({
-        contentType: item.contentType,
-        firstChunk: item.buf.subarray(0, 32),
-        fallbackType: 'photo',
-      });
-      const fileInfo = buildCustomFilename(username, resolved.ext);
-      const entryName = sanitizeZipEntryPath(fileInfo.displayFilename);
-      entries.push({
-        name: entryName,
-        data: item.buf,
-      });
+
+    for (let i = 0; i < slides.length; i += 1) {
+      const slide = slides[i];
+      const numPrefix = String(i + 1).padStart(3, '0');
+
+      // 1. Fetch still photo
+      let targetPhotoUrl = null;
+      const photoToken = this.resolveStreamTokenForRequest(extracted, 'photo', i);
+      const photoEntry = photoToken ? this.registry.getStream(photoToken) : null;
+      if (photoEntry) {
+        targetPhotoUrl = photoEntry.targetUrl;
+      } else if (slide.photoUrl && !slide.photoUrl.startsWith('/api/')) {
+        targetPhotoUrl = slide.photoUrl;
+      } else if (extracted.images && extracted.images[i] && !extracted.images[i].startsWith('/api/')) {
+        targetPhotoUrl = extracted.images[i];
+      }
+
+      if (targetPhotoUrl && isAllowedUpstreamMediaUrl(targetPhotoUrl)) {
+        const photoData = await fetchMediaBuffer(targetPhotoUrl);
+        if (photoData && photoData.buf) {
+          const resolved = resolveMediaExtension({
+            contentType: photoData.contentType,
+            firstChunk: photoData.buf.subarray(0, 32),
+            fallbackType: 'photo',
+          });
+          entries.push({
+            name: `${numPrefix}.${resolved.ext || 'jpg'}`,
+            data: photoData.buf,
+          });
+        }
+      }
+
+      // 2. Fetch companion motion video if this slide is a Live Photo
+      if (slide.isLivePhoto || slide.motionUrl) {
+        let targetMotionUrl = null;
+        const motionToken = this.resolveStreamTokenForRequest(extracted, 'live_photo', i);
+        const motionEntry = motionToken ? this.registry.getStream(motionToken) : null;
+        if (motionEntry) {
+          targetMotionUrl = motionEntry.targetUrl;
+        } else if (slide.motionUrl && !slide.motionUrl.startsWith('/api/')) {
+          targetMotionUrl = slide.motionUrl;
+        }
+
+        if (targetMotionUrl && isAllowedUpstreamMediaUrl(targetMotionUrl)) {
+          const motionData = await fetchMediaBuffer(targetMotionUrl);
+          if (motionData && motionData.buf) {
+            const resolvedMotion = resolveMediaExtension({
+              contentType: motionData.contentType,
+              firstChunk: motionData.buf.subarray(0, 32),
+              fallbackType: 'video',
+            });
+            entries.push({
+              name: `${numPrefix}-live.${resolvedMotion.ext || 'mp4'}`,
+              data: motionData.buf,
+            });
+          }
+        }
+      }
     }
 
     if (entries.length === 0) {
@@ -1970,7 +2224,7 @@ class SavetikProvider {
   }
 
   /**
-   * Resolve a stream token from an extracted result based on requested quality ('4k', 'fhd', 'hd', 'sd', 'mp3', 'photo', 'normal').
+   * Resolve a stream token from an extracted result based on requested quality ('4k', 'fhd', 'hd', 'sd', 'mp3', 'photo', 'live_photo', 'normal').
    */
   resolveStreamTokenForRequest(extractedData, requestedQuality, photoIndex = 0) {
     const q = String(requestedQuality || '').toLowerCase().trim();
@@ -1990,8 +2244,36 @@ class SavetikProvider {
       if (q === 'slideshow' && extractedData.slideshow) {
         return extractTokenFromProxyUrl(extractedData.slideshow);
       }
-      const images = extractedData.images || [];
       const idx = Number.isInteger(Number(photoIndex)) ? Number(photoIndex) : 0;
+
+      // Live photo motion video request
+      if (q === 'live' || q === 'live_photo' || q === 'motion') {
+        if (
+          Array.isArray(extractedData.slides) &&
+          extractedData.slides[idx] &&
+          extractedData.slides[idx].motionUrl
+        ) {
+          return extractTokenFromProxyUrl(extractedData.slides[idx].motionUrl);
+        }
+        if (
+          extractedData.downloads &&
+          Array.isArray(extractedData.downloads.livePhotos) &&
+          extractedData.downloads.livePhotos[idx]
+        ) {
+          return extractTokenFromProxyUrl(extractedData.downloads.livePhotos[idx]);
+        }
+        return null;
+      }
+
+      // Still photo request
+      if (
+        Array.isArray(extractedData.slides) &&
+        extractedData.slides[idx] &&
+        extractedData.slides[idx].photoUrl
+      ) {
+        return extractTokenFromProxyUrl(extractedData.slides[idx].photoUrl);
+      }
+      const images = extractedData.images || [];
       if (idx >= 0 && idx < images.length) {
         return extractTokenFromProxyUrl(images[idx]);
       }

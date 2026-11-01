@@ -48,6 +48,8 @@
     media: null,
     tiktokData: null,
     tiktokSelectedQuality: 'fhd',
+    currentPhotoSlides: [],
+    lightboxCurrentIndex: 0,
     selectedFormat: 'mp4',
     selectedQuality: 'auto',
     activeJobId: null,
@@ -98,6 +100,19 @@
     ttPhotoSection: document.getElementById('ttPhotoSection'),
     ttPhotoCountHint: document.getElementById('ttPhotoCountHint'),
     ttPhotoButtons: document.getElementById('ttPhotoButtons'),
+    ttPhotoMediaGrid: document.getElementById('ttPhotoMediaGrid'),
+    ttPhotoGlobalActions: document.getElementById('ttPhotoGlobalActions'),
+    ttPhotoDownloadZipBtn: document.getElementById('ttPhotoDownloadZipBtn'),
+    ttPhotoDownloadMp3Btn: document.getElementById('ttPhotoDownloadMp3Btn'),
+    photoLightboxModal: document.getElementById('photoLightboxModal'),
+    lightboxBackdrop: document.getElementById('lightboxBackdrop'),
+    lightboxCloseBtn: document.getElementById('lightboxCloseBtn'),
+    lightboxSlideIndex: document.getElementById('lightboxSlideIndex'),
+    lightboxPrevBtn: document.getElementById('lightboxPrevBtn'),
+    lightboxNextBtn: document.getElementById('lightboxNextBtn'),
+    lightboxImg: document.getElementById('lightboxImg'),
+    lightboxVideo: document.getElementById('lightboxVideo'),
+    lightboxFooterActions: document.getElementById('lightboxFooterActions'),
     ttDownloadStatusBanner: document.getElementById('ttDownloadStatusBanner'),
     ttStatusLabel: document.getElementById('ttStatusLabel'),
     ttLastFilename: document.getElementById('ttLastFilename'),
@@ -480,60 +495,154 @@
     if (data.type === 'photo' || data.type === 'carousel' || hasMultipleItems) {
       els.ttVideoSection.classList.add('hidden');
       els.ttPhotoSection.classList.remove('hidden');
-      els.ttPhotoButtons.innerHTML = '';
+      if (els.ttPhotoButtons) els.ttPhotoButtons.innerHTML = '';
+      if (els.ttPhotoMediaGrid) els.ttPhotoMediaGrid.innerHTML = '';
 
-      const items = Array.isArray(data.items) && data.items.length > 0 ? data.items : [];
-      const images = Array.isArray(data.images) ? data.images : [];
-      const totalCount = items.length || images.length;
+      const rawItems = Array.isArray(data.items) && data.items.length > 0 ? data.items : [];
+      const rawImages = Array.isArray(data.images) ? data.images : [];
+
+      let slides = [];
+      if (Array.isArray(data.slides) && data.slides.length > 0) {
+        slides = data.slides;
+      } else if (rawItems.length > 0) {
+        slides = rawItems.map((item, idx) => ({
+          index: idx + 1,
+          type: item.type === 'video' ? 'video' : 'photo',
+          isLivePhoto: false,
+          photoUrl: item.url || (rawImages && rawImages[idx]) || null,
+          motionUrl: item.type === 'video' ? item.url : null,
+          thumbnailUrl: item.thumbnail || item.url || (rawImages && rawImages[idx]) || null,
+        }));
+      } else {
+        slides = rawImages.map((img, idx) => ({
+          index: idx + 1,
+          type: 'photo',
+          isLivePhoto: false,
+          photoUrl: img,
+          motionUrl: null,
+          thumbnailUrl: img,
+        }));
+      }
+
+      state.currentPhotoSlides = slides;
+      const totalCount = slides.length;
       els.ttPhotoCountHint.textContent = `${totalCount} item${totalCount === 1 ? '' : 's'} available`;
 
-      if (items.length > 0) {
-        items.forEach((item, idx) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'btn-primary';
-          const kindLabel = (item.type || 'media').toUpperCase();
-          btn.textContent = `Download ${kindLabel} ${idx + 1}`;
-          btn.addEventListener('click', () => triggerTikTokDownload('media', idx));
-          els.ttPhotoButtons.appendChild(btn);
+      // Render Apple Liquid Glass Media Cards
+      slides.forEach((slide, idx) => {
+        const card = document.createElement('div');
+        card.className = 'photo-media-card';
+        card.dataset.index = String(idx);
+
+        // Thumbnail wrapper with click to open lightbox
+        const thumbWrapper = document.createElement('div');
+        thumbWrapper.className = 'card-thumb-wrapper';
+        thumbWrapper.setAttribute('role', 'button');
+        thumbWrapper.setAttribute('tabindex', '0');
+        thumbWrapper.setAttribute('title', 'Click to enlarge preview');
+
+        const thumbImg = document.createElement('img');
+        thumbImg.className = 'card-thumb-img';
+        thumbImg.src = slide.thumbnailUrl || slide.photoUrl;
+        thumbImg.alt = `Slide ${idx + 1}`;
+        thumbImg.loading = 'lazy';
+        thumbImg.onerror = () => {
+          if (slide.photoUrl && thumbImg.src !== slide.photoUrl) {
+            thumbImg.src = slide.photoUrl;
+          }
+        };
+        thumbWrapper.appendChild(thumbImg);
+
+        // Slide index pill
+        const numPill = document.createElement('div');
+        numPill.className = 'card-slide-number';
+        numPill.textContent = String(idx + 1).padStart(2, '0');
+        thumbWrapper.appendChild(numPill);
+
+        // LIVE PHOTO badge if motion video asset exists
+        if (slide.isLivePhoto) {
+          const liveBadge = document.createElement('div');
+          liveBadge.className = 'live-photo-badge';
+          liveBadge.innerHTML = `
+            <span class="live-badge-dot"></span>
+            <span class="live-badge-text">LIVE</span>
+            <span class="live-badge-sub">Photo + Motion</span>
+          `;
+          thumbWrapper.appendChild(liveBadge);
+        }
+
+        // Hover overlay with enlarge icon
+        const overlay = document.createElement('div');
+        overlay.className = 'card-thumb-overlay';
+        overlay.innerHTML = `
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+          <span>Enlarge</span>
+        `;
+        thumbWrapper.appendChild(overlay);
+
+        thumbWrapper.addEventListener('click', () => openPhotoLightbox(idx));
+        thumbWrapper.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openPhotoLightbox(idx);
+          }
         });
-      } else {
-        images.forEach((_, idx) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'btn-primary';
-          btn.textContent = `Download Photo ${idx + 1}`;
-          btn.addEventListener('click', () => triggerTikTokDownload('photo', idx));
-          els.ttPhotoButtons.appendChild(btn);
+        card.appendChild(thumbWrapper);
+
+        // Card actions
+        const actionsWrapper = document.createElement('div');
+        actionsWrapper.className = 'card-actions-wrapper';
+
+        const dlPhotoBtn = document.createElement('button');
+        dlPhotoBtn.type = 'button';
+        dlPhotoBtn.className = 'btn-card-action';
+        dlPhotoBtn.innerHTML = `
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Download Photo</span>
+        `;
+        dlPhotoBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          triggerTikTokDownload('photo', idx);
         });
+        actionsWrapper.appendChild(dlPhotoBtn);
+
+        if (slide.isLivePhoto) {
+          const dlLiveBtn = document.createElement('button');
+          dlLiveBtn.type = 'button';
+          dlLiveBtn.className = 'btn-card-action btn-card-live';
+          dlLiveBtn.innerHTML = `
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+            <span>Download Live Photo</span>
+          `;
+          dlLiveBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            triggerTikTokDownload('live_photo', idx);
+          });
+          actionsWrapper.appendChild(dlLiveBtn);
+        }
+
+        card.appendChild(actionsWrapper);
+        if (els.ttPhotoMediaGrid) els.ttPhotoMediaGrid.appendChild(card);
+      });
+
+      // Global Actions: Download All (ZIP)
+      if (els.ttPhotoDownloadZipBtn) {
+        els.ttPhotoDownloadZipBtn.onclick = () => triggerTikTokDownload('zip', 0);
       }
 
-      if (totalCount > 1) {
-        const zipBtn = document.createElement('button');
-        zipBtn.type = 'button';
-        zipBtn.className = 'btn-secondary';
-        zipBtn.textContent = 'Download All (ZIP)';
-        zipBtn.addEventListener('click', () => triggerTikTokDownload('zip', 0));
-        els.ttPhotoButtons.appendChild(zipBtn);
+      // Global Actions: Download MP3
+      const hasAudio =
+        (data.audio && data.audio.url) ||
+        (data.downloads && data.downloads.mp3);
+      if (els.ttPhotoDownloadMp3Btn) {
+        if (hasAudio) {
+          els.ttPhotoDownloadMp3Btn.classList.remove('hidden');
+          els.ttPhotoDownloadMp3Btn.onclick = () => triggerTikTokDownload('mp3', 0);
+        } else {
+          els.ttPhotoDownloadMp3Btn.classList.add('hidden');
+        }
       }
 
-      if (data.slideshow) {
-        const slideBtn = document.createElement('button');
-        slideBtn.type = 'button';
-        slideBtn.className = 'btn-secondary';
-        slideBtn.textContent = 'Download Slideshow';
-        slideBtn.addEventListener('click', () => triggerTikTokDownload('slideshow', 0));
-        els.ttPhotoButtons.appendChild(slideBtn);
-      }
-
-      if (data.downloads && data.downloads.mp3) {
-        const mp3Btn = document.createElement('button');
-        mp3Btn.type = 'button';
-        mp3Btn.className = 'btn-secondary';
-        mp3Btn.textContent = 'Download MP3';
-        mp3Btn.addEventListener('click', () => triggerTikTokDownload('mp3', 0));
-        els.ttPhotoButtons.appendChild(mp3Btn);
-      }
       return;
     }
 
@@ -596,6 +705,107 @@
       els.ttQualityOptions.appendChild(btn);
     }
   }
+
+  function openPhotoLightbox(index) {
+    const slides = state.currentPhotoSlides || [];
+    if (!slides || slides.length === 0) return;
+    const idx = ((index % slides.length) + slides.length) % slides.length;
+    state.lightboxCurrentIndex = idx;
+    const slide = slides[idx];
+
+    if (els.lightboxSlideIndex) {
+      els.lightboxSlideIndex.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
+    }
+
+    if (els.lightboxImg) {
+      els.lightboxImg.src = slide.photoUrl || slide.thumbnailUrl;
+      els.lightboxImg.classList.remove('hidden');
+    }
+    if (els.lightboxVideo) {
+      els.lightboxVideo.classList.add('hidden');
+      els.lightboxVideo.pause();
+      els.lightboxVideo.src = '';
+    }
+
+    // Populate lightbox footer actions
+    if (els.lightboxFooterActions) {
+      els.lightboxFooterActions.innerHTML = '';
+
+      const dlPhoto = document.createElement('button');
+      dlPhoto.type = 'button';
+      dlPhoto.className = 'btn-glass';
+      dlPhoto.innerHTML = `
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>Download Photo</span>
+      `;
+      dlPhoto.addEventListener('click', () => triggerTikTokDownload('photo', idx));
+      els.lightboxFooterActions.appendChild(dlPhoto);
+
+      if (slide.isLivePhoto) {
+        const dlLive = document.createElement('button');
+        dlLive.type = 'button';
+        dlLive.className = 'btn-glass btn-card-live';
+        dlLive.innerHTML = `
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+          <span>Download Live Photo</span>
+        `;
+        dlLive.addEventListener('click', () => triggerTikTokDownload('live_photo', idx));
+        els.lightboxFooterActions.appendChild(dlLive);
+
+        // Motion play button in lightbox
+        if (slide.motionUrl) {
+          const playMotion = document.createElement('button');
+          playMotion.type = 'button';
+          playMotion.className = 'btn-glass';
+          playMotion.innerHTML = `
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span>Play Motion</span>
+          `;
+          playMotion.addEventListener('click', () => {
+            if (els.lightboxImg && els.lightboxVideo) {
+              els.lightboxImg.classList.add('hidden');
+              els.lightboxVideo.src = slide.motionUrl;
+              els.lightboxVideo.classList.remove('hidden');
+              els.lightboxVideo.play().catch(() => {});
+            }
+          });
+          els.lightboxFooterActions.appendChild(playMotion);
+        }
+      }
+    }
+
+    if (els.photoLightboxModal) {
+      els.photoLightboxModal.classList.remove('hidden');
+    }
+  }
+
+  function closePhotoLightbox() {
+    if (els.photoLightboxModal) {
+      els.photoLightboxModal.classList.add('hidden');
+    }
+    if (els.lightboxVideo) {
+      els.lightboxVideo.pause();
+      els.lightboxVideo.src = '';
+    }
+  }
+
+  // Setup Lightbox listeners
+  if (els.lightboxBackdrop) els.lightboxBackdrop.addEventListener('click', closePhotoLightbox);
+  if (els.lightboxCloseBtn) els.lightboxCloseBtn.addEventListener('click', closePhotoLightbox);
+  if (els.lightboxPrevBtn) els.lightboxPrevBtn.addEventListener('click', () => openPhotoLightbox(state.lightboxCurrentIndex - 1));
+  if (els.lightboxNextBtn) els.lightboxNextBtn.addEventListener('click', () => openPhotoLightbox(state.lightboxCurrentIndex + 1));
+
+  document.addEventListener('keydown', e => {
+    if (els.photoLightboxModal && !els.photoLightboxModal.classList.contains('hidden')) {
+      if (e.key === 'Escape') {
+        closePhotoLightbox();
+      } else if (e.key === 'ArrowLeft') {
+        openPhotoLightbox(state.lightboxCurrentIndex - 1);
+      } else if (e.key === 'ArrowRight') {
+        openPhotoLightbox(state.lightboxCurrentIndex + 1);
+      }
+    }
+  });
 
   async function triggerTikTokDownload(quality, index = 0) {
     if (!state.currentUrl || !state.tiktokData) return;

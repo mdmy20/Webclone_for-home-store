@@ -405,6 +405,8 @@ function createAppServer(options = {}) {
         const h = u.hostname.toLowerCase();
         if (h.includes('tiktok') || h.includes('byteoversea') || h.includes('ibytedtos')) {
           upstreamHeaders.Referer = 'https://www.tiktok.com/';
+        } else if (h.includes('snapcdn') || h.includes('tik-cdn')) {
+          upstreamHeaders.Referer = 'https://savetik.co/';
         } else if (h.includes('instagram') || h.includes('cdninstagram') || h.includes('fbcdn')) {
           upstreamHeaders.Referer = 'https://www.instagram.com/';
         }
