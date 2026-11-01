@@ -651,10 +651,11 @@
       els.ttLastFilename.textContent = customFilename;
       els.ttLastStorageKey.textContent = storageKey;
 
+      const isCurrentInsta = state.tiktokData && state.tiktokData.platform === 'instagram';
       addHistoryEntry({
-        jobId: `tt_${Date.now()}`,
+        jobId: `${isCurrentInsta ? 'ig' : 'tt'}_${Date.now()}`,
         title: `@${state.tiktokData.username} — ${customFilename}`,
-        source: { id: 'tiktok', name: 'TikTok' },
+        source: isCurrentInsta ? { id: 'instagram', name: 'Instagram' } : { id: 'tiktok', name: 'TikTok' },
         url: state.currentUrl,
         format: customFilename.split('.').pop().toUpperCase(),
         quality: String(quality).toUpperCase(),
@@ -1113,12 +1114,17 @@
 
   function detectPlatformFromUrl(rawUrl) {
     try {
-      const h = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
-      if (/(^|\.)tiktok\.com$/.test(h)) return 'tiktok';
-      if (/(^|\.)(youtube\.com|youtu\.be)$/.test(h)) return 'youtube';
-      if (/(^|\.)(instagram\.com|instagr\.am)$/.test(h)) return 'instagram';
-      if (/(^|\.)(x\.com|twitter\.com)$/.test(h)) return 'x';
-      if (/(^|\.)(reddit\.com|redd\.it)$/.test(h)) return 'reddit';
+      const trimmed = String(rawUrl || '').trim();
+      if (!trimmed) return null;
+      if (/^@[A-Za-z0-9_.-]+$/.test(trimmed)) return 'tiktok';
+      const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      const h = new URL(withProto).hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+      if (h === 'tiktok.com' || h.endsWith('.tiktok.com') || h === 'vm.tiktok.com' || h === 'vt.tiktok.com' || h === 'm.tiktok.com') return 'tiktok';
+      if (h === 'youtube.com' || h.endsWith('.youtube.com') || h === 'youtu.be' || h === 'music.youtube.com' || h === 'm.youtube.com' || h === 'youtube-nocookie.com') return 'youtube';
+      if (h === 'instagram.com' || h.endsWith('.instagram.com') || h === 'instagr.am' || h.endsWith('.instagr.am') || h === 'ddinstagram.com' || h.endsWith('.ddinstagram.com') || h === 'threads.net' || h.endsWith('.threads.net')) return 'instagram';
+      if (h === 'twitter.com' || h === 'x.com' || h.endsWith('.twitter.com') || h.endsWith('.x.com')) return 'x';
+      if (h === 'reddit.com' || h === 'redd.it' || h.endsWith('.reddit.com')) return 'reddit';
+      if (h === 'facebook.com' || h === 'fb.watch' || h.endsWith('.facebook.com')) return 'facebook';
       return 'other';
     } catch (_) {
       return null;

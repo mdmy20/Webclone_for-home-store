@@ -19,9 +19,9 @@ const { DownloaderProvider } = require('../interface');
 const {
   SavetikStreamRegistry,
   generateRandomId8,
-  createZipArchive,
   resolveMediaExtension,
 } = require('../savetik');
+const { createZipArchive } = require('../../zip');
 const { detectToolchain, cleanEnv } = require('../../tooling');
 
 const ALLOWED_INSTAGRAM_HOSTS = new Set([
@@ -43,10 +43,21 @@ class InstagramProvider extends DownloaderProvider {
 
   canHandle(rawUrl) {
     try {
-      const parsed = new URL(String(rawUrl || '').trim());
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-      const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
-      return ALLOWED_INSTAGRAM_HOSTS.has(host);
+      const trimmed = String(rawUrl || '').trim();
+      if (!trimmed) return false;
+      const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      const parsed = new URL(withProto);
+      const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+      return (
+        host === 'instagram.com' ||
+        host.endsWith('.instagram.com') ||
+        host === 'instagr.am' ||
+        host.endsWith('.instagr.am') ||
+        host === 'ddinstagram.com' ||
+        host.endsWith('.ddinstagram.com') ||
+        host === 'threads.net' ||
+        host.endsWith('.threads.net')
+      );
     } catch (_) {
       return false;
     }
@@ -154,10 +165,6 @@ class InstagramProvider extends DownloaderProvider {
       });
       const proxyUrl = `/api/download/stream/${token}`;
       item.downloadUrl = proxyUrl;
-      if (idx === 0) {
-        downloads.hd = proxyUrl;
-        downloads.original = proxyUrl;
-      }
       qualities.push({
         id: `media_${idx + 1}`,
         label: `${item.type.toUpperCase()} ${idx + 1} (${item.width || 'Orig'}x${item.height || 'Orig'})`,
@@ -171,14 +178,38 @@ class InstagramProvider extends DownloaderProvider {
     const images = items.filter(it => it.type === 'photo').map(it => it.downloadUrl);
     const videos = items.filter(it => it.type === 'video').map(it => it.downloadUrl);
 
+    if (videos.length > 0) {
+      downloads.video = videos[0];
+      downloads.mp4 = videos[0];
+      downloads.hd = videos[0];
+      downloads.normal = videos[0];
+    } else if (images.length > 0) {
+      downloads.hd = images[0];
+      downloads.normal = images[0];
+    }
+    if (images.length > 0) {
+      downloads.photo = images[0];
+      downloads.image = images[0];
+    }
+    if (items.length > 1) {
+      downloads.zip = '/api/download/zip';
+    }
+
+    let resolvedType = data.type || 'video';
+    if (items.length > 1) {
+      resolvedType = 'carousel';
+    } else if (items.length === 1) {
+      resolvedType = items[0].type === 'photo' ? 'photo' : 'video';
+    }
+
     return {
       success: true,
       platform: 'instagram',
       username,
       title,
-      type,
+      type: resolvedType,
       thumbnail: data.thumbnail || (items[0] && items[0].thumbnail) || null,
-      defaultQuality: 'original',
+      defaultQuality: videos.length > 0 ? 'hd' : 'photo',
       qualities,
       downloads,
       images,
@@ -192,12 +223,33 @@ class InstagramProvider extends DownloaderProvider {
     };
   }
 
-  resolveStreamTokenForRequest(extractedData, requestedQuality, itemIndex = 0) {
-    if (!extractedData || !Array.isArray(extractedData.items)) return null;
-    const idx = Math.max(0, Number.parseInt(itemIndex, 10) || 0);
-    const item = extractedData.items[idx] || extractedData.items[0];
-    if (!item || !item.downloadUrl) return null;
-    const m = String(item.downloadUrl).match(/\/api\/download\/stream\/([a-f0-9]+)/i);
+  resolveStreamTokenForRequest(extractedData, requestedQuality, itemIndex = null) {
+    if (!extractedData || !Array.isArray(extractedData.items) || extractedData.items.length === 0) {
+      return null;
+    }
+    const reqQ = String(requestedQuality || '').toLowerCase();
+    const hasExplicitIdx =
+      itemIndex !== undefined &&
+      itemIndex !== null &&
+      itemIndex !== '' &&
+      !Number.isNaN(Number.parseInt(itemIndex, 10)) &&
+      Number.parseInt(itemIndex, 10) >= 0;
+    const idx = hasExplicitIdx ? Number.parseInt(itemIndex, 10) : -1;
+
+    let chosenItem = null;
+
+    if (hasExplicitIdx && idx >= 0 && idx < extractedData.items.length) {
+      chosenItem = extractedData.items[idx];
+    } else if (reqQ === 'video' || reqQ === 'mp4' || reqQ === 'hd' || reqQ === 'sd' || reqQ === 'fhd') {
+      chosenItem = extractedData.items.find(it => it.type === 'video') || extractedData.items[0];
+    } else if (reqQ === 'photo' || reqQ === 'image' || reqQ === 'jpg') {
+      chosenItem = extractedData.items.find(it => it.type === 'photo') || extractedData.items[0];
+    } else {
+      chosenItem = extractedData.items[0];
+    }
+
+    if (!chosenItem || !chosenItem.downloadUrl) return null;
+    const m = String(chosenItem.downloadUrl).match(/\/api\/download\/stream\/([A-Za-z0-9_-]+)/);
     return m ? m[1] : null;
   }
 

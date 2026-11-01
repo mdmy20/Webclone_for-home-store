@@ -116,6 +116,77 @@ def extract_username(url_or_user: str) -> str:
             return u.lstrip("@")
     return cleaned.lstrip("@").split("/")[0].split("?")[0]
 
+def select_best_media(entry_data: dict) -> dict | None:
+    formats = entry_data.get("formats") or []
+    # 1. Search for video formats
+    video_formats = [
+        f for f in formats
+        if f.get("url") and (
+            (f.get("vcodec") and f.get("vcodec") != "none") or
+            f.get("ext") in ("mp4", "webm", "m4v") or
+            ".mp4" in f.get("url", "")
+        )
+    ]
+    if video_formats:
+        best_vid = sorted(
+            video_formats,
+            key=lambda f: (f.get("height") or 0, f.get("tbr") or 0, f.get("filesize") or 0),
+            reverse=True
+        )[0]
+        return {
+            "url": best_vid["url"],
+            "type": "video",
+            "ext": "mp4",
+            "width": best_vid.get("width") or entry_data.get("width"),
+            "height": best_vid.get("height") or entry_data.get("height"),
+        }
+
+    # 2. Check direct video_url
+    if entry_data.get("video_url"):
+        return {
+            "url": entry_data["video_url"],
+            "type": "video",
+            "ext": "mp4",
+            "width": entry_data.get("width"),
+            "height": entry_data.get("height"),
+        }
+
+    # 3. Search for photo formats
+    photo_formats = [
+        f for f in formats
+        if f.get("url") and f.get("ext") in ("jpg", "jpeg", "png", "webp")
+    ]
+    if photo_formats:
+        best_img = sorted(
+            photo_formats,
+            key=lambda f: (f.get("height") or 0, f.get("width") or 0),
+            reverse=True
+        )[0]
+        return {
+            "url": best_img["url"],
+            "type": "photo",
+            "ext": best_img.get("ext") or "jpg",
+            "width": best_img.get("width") or entry_data.get("width"),
+            "height": best_img.get("height") or entry_data.get("height"),
+        }
+
+    # 4. Fallback to entry_data url or display_url
+    fallback_url = entry_data.get("url") or entry_data.get("display_url")
+    if fallback_url:
+        is_vid = bool(
+            entry_data.get("is_video") or
+            entry_data.get("ext") in ("mp4", "webm") or
+            ".mp4" in fallback_url
+        )
+        return {
+            "url": fallback_url,
+            "type": "video" if is_vid else "photo",
+            "ext": "mp4" if is_vid else "jpg",
+            "width": entry_data.get("width"),
+            "height": entry_data.get("height"),
+        }
+    return None
+
 # ==============================================================================
 # ENGINE 1: yt-dlp
 # ==============================================================================
@@ -142,30 +213,26 @@ def try_yt_dlp(url: str, timeout: int = 15) -> dict | None:
                         for idx, entry in enumerate(data.get("entries") or []):
                             if not entry:
                                 continue
-                            formats = entry.get("formats") or []
-                            m_url = entry.get("url") or (formats[-1].get("url") if formats else None)
-                            if m_url:
-                                is_photo = bool(entry.get("is_photo") or entry.get("ext") == "jpg" or entry.get("vcodec") == "none")
+                            media = select_best_media(entry)
+                            if media:
                                 items.append({
                                     "id": str(entry.get("id") or f"{data.get('id', 'item')}_{idx+1}"),
-                                    "type": "photo" if is_photo else "video",
-                                    "url": m_url,
-                                    "thumbnail": entry.get("thumbnail") or thumbnail or m_url,
-                                    "width": entry.get("width"),
-                                    "height": entry.get("height"),
+                                    "type": media["type"],
+                                    "url": media["url"],
+                                    "thumbnail": entry.get("thumbnail") or thumbnail or media["url"],
+                                    "width": media["width"],
+                                    "height": media["height"],
                                 })
                     else:
-                        formats = data.get("formats") or []
-                        m_url = data.get("url") or (formats[-1].get("url") if formats else None)
-                        if m_url:
-                            is_photo = bool(data.get("is_photo") or data.get("ext") == "jpg" or data.get("vcodec") == "none")
+                        media = select_best_media(data)
+                        if media:
                             items.append({
                                 "id": str(data.get("id") or "item_1"),
-                                "type": "photo" if is_photo else "video",
-                                "url": m_url,
-                                "thumbnail": thumbnail or m_url,
-                                "width": data.get("width"),
-                                "height": data.get("height"),
+                                "type": media["type"],
+                                "url": media["url"],
+                                "thumbnail": thumbnail or media["url"],
+                                "width": media["width"],
+                                "height": media["height"],
                             })
 
                     if items:
@@ -331,9 +398,7 @@ def try_instaloader(url: str, timeout: int = 15) -> dict | None:
     if not shortcode:
         return None
 
-    # Run in a thread or subprocess to enforce timeout strictly
-    code = f"""
-import json, sys
+    code = f"""import json, sys
 import instaloader
 
 L = instaloader.Instaloader(
@@ -346,35 +411,37 @@ L = instaloader.Instaloader(
     compress_json=False,
 )
 try:
-    post = instaloader.Post.from_shortcode(L.context, '{shortcode}')
+    post = instaloader.Post.from_shortcode(L.context, {json.dumps(shortcode)})
     items = []
     if post.typename == 'GraphSidecar':
         for idx, node in enumerate(post.get_sidecar_nodes()):
             items.append({{
-                'id': f'{shortcode}_{{idx+1}}',
+                'id': f"{shortcode}_{{idx+1}}",
                 'type': 'video' if node.is_video else 'photo',
                 'url': node.video_url if node.is_video else node.display_url,
                 'thumbnail': node.display_url,
             }})
     elif post.is_video:
         items.append({{
-            'id': shortcode,
+            'id': {json.dumps(shortcode)},
             'type': 'video',
             'url': post.video_url,
             'thumbnail': post.url,
         }})
     else:
         items.append({{
-            'id': shortcode,
+            'id': {json.dumps(shortcode)},
             'type': 'photo',
             'url': post.url,
             'thumbnail': post.url,
         }})
 
+    uname = getattr(post, 'owner_username', '') or 'instagram_user'
+    cap = getattr(post, 'caption', '') or ''
     out = {{
         'engine': 'instaloader',
-        'username': f'@{post.owner_username}',
-        'title': (post.caption or f'Instagram Post by @{post.owner_username}')[:100],
+        'username': '@' + uname,
+        'title': (cap or ('Instagram Post by @' + uname))[:100],
         'thumbnail': post.url,
         'type': 'carousel' if len(items) > 1 else items[0]['type'],
         'items': items,
@@ -401,7 +468,6 @@ except Exception as e:
     except Exception as exc:
         log_engine(f"Instaloader attempt failed: {exc}")
     return None
-
 # ==============================================================================
 # ENGINE 4: OmniDL-compatible adapter
 # ==============================================================================

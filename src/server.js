@@ -264,6 +264,66 @@ function createAppServer(options = {}) {
     });
   }
 
+  function classifyUrlPlatform(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return 'other';
+    const trimmed = rawUrl.trim();
+    if (/^@[A-Za-z0-9_.-]+$/.test(trimmed)) return 'tiktok';
+
+    let hostname = '';
+    try {
+      const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      hostname = new URL(withProto).hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+    } catch (_) {
+      return 'other';
+    }
+
+    if (
+      hostname === 'tiktok.com' ||
+      hostname.endsWith('.tiktok.com') ||
+      hostname === 'vm.tiktok.com' ||
+      hostname === 'vt.tiktok.com' ||
+      hostname === 'm.tiktok.com'
+    ) {
+      return 'tiktok';
+    }
+
+    if (
+      hostname === 'instagram.com' ||
+      hostname.endsWith('.instagram.com') ||
+      hostname === 'instagr.am' ||
+      hostname.endsWith('.instagr.am') ||
+      hostname === 'ddinstagram.com' ||
+      hostname.endsWith('.ddinstagram.com') ||
+      hostname === 'threads.net' ||
+      hostname.endsWith('.threads.net')
+    ) {
+      return 'instagram';
+    }
+
+    if (
+      hostname === 'youtube.com' ||
+      hostname.endsWith('.youtube.com') ||
+      hostname === 'youtu.be' ||
+      hostname === 'music.youtube.com' ||
+      hostname === 'm.youtube.com' ||
+      hostname === 'youtube-nocookie.com'
+    ) {
+      return 'youtube';
+    }
+
+    if (hostname === 'twitter.com' || hostname === 'x.com' || hostname.endsWith('.twitter.com') || hostname.endsWith('.x.com')) {
+      return 'x';
+    }
+    if (hostname === 'reddit.com' || hostname === 'redd.it' || hostname.endsWith('.reddit.com')) {
+      return 'reddit';
+    }
+    if (hostname === 'facebook.com' || hostname === 'fb.watch' || hostname.endsWith('.facebook.com')) {
+      return 'facebook';
+    }
+
+    return 'other';
+  }
+
   function toSavetikAppError(err) {
     if (err instanceof AppError) return err;
     if (err && err.code) {
@@ -476,12 +536,9 @@ function createAppServer(options = {}) {
     const body = await readJsonBody(req);
     const rawUrl = body.url;
 
-    const isInstagram =
-      (typeof activeInstagramProvider.canHandle === 'function' &&
-        activeInstagramProvider.canHandle(rawUrl)) ||
-      /https?:\/\/(?:[a-z0-9-]+\.)?instagr(?:am\.com|\.am)\b/i.test(rawUrl);
+    const platform = classifyUrlPlatform(rawUrl);
 
-    if (isInstagram) {
+    if (platform === 'instagram') {
       let extracted;
       try {
         extracted = await activeInstagramProvider.extract(rawUrl);
@@ -524,6 +581,10 @@ function createAppServer(options = {}) {
       }
 
       return await streamSavetikProxyMedia(req, res, streamEntry);
+    }
+
+    if (platform !== 'tiktok' && platform !== 'instagram') {
+      throw new AppError('INVALID_URL', 'Please enter a valid TikTok URL.');
     }
 
     let extracted;
@@ -1363,12 +1424,14 @@ function createAppServer(options = {}) {
         if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
         const body = await readJsonBody(req);
         const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
-        const isTikTokTarget =
-          (typeof activeSavetikProvider.canHandle === 'function' &&
-            activeSavetikProvider.canHandle(rawUrl)) ||
-          /https?:\/\/(?:[a-z0-9-]+\.)?tiktok\.com\b/i.test(rawUrl);
+        if (!rawUrl) {
+          throw new AppError('INVALID_URL', 'Please enter a valid media URL.');
+        }
 
-        if (isTikTokTarget) {
+        const platform = classifyUrlPlatform(rawUrl);
+
+        // 1. TikTok -> TikTok / SaveTik Provider
+        if (platform === 'tiktok') {
           try {
             const extracted = await activeSavetikProvider.extract(rawUrl);
             logSavetikEvent({
@@ -1389,12 +1452,8 @@ function createAppServer(options = {}) {
           }
         }
 
-        const isInstagramTarget =
-          (typeof activeInstagramProvider.canHandle === 'function' &&
-            activeInstagramProvider.canHandle(rawUrl)) ||
-          /https?:\/\/(?:[a-z0-9-]+\.)?instagr(?:am\.com|\.am)/i.test(rawUrl);
-
-        if (isInstagramTarget) {
+        // 2. Instagram -> Dedicated Instagram Provider (Multi-engine with MP4 support)
+        if (platform === 'instagram') {
           try {
             const extracted = await activeInstagramProvider.extract(rawUrl);
             return sendJson(res, 200, extracted);
@@ -1403,7 +1462,7 @@ function createAppServer(options = {}) {
           }
         }
 
-        // Delegate non-TikTok URLs to standard analyze handler using parsed body
+        // 3. YouTube & other platforms -> Dedicated YouTube/Multi-source Analyzer
         req._parsedBody = body;
         return await handleAnalyze(req, res, clientHash, requestId, body);
       }
