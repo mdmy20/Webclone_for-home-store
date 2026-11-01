@@ -163,11 +163,51 @@ if tt_dlp is not None:
 
     class FastTikTokClient(TikTokClient):
         """
-        Subclass of tt_dlp.client.TikTokClient with responsive retry timing for web API requests.
+        Subclass of tt_dlp.client.TikTokClient with responsive retry timing and
+        fast-fail on terminal CDN error codes (403, 404, 410) to avoid slow retry loops.
         """
 
         def _retry_delay(self, attempt: int) -> float:
-            return min(0.8 * attempt, 3.0) + random.uniform(0.05, 0.35)
+            return min(0.5 * attempt, 1.5) + random.uniform(0.05, 0.2)
+
+        def request(
+            self,
+            url: str,
+            *,
+            headers: dict[str, str] | None = None,
+            attempts: int = 2,
+            anonymous: bool = False,
+        ):
+            opener = self.anonymous_opener if anonymous else self.opener
+            last_error = "unknown network error"
+            for attempt in range(1, attempts + 1):
+                try:
+                    request_headers = dict(self.default_headers)
+                    if headers:
+                        request_headers.update(headers)
+                    response = opener.open(
+                        urllib.request.Request(url, headers=request_headers), timeout=25
+                    )
+                    if response.getcode() == 200:
+                        return response
+                    last_error = f"HTTP {response.getcode()} for {response.geturl()}"
+                    response.close()
+                except urllib.error.HTTPError as exc:
+                    last_error = f"HTTP {exc.code} for {exc.geturl()}"
+                    try:
+                        exc.close()
+                    except (OSError, ValueError):
+                        pass
+                    # Fast-fail terminal HTTP error codes on signed CDN addresses
+                    if exc.code in (403, 404, 410):
+                        raise TikTokError(str(last_error))
+                except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                    last_error = str(exc)
+
+                if attempt < attempts:
+                    delay = self._retry_delay(attempt)
+                    time.sleep(delay)
+            raise TikTokError(str(last_error))
 
 
 def extract_best_thumbnail(raw_item: dict, normalized_item: MediaItem) -> str:
@@ -653,9 +693,14 @@ def resolve_profile_and_posts(
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{(identity.username or username).lower()}.json"
     try:
+        is_all_fetched = False
+        if limit <= 0:
+            is_all_fetched = True
+        elif 'data' in locals() and isinstance(data, dict):
+            is_all_fetched = not bool(data.get("hasMorePrevious"))
         cache_payload = {
             "cachedAt": int(time.time()),
-            "allFetched": bool(not data.get("hasMorePrevious")),
+            "allFetched": is_all_fetched,
             "profile": profile_data,
             "entries": ordered_entries,
         }
@@ -688,7 +733,22 @@ def download_single_stream(
     """
     sorted_urls = list(urls)
     if expected_kind == "photo":
-        sorted_urls.sort(key=lambda u: 0 if (".jpeg" in u.lower() or ".jpg" in u.lower()) else 1)
+        sorted_urls.sort(key=lambda u: 0 if (".jpeg" in str(u).lower() or ".jpg" in str(u).lower()) else 1)
+    elif expected_kind == "video":
+        def _vid_priority(u: str) -> int:
+            u_str = str(u).lower()
+            if "/aweme/v1/play/" in u_str or "play/?" in u_str:
+                return 0  # Dynamic play redirect - highest success rate & fresh CDN signature
+            if "tiktokcdn.com" in u_str:
+                return 1
+            if "tiktokv.com" in u_str:
+                return 2
+            if "bytevc1" in u_str:
+                return 3
+            if "v16-webapp-prime" in u_str or "v19-webapp-prime" in u_str:
+                return 6  # Frequently expired tokens / 403, try last
+            return 4
+        sorted_urls.sort(key=_vid_priority)
 
     last_err = "No candidate URLs"
     temp_path = destination.with_name(destination.name + ".part")
@@ -824,12 +884,13 @@ def download_video_stream_with_fallbacks(
             if not tikwm_data.get("play") and tikwm_data.get("images"):
                 return False, None, 0, "PHOTO_DISCOVERED"
 
-            play_path = (
-                tikwm_data.get("hdplay")
-                or tikwm_data.get("play")
-                or tikwm_data.get("wmplay")
-            )
-            if play_path:
+            play_candidates = [
+                tikwm_data.get("hdplay"),
+                tikwm_data.get("play"),
+                tikwm_data.get("wmplay"),
+            ]
+            play_candidates = [p for p in play_candidates if p]
+            for play_path in play_candidates:
                 full_url = f"https://www.tikwm.com{play_path}" if play_path.startswith("/") else play_path
                 temp_path = destination.with_name(destination.name + ".part")
                 try:
@@ -840,7 +901,7 @@ def download_video_stream_with_fallbacks(
                             "Referer": "https://www.tikwm.com/",
                         },
                     )
-                    with urllib.request.urlopen(dl_req, timeout=25) as resp:
+                    with urllib.request.urlopen(dl_req, timeout=20) as resp:
                         head = resp.read(16 * 1024)
                         valid, real_ext, _ = detect_media_magic(head, resp.headers.get_content_type() or "")
                         if valid and real_ext in ("mp4", "webm"):
@@ -868,7 +929,26 @@ def download_video_stream_with_fallbacks(
                     except FileNotFoundError:
                         pass
 
-    # 3. Multi-engine Fallback B: yt-dlp
+    # 3. Multi-engine Fallback B: Refresh embed via client
+    if post_id:
+        try:
+            embed_item = client.media_from_embed(post_id)
+            if embed_item.is_photo:
+                return False, None, 0, "PHOTO_DISCOVERED"
+            if embed_item.video_urls:
+                ok, final_path, fsize, _ = download_single_stream(
+                    client,
+                    list(embed_item.video_urls),
+                    destination,
+                    referer=referer,
+                    expected_kind="video",
+                )
+                if ok and final_path and final_path.is_file() and fsize > 1024:
+                    return True, final_path, fsize, ""
+        except Exception:
+            pass
+
+    # 4. Multi-engine Fallback C: yt-dlp
     if post_id:
         target_url = f"https://www.tiktok.com/@{username}/video/{post_id}" if username else f"https://www.tiktok.com/video/{post_id}"
         out_tmpl = str(destination.with_suffix(".%(ext)s"))
@@ -1004,47 +1084,53 @@ def run_download_pack(config_path: Path) -> dict:
     })
 
     t_scan_start = time.perf_counter()
-    # Reuse fresh (< 30 min) analysis cache so media metadata is never scraped twice
     clean_uname = username.lstrip("@").split("/")[-1].strip().lower()
     cache_file = storage_dir / "cache" / f"{clean_uname}.json"
-    resolved = None
+
+    cached_entries = []
+    cached_profile = {}
     if cache_file.is_file():
         try:
             cached_data = json.loads(cache_file.read_text(encoding="utf-8"))
-            if time.time() - int(cached_data.get("cachedAt") or 0) < 1800:
-                entries = list(cached_data.get("entries") or [])
-                is_all_requested = (limit <= 0)
-                cache_has_all = bool(cached_data.get("allFetched"))
-                cache_sufficient = (not is_all_requested and len(entries) >= limit) or (is_all_requested and cache_has_all)
-                if entries and cache_sufficient:
-                    if sort == "oldest":
-                        entries.sort(key=lambda e: (e.get("createdAt") or 0, e.get("id") or ""))
-                    else:
-                        entries.sort(key=lambda e: (e.get("createdAt") or 0, e.get("id") or ""), reverse=True)
-
-                    def _mtype(e: dict) -> bool:
-                        if media_type in ("videos", "video"):
-                            return e.get("type") == "video"
-                        if media_type in ("photos", "photo"):
-                            return e.get("type") == "photo"
-                        return True
-
-                    filtered = [e for e in entries if _mtype(e)]
-                    if limit > 0:
-                        filtered = filtered[: min(limit, max_posts)]
-                    else:
-                        filtered = filtered[:max_posts]
-
-                    if not selected_ids or any(e.get("id") in selected_ids for e in entries):
-                        resolved = {
-                            "ok": True,
-                            "username": cached_data["profile"]["username"],
-                            "profile": cached_data["profile"],
-                            "posts": filtered,
-                            "allEntries": entries,
-                        }
+            if time.time() - int(cached_data.get("cachedAt") or 0) < 14400:
+                cached_entries = list(cached_data.get("entries") or [])
+                cached_profile = cached_data.get("profile") or {}
         except Exception:
-            resolved = None
+            cached_entries = []
+
+    cached_by_id = {str(p.get("id")): p for p in cached_entries if p.get("id")}
+
+    resolved = None
+    # 1. If selected_ids are provided and found in cache, reuse immediately!
+    if selected_ids and all(pid in cached_by_id for pid in selected_ids):
+        canonical_username = (cached_profile.get("username") or username).lstrip("@")
+        target_posts = [cached_by_id[pid] for pid in selected_ids[:max_posts]]
+        resolved = {
+            "ok": True,
+            "username": canonical_username,
+            "profile": cached_profile,
+            "posts": target_posts,
+            "allEntries": cached_entries,
+        }
+    elif cached_entries and not selected_ids:
+        def _mtype(e: dict) -> bool:
+            if media_type in ("videos", "video"):
+                return e.get("type") == "video"
+            if media_type in ("photos", "photo"):
+                return e.get("type") == "photo"
+            return True
+
+        filtered = [e for e in cached_entries if _mtype(e)]
+        if limit <= 0 or len(filtered) >= limit:
+            canonical_username = (cached_profile.get("username") or username).lstrip("@")
+            target_posts = filtered if limit <= 0 else filtered[:min(limit, max_posts)]
+            resolved = {
+                "ok": True,
+                "username": canonical_username,
+                "profile": cached_profile,
+                "posts": target_posts,
+                "allEntries": cached_entries,
+            }
 
     if resolved is None:
         def _stage_cb(stage_name: str):
@@ -1074,89 +1160,65 @@ def run_download_pack(config_path: Path) -> dict:
             "username": res["username"],
             "profile": res["profile"],
             "posts": res["posts"],
-            "allEntries": res["posts"],
+            "allEntries": res.get("allEntries") or res["posts"],
         }
 
     t_scan = round(time.perf_counter() - t_scan_start, 2)
     canonical_username = resolved["username"]
     profile_data = resolved["profile"]
-    target_posts = list(resolved["posts"])
 
     if selected_ids:
-        selected_set = set(selected_ids)
-        pool = resolved.get("allEntries") or target_posts
-        pool_by_id = {str(p.get("id")): p for p in pool if p.get("id")}
-        
+        pool = resolved.get("allEntries") or resolved.get("posts") or []
+        combined_pool = {str(p.get("id")): p for p in cached_entries if p.get("id")}
+        for p in pool:
+            if p.get("id"):
+                combined_pool[str(p.get("id"))] = p
+
         final_targets = []
         missing_ids = []
         for pid in selected_ids[:max_posts]:
-            if pid in pool_by_id:
-                final_targets.append(pool_by_id[pid])
+            if pid in combined_pool:
+                final_targets.append(combined_pool[pid])
             else:
                 missing_ids.append(pid)
 
         if missing_ids:
-            settings = Settings(
-                output=storage_dir,
-                cookies=None,
-                profile_store=storage_dir / "profiles.json",
-                limit=0,
-                sleep=0.05,
-                overwrite=True,
-                dry_run=False,
-                stories=False,
-                identify=False,
-            )
-            tmp_client = FastTikTokClient(settings)
             for pid in missing_ids:
-                try:
-                    m = tmp_client.media_from_embed(validate_post_id(pid))
+                tikwm_data = fetch_tikwm_post_metadata(pid, canonical_username)
+                if tikwm_data:
+                    is_photo = bool(not tikwm_data.get("play") and tikwm_data.get("images"))
+                    vids = [tikwm_data.get("hdplay"), tikwm_data.get("play"), tikwm_data.get("wmplay")]
+                    vids = [f"https://www.tikwm.com{v}" if v.startswith("/") else v for v in vids if v]
                     final_targets.append({
-                        "id": m.post_id,
-                        "postId": m.post_id,
-                        "type": "photo" if m.is_photo else "video",
-                        "mediaType": "photo" if m.is_photo else "video",
-                        "caption": m.description,
+                        "id": pid,
+                        "postId": pid,
+                        "type": "photo" if is_photo else "video",
+                        "mediaType": "photo" if is_photo else "video",
+                        "caption": tikwm_data.get("title") or "",
+                        "createdAt": int(tikwm_data.get("create_time") or time.time()),
+                        "duration": int(tikwm_data.get("duration") or 0),
+                        "imageCount": len(tikwm_data.get("images") or []) if is_photo else 0,
+                        "thumbnailUrl": tikwm_data.get("cover") or "",
+                        "videoUrls": vids if not is_photo else [],
+                        "imageUrls": [[img] for img in tikwm_data.get("images") or []] if is_photo else [],
+                    })
+                else:
+                    final_targets.append({
+                        "id": pid,
+                        "postId": pid,
+                        "type": "video",
+                        "mediaType": "video",
+                        "caption": "",
                         "createdAt": int(time.time()),
                         "duration": 0,
-                        "imageCount": int(m.image_count or len(m.image_urls) or 1) if m.is_photo else 0,
+                        "imageCount": 0,
                         "thumbnailUrl": "",
-                        "videoUrls": list(m.video_urls),
-                        "imageUrls": [list(g) for g in m.image_urls],
+                        "videoUrls": [],
+                        "imageUrls": [],
                     })
-                except Exception:
-                    tikwm_data = fetch_tikwm_post_metadata(pid, canonical_username)
-                    if tikwm_data:
-                        is_photo = bool(not tikwm_data.get("play") and tikwm_data.get("images"))
-                        final_targets.append({
-                            "id": pid,
-                            "postId": pid,
-                            "type": "photo" if is_photo else "video",
-                            "mediaType": "photo" if is_photo else "video",
-                            "caption": tikwm_data.get("title") or "",
-                            "createdAt": int(tikwm_data.get("create_time") or time.time()),
-                            "duration": int(tikwm_data.get("duration") or 0),
-                            "imageCount": len(tikwm_data.get("images") or []) if is_photo else 0,
-                            "thumbnailUrl": tikwm_data.get("cover") or "",
-                            "videoUrls": [tikwm_data.get("hdplay") or tikwm_data.get("play")] if not is_photo else [],
-                            "imageUrls": [[img] for img in tikwm_data.get("images") or []] if is_photo else [],
-                        })
-                    else:
-                        final_targets.append({
-                            "id": pid,
-                            "postId": pid,
-                            "type": "video",
-                            "mediaType": "video",
-                            "caption": "",
-                            "createdAt": int(time.time()),
-                            "duration": 0,
-                            "imageCount": 0,
-                            "thumbnailUrl": "",
-                            "videoUrls": [],
-                            "imageUrls": [],
-                        })
-
         target_posts = final_targets
+    else:
+        target_posts = list(resolved["posts"])
 
     if not target_posts:
         return {
@@ -1201,82 +1263,15 @@ def run_download_pack(config_path: Path) -> dict:
         if post_type != "photo":
             video_urls = list(post.get("videoUrls") or [])
             dest_base = temp_raw_root / f"{prefix}.mp4"
-            ok = False
-            final_path = None
-            fsize = 0
-            err_msg = ""
 
-            # Attempt 1: Try cached video URLs if available
-            if video_urls:
-                ok, final_path, fsize, err_msg = download_video_stream_with_fallbacks(
-                    worker_client,
-                    video_urls,
-                    dest_base,
-                    post_id=post_id,
-                    username=canonical_username,
-                    referer=referer,
-                )
-
-            # Attempt 2: If failed, refresh fresh video URLs via embed API (guarantees fresh unexpired CDN token)
-            if not ok and post_id:
-                try:
-                    refreshed = worker_client.media_from_embed(post_id)
-                    if refreshed.is_photo:
-                        return _download_post_worker(seq_idx, {
-                            **post,
-                            "type": "photo",
-                            "imageUrls": [list(g) for g in refreshed.image_urls],
-                            "imageCount": refreshed.image_count,
-                        })
-                    if refreshed.video_urls:
-                        ok, final_path, fsize, err_msg = download_video_stream_with_fallbacks(
-                            worker_client,
-                            list(refreshed.video_urls),
-                            dest_base,
-                            post_id=post_id,
-                            username=canonical_username,
-                            referer=referer,
-                        )
-                except Exception:
-                    pass
-
-            # Attempt 3: TikWM multi-engine fallback
-            if not ok and post_id:
-                tikwm_data = fetch_tikwm_post_metadata(post_id, canonical_username)
-                if tikwm_data:
-                    if not tikwm_data.get("play") and tikwm_data.get("images"):
-                        return _download_post_worker(seq_idx, {
-                            **post,
-                            "type": "photo",
-                            "imageUrls": [[img] for img in tikwm_data["images"] if img],
-                            "imageCount": len(tikwm_data.get("images") or []),
-                        })
-                    tik_vids = [
-                        tikwm_data.get("hdplay"),
-                        tikwm_data.get("play"),
-                        tikwm_data.get("wmplay"),
-                    ]
-                    tik_vids = [v for v in tik_vids if v]
-                    if tik_vids:
-                        ok, final_path, fsize, err_msg = download_video_stream_with_fallbacks(
-                            worker_client,
-                            tik_vids,
-                            dest_base,
-                            post_id=post_id,
-                            username=canonical_username,
-                            referer=referer,
-                        )
-
-            # Attempt 4: yt-dlp native extraction fallback
-            if not ok and post_id:
-                ok, final_path, fsize, err_msg = download_video_stream_with_fallbacks(
-                    worker_client,
-                    [],
-                    dest_base,
-                    post_id=post_id,
-                    username=canonical_username,
-                    referer=referer,
-                )
+            ok, final_path, fsize, err_msg = download_video_stream_with_fallbacks(
+                worker_client,
+                video_urls,
+                dest_base,
+                post_id=post_id,
+                username=canonical_username,
+                referer=referer,
+            )
 
             if not ok and err_msg == "PHOTO_DISCOVERED":
                 return _download_post_worker(seq_idx, {

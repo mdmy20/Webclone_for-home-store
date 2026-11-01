@@ -477,7 +477,7 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
     );
     const sort = normalizeSort(options.sort || 'latest');
     const analyzeTimeoutMs = Math.min(
-      options.timeoutMs || 120_000,
+      options.timeoutMs || 240_000,
       this.timeoutMs
     );
 
