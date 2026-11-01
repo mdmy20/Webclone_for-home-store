@@ -299,8 +299,8 @@ function createAppServer(options = {}) {
       }
       if (err.code === 'TIKTOK_PROVIDER_ERROR') {
         return new AppError(
-          'TIKTOK_PROVIDER_ERROR',
-          err.message || 'TikTok sementara tidak dapat diproses. Silakan coba lagi.'
+          'PROVIDER_ERROR',
+          'Unable to process this TikTok URL right now.'
         );
       }
       if (err.code === 'PROVIDER_ERROR') {
@@ -311,8 +311,8 @@ function createAppServer(options = {}) {
       }
     }
     return new AppError(
-      'TIKTOK_PROVIDER_ERROR',
-      'TikTok sementara tidak dapat diproses. Silakan coba lagi.'
+      'PROVIDER_ERROR',
+      'Unable to process this TikTok URL right now.'
     );
   }
 
@@ -1409,6 +1409,9 @@ function createAppServer(options = {}) {
     }
     cleanupWorker.stop();
     await mediaWorker.stop();
+    if (typeof server.closeAllConnections === 'function') {
+      server.closeAllConnections();
+    }
     await new Promise(resolve => server.close(() => resolve()));
   }
 

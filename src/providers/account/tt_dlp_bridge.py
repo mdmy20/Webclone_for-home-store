@@ -7,7 +7,7 @@ Supports:
   - check:         Verify Python >= 3.10 and tt-dlp installation/version.
   - analyze:       Scan public TikTok profile metadata and posts (videos & photo carousels).
   - download_pack: Download selected/all posts concurrently (max 4 workers) into a temporary
-                   directory, build a verified Flat ZIP (001.mp4, 002-01.jpg, profile.json),
+                   directory, build a verified Flat ZIP (001.mp4, 002-01.jpg, 002-02.jpg - zero folders, no profile.json),
                    and immediately delete all raw files.
 """
 
@@ -1172,33 +1172,9 @@ def run_download_pack(config_path: Path) -> dict:
                         "sizeBytes": post_bytes,
                     })
 
-            # Write root-level profile.json (Flat ZIP — zero subfolders!)
-            profile_json_data = {
-                "generator": "mdy.web.id",
-                "engine": f"tt-dlp {getattr(tt_dlp, '__version__', '1.4.0')}",
-                "exportedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "profile": profile_data,
-                "summary": {
-                    "totalPostsRequested": total_posts,
-                    "processedPosts": processed_posts,
-                    "videosDownloaded": videos_downloaded,
-                    "photosDownloaded": photos_downloaded,
-                    "downloadedFiles": downloaded_files,
-                    "failedFiles": failed_files,
-                    "totalMediaBytes": total_media_bytes,
-                },
-                "posts": manifest_items,
-            }
-            zf.writestr(
-                "profile.json",
-                json.dumps(profile_json_data, indent=2, ensure_ascii=False) + "\n",
-                compress_type=zipfile.ZIP_STORED,
-            )
-            zip_entries.append("profile.json")
-
         os.replace(zip_temp_path, zip_path)
 
-        # Verify Flat ZIP integrity before marking completed
+        # Verify Flat ZIP integrity before marking completed (NO profile.json allowed)
         if not zipfile.is_zipfile(zip_path):
             raise RuntimeError("Generated file is not a valid ZIP archive.")
         with zipfile.ZipFile(zip_path, mode="r") as verify_zf:
@@ -1206,7 +1182,9 @@ def run_download_pack(config_path: Path) -> dict:
             if corrupt_member is not None:
                 raise RuntimeError(f"Corrupt ZIP entry detected: {corrupt_member}")
             names = verify_zf.namelist()
-            if "profile.json" not in names or len(names) < 2:
+            if "profile.json" in names:
+                raise RuntimeError("profile.json must not be present in ZIP archive.")
+            if len(names) < 1:
                 raise RuntimeError("ZIP archive is missing expected media entries.")
     except Exception as exc:
         try:

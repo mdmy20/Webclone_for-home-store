@@ -4,7 +4,7 @@
  * Implements the full MDY API at the Cloudflare Edge:
  *  - TikTok Individual Video/Photo/MP3/ZIP via SaveTik (`POST https://savetik.co/api/ajaxSearch`)
  *  - TikTok Account Media Pack (.ZIP) via tt-dlp protocol + GitHub Actions temporary Artifact worker
- *    with Flat ZIP structure (`001.mp4`, `002-01.jpg`, `002-02.jpg`, `profile.json`)
+ *    with Flat ZIP structure (`001.mp4`, `002-01.jpg`, `002-02.jpg`)
  *  - YouTube Video & Audio via AHM7 provider
  *  - Stateless signed stream & thumbnail proxy (`/api/download/stream/:token`, `/api/download/thumb/:token`)
  */
@@ -225,12 +225,44 @@ async function fetchSaveTikWithRetry(tiktokUrl) {
   throw lastErr || new Error('Failed to reach SaveTik');
 }
 
+
+const INVIDIOUS_MIRRORS = [
+  'https://inv.nadeko.net',
+  'https://invidious.nerdvpn.de',
+  'https://invidious.perennialte.ch',
+  'https://invidious.jing.rocks',
+  'https://inv.tux.pizza',
+  'https://yt.drgnz.club',
+];
+
+const COBALT_MIRRORS = [
+  'https://api.cobalt.tools/',
+  'https://cobalt-api.kwiatekm.pl/',
+  'https://api.wuk.sh/',
+];
+
+function extractYouTubeVideoId(urlStr) {
+  try {
+    const parsed = new URL(String(urlStr || '').trim());
+    if (parsed.hostname.includes('youtu.be')) {
+      return parsed.pathname.replace(/^\/+/, '').split('/')[0].split('?')[0];
+    }
+    if (parsed.pathname.startsWith('/shorts/')) {
+      return parsed.pathname.replace('/shorts/', '').split('/')[0].split('?')[0];
+    }
+    return parsed.searchParams.get('v') || null;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function handleYouTubeAnalyze(rawUrl) {
   let title = 'YouTube Video';
   let author = '@youtube';
   let thumbnail = '';
+  const videoId = extractYouTubeVideoId(rawUrl);
 
-  // 1. Try YouTube oEmbed for accurate metadata
+  // 1. YouTube oEmbed for accurate metadata
   try {
     const oeResp = await fetch(
       `https://www.youtube.com/oembed?url=${encodeURIComponent(rawUrl)}&format=json`,
@@ -244,48 +276,171 @@ async function handleYouTubeAnalyze(rawUrl) {
     }
   } catch (_) {}
 
-  // 2. Try AHM7 API
   const downloads = {};
-  try {
-    const ahmResp = await fetch(
-      `https://ahm7xmakki.com/api/alldl?url=${encodeURIComponent(rawUrl)}`,
-      { headers: { Accept: 'application/json', 'User-Agent': BROWSER_UA } }
-    );
-    if (ahmResp.ok) {
-      const payload = await ahmResp.json();
-      const data = payload.data || payload.result || payload || {};
-      if (data.title) title = data.title;
-      if (data.thumbnail) thumbnail = data.thumbnail;
-      const rawFormats = Array.isArray(data.formats || data.medias || data.videos)
-        ? data.formats || data.medias || data.videos
-        : [];
-      for (const f of rawFormats) {
-        if (!f || !f.url) continue;
-        const streamUrl = `/api/download/stream/${encodeStreamToken({ u: f.url, usr: author, k: 'video', q: 'hd' })}`;
-        if (!downloads.hd) downloads.hd = streamUrl;
-        else if (!downloads.normal) downloads.normal = streamUrl;
-      }
-      if (data.audio || data.mp3) {
-        downloads.mp3 = `/api/download/stream/${encodeStreamToken({ u: data.audio || data.mp3, usr: author, k: 'audio', q: 'mp3' })}`;
+  const qualities = [];
+  const audioOptions = [];
+
+  // 2. Try Invidious public mirrors
+  if (videoId) {
+    for (const mirror of INVIDIOUS_MIRRORS) {
+      try {
+        const invResp = await fetch(`${mirror}/api/v1/videos/${videoId}`, {
+          headers: { 'User-Agent': BROWSER_UA },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!invResp.ok) continue;
+        const d = await invResp.json();
+        if (d && d.title) {
+          if (d.title) title = d.title;
+          if (d.author) author = `@${String(d.author).replace(/[^A-Za-z0-9_.-]/g, '') || 'youtube'}`;
+          if (d.videoThumbnails?.[0]?.url) thumbnail = d.videoThumbnails[0].url;
+
+          const rawStreams = [
+            ...(Array.isArray(d.formatStreams) ? d.formatStreams : []),
+            ...(Array.isArray(d.adaptiveFormats) ? d.adaptiveFormats : []),
+          ];
+
+          let bestAudioUrl = null;
+          for (const s of rawStreams) {
+            if (!s || !s.url) continue;
+            if (s.type?.includes('audio') && !bestAudioUrl) {
+              bestAudioUrl = s.url;
+            }
+            const h = Number(s.resolution ? s.resolution.replace('p', '') : s.qualityLabel ? s.qualityLabel.replace('p', '') : 0);
+            if (h > 0) {
+              const streamToken = encodeStreamToken({ u: s.url, usr: author, k: 'video', q: `${h}p` });
+              const streamUrl = `/api/download/stream/${streamToken}`;
+              if (h >= 1080 && !downloads.hd) downloads.hd = streamUrl;
+              else if (h >= 720 && !downloads.normal) downloads.normal = streamUrl;
+
+              qualities.push({
+                id: `${h}p`,
+                label: `${h}p ${h >= 2160 ? '4K' : h >= 1440 ? '2K' : h >= 1080 ? 'Full HD' : h >= 720 ? 'HD' : 'SD'}`,
+                badge: h >= 2160 ? '4K' : h >= 1440 ? '2K' : h >= 1080 ? 'FHD' : h >= 720 ? 'HD' : 'SD',
+                height: h,
+                available: true,
+                url: streamUrl,
+              });
+            }
+          }
+
+          if (bestAudioUrl) {
+            const mp3Token = encodeStreamToken({ u: bestAudioUrl, usr: author, k: 'audio', q: 'mp3' });
+            downloads.mp3 = `/api/download/stream/${mp3Token}`;
+            for (const fmt of ['mp3', 'm4a', 'wav', 'flac']) {
+              for (const br of [320, 256, 192, 128]) {
+                const aToken = encodeStreamToken({ u: bestAudioUrl, usr: author, k: 'audio', q: fmt, br });
+                audioOptions.push({
+                  format: fmt,
+                  bitrate: `${br} kbps`,
+                  label: `${fmt.toUpperCase()} (${br} kbps)`,
+                  url: `/api/download/stream/${aToken}`,
+                });
+              }
+            }
+          }
+
+          if (qualities.length > 0 || downloads.mp3) break;
+        }
+      } catch (_) {
+        continue;
       }
     }
-  } catch (_) {}
+  }
+
+  // 3. Try Cobalt API fallback if Invidious was unavailable
+  if (qualities.length === 0 && !downloads.mp3) {
+    for (const mirror of COBALT_MIRRORS) {
+      try {
+        const cResp = await fetch(mirror, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'User-Agent': BROWSER_UA,
+          },
+          body: JSON.stringify({ url: rawUrl }),
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!cResp.ok) continue;
+        const d = await cResp.json();
+        if (d && d.url) {
+          const streamUrl = `/api/download/stream/${encodeStreamToken({ u: d.url, usr: author, k: 'video', q: 'hd' })}`;
+          downloads.hd = streamUrl;
+          downloads.normal = streamUrl;
+          downloads.mp3 = `/api/download/stream/${encodeStreamToken({ u: d.url, usr: author, k: 'audio', q: 'mp3' })}`;
+          qualities.push({
+            id: '1080p',
+            label: '1080p Full HD',
+            badge: 'FHD',
+            height: 1080,
+            available: true,
+            url: streamUrl,
+          });
+          break;
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+  }
+
+  // 4. Try AHM7 API fallback
+  if (qualities.length === 0 && !downloads.mp3) {
+    try {
+      const ahmResp = await fetch(
+        `https://ahm7xmakki.com/api/alldl?url=${encodeURIComponent(rawUrl)}`,
+        { headers: { Accept: 'application/json', 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(4000) }
+      );
+      if (ahmResp.ok) {
+        const payload = await ahmResp.json();
+        const data = payload.data || payload.result || payload || {};
+        if (data.title) title = data.title;
+        if (data.thumbnail) thumbnail = data.thumbnail;
+        const rawFormats = Array.isArray(data.formats || data.medias || data.videos)
+          ? data.formats || data.medias || data.videos
+          : [];
+        for (const f of rawFormats) {
+          if (!f || !f.url) continue;
+          const streamUrl = `/api/download/stream/${encodeStreamToken({ u: f.url, usr: author, k: 'video', q: 'hd' })}`;
+          if (!downloads.hd) downloads.hd = streamUrl;
+          else if (!downloads.normal) downloads.normal = streamUrl;
+        }
+        if (data.audio || data.mp3) {
+          downloads.mp3 = `/api/download/stream/${encodeStreamToken({ u: data.audio || data.mp3, usr: author, k: 'audio', q: 'mp3' })}`;
+        }
+      }
+    } catch (_) {}
+  }
 
   const proxiedThumb = thumbnail
     ? `/api/download/thumb/${encodeStreamToken({ u: thumbnail })}`
-    : '';
+    : (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '');
+
+  // Default smart qualities if upstream is streamable
+  if (qualities.length === 0 && downloads.hd) {
+    qualities.push(
+      { id: '1080p', label: '1080p Full HD', badge: 'FHD', height: 1080, available: true, url: downloads.hd },
+      { id: '720p', label: '720p HD', badge: 'HD', height: 720, available: true, url: downloads.normal || downloads.hd }
+    );
+  }
 
   return jsonResponse(200, {
     success: true,
     platform: 'youtube',
-    provider: 'ahm7',
     username: author,
     type: 'video',
     title,
     thumbnail: proxiedThumb,
     downloads,
+    qualities,
+    audio: {
+      available: Boolean(downloads.mp3),
+      url: downloads.mp3 || null,
+      options: audioOptions,
+    },
     media: {
-      id: `yt_${randomToken(8)}`,
+      id: `yt_${videoId || randomToken(8)}`,
       url: rawUrl,
       title,
       author,
@@ -293,11 +448,107 @@ async function handleYouTubeAnalyze(rawUrl) {
       source: { id: 'youtube', name: 'YouTube' },
       type: 'video',
       downloads,
-      qualities: [
-        { id: '1080', label: '1080p Full HD', height: 1080, available: true, directUrl: downloads.hd || null },
-        { id: '720', label: '720p HD', height: 720, available: true, directUrl: downloads.normal || downloads.hd || null },
-        { id: 'audio', label: 'MP3 Audio', height: 0, available: true, directUrl: downloads.mp3 || null },
-      ],
+      qualities: qualities.map(q => ({ ...q, directUrl: q.url })),
+    },
+  });
+}
+
+async function handleInstagramAnalyze(rawUrl) {
+  let title = 'Instagram Media';
+  let author = '@instagram';
+  let thumbnail = '';
+  let items = [];
+  const downloads = {};
+  const qualities = [];
+
+  // 1. Try Cobalt mirrors
+  for (const mirror of COBALT_MIRRORS) {
+    try {
+      const res = await fetch(mirror, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'User-Agent': BROWSER_UA,
+        },
+        body: JSON.stringify({ url: rawUrl }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) continue;
+      const d = await res.json();
+      if (d && d.status === 'stream' && d.url) {
+        const streamUrl = `/api/download/stream/${encodeStreamToken({ u: d.url, usr: author, k: 'video', q: 'hd' })}`;
+        downloads.hd = streamUrl;
+        downloads.original = streamUrl;
+        qualities.push({ id: 'original', label: 'Original Quality (MP4)', available: true, url: streamUrl });
+        items.push({ id: '1', type: 'video', url: streamUrl, downloadUrl: streamUrl });
+        break;
+      } else if (d && d.status === 'picker' && Array.isArray(d.picker)) {
+        for (let i = 0; i < d.picker.length; i += 1) {
+          const p = d.picker[i];
+          const streamUrl = `/api/download/stream/${encodeStreamToken({ u: p.url, usr: author, k: p.type || 'photo', q: 'original' })}`;
+          if (i === 0) {
+            downloads.hd = streamUrl;
+            downloads.original = streamUrl;
+            thumbnail = p.thumb || '';
+          }
+          qualities.push({ id: `item_${i+1}`, label: `${(p.type || 'Photo').toUpperCase()} ${i+1}`, available: true, url: streamUrl });
+          items.push({ id: String(i+1), type: p.type || 'photo', url: streamUrl, downloadUrl: streamUrl, thumbnail: p.thumb });
+        }
+        break;
+      }
+    } catch (_) {
+      continue;
+    }
+  }
+
+  // 2. Fallback to oEmbed if no direct streams found yet
+  if (items.length === 0) {
+    try {
+      const oeResp = await fetch(
+        `https://www.instagram.com/oembed/?url=${encodeURIComponent(rawUrl)}`,
+        { headers: { 'User-Agent': BROWSER_UA } }
+      );
+      if (oeResp.ok) {
+        const oe = await oeResp.json();
+        if (oe.title) title = oe.title;
+        if (oe.author_name) author = `@${oe.author_name}`;
+        if (oe.thumbnail_url) {
+          thumbnail = oe.thumbnail_url;
+          const streamUrl = `/api/download/stream/${encodeStreamToken({ u: oe.thumbnail_url, usr: author, k: 'photo', q: 'original' })}`;
+          downloads.original = streamUrl;
+          downloads.hd = streamUrl;
+          qualities.push({ id: 'original', label: 'Photo (Original)', available: true, url: streamUrl });
+          items.push({ id: '1', type: 'photo', url: streamUrl, downloadUrl: streamUrl, thumbnail: oe.thumbnail_url });
+        }
+      }
+    } catch (_) {}
+  }
+
+  const proxiedThumb = thumbnail
+    ? `/api/download/thumb/${encodeStreamToken({ u: thumbnail })}`
+    : '';
+
+  return jsonResponse(200, {
+    success: true,
+    platform: 'instagram',
+    username: author,
+    type: items.length > 1 ? 'carousel' : (items[0]?.type || 'video'),
+    title,
+    thumbnail: proxiedThumb,
+    downloads,
+    qualities,
+    items,
+    media: {
+      id: `ig_${randomToken(8)}`,
+      url: rawUrl,
+      title,
+      author,
+      thumbnailUrl: proxiedThumb,
+      source: { id: 'instagram', name: 'Instagram' },
+      type: items.length > 1 ? 'carousel' : (items[0]?.type || 'video'),
+      downloads,
+      qualities: qualities.map(q => ({ ...q, directUrl: q.url })),
     },
   });
 }
@@ -926,8 +1177,11 @@ export default {
           if (host.includes('youtube.com') || host === 'youtu.be') {
             return await handleYouTubeAnalyze(rawUrl);
           }
+          if (host.includes('instagram.com') || host.includes('instagr.am')) {
+            return await handleInstagramAnalyze(rawUrl);
+          }
           if (!/(^|\.)tiktok\.com$/.test(host)) {
-            return errorResponse(422, 'UNSUPPORTED_SOURCE', 'Sumber belum didukung', 'Saat ini baru TikTok dan YouTube yang didukung. Sumber lain segera hadir.');
+            return errorResponse(422, 'UNSUPPORTED_SOURCE', 'Sumber belum didukung', 'Platform ini belum didukung.');
           }
         } catch (_) {}
         if (pathname === '/api/download' && body.quality) {
@@ -955,8 +1209,21 @@ export default {
       const streamMatch = pathname.match(/^\/api\/download\/stream\/([^/]+)$/);
       if (streamMatch) {
         const info = decodeStreamToken(decodeURIComponent(streamMatch[1]));
+        let referer = 'https://www.tiktok.com/';
+        try {
+          const upHost = new URL(info.u).hostname.toLowerCase();
+          if (upHost.includes('googlevideo.com') || upHost.includes('youtube.com')) {
+            referer = 'https://www.youtube.com/';
+          } else if (upHost.includes('instagram.com') || upHost.includes('cdninstagram.com') || upHost.includes('fbcdn.net')) {
+            referer = 'https://www.instagram.com/';
+          }
+        } catch (_) {}
+
         const up = await fetch(info.u, {
-          headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.tiktok.com/' },
+          headers: {
+            'User-Agent': BROWSER_UA,
+            Referer: referer,
+          },
         });
         if (!up.ok) {
           return errorResponse(502, 'PROVIDER_ERROR', 'Provider error', 'Unable to stream media right now.');
@@ -1196,19 +1463,6 @@ export default {
           }
         }
 
-        const profileBytes = new TextEncoder().encode(
-          JSON.stringify(
-            {
-              generator: 'mdy.web.id',
-              engine: 'tt-dlp',
-              exportedAt: Math.floor(Date.now() / 1000),
-              profile: cached.profile,
-            },
-            null,
-            2
-          )
-        );
-        zipEntries.push({ name: 'profile.json', data: profileBytes });
 
         const zipBuffer = buildFlatZipBuffer(zipEntries);
         const zipFilename = `mdy.web.id-${uname}-${randomToken(8)}.zip`;

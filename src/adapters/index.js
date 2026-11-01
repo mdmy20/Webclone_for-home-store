@@ -575,6 +575,7 @@ class SourceAdapterInterface {
 
     const args = [
       ...tools.ytDlp.baseArgs,
+      '--force-ipv4',
       '--dump-single-json',
       '--no-playlist',
       '--no-warnings',

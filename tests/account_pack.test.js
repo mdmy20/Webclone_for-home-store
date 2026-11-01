@@ -272,7 +272,7 @@ async function runTests() {
     for (const name of carlaEntryNames) {
       assert.equal(name.includes('/'), false, `Flat ZIP must NOT contain folders or post-xxx/ paths, found: ${name}`);
     }
-    assert.ok(carlaEntryNames.includes('profile.json'), 'Must contain root profile.json');
+    assert.equal(carlaEntryNames.includes('profile.json'), false, 'ZIP must NEVER contain profile.json');
     const carlaMp4Entries = carlaZipCheck.entries.filter((e) => e.name.endsWith('.mp4'));
     const carlaPhotoEntries = carlaZipCheck.entries.filter((e) => e.name !== 'profile.json' && !e.name.endsWith('.mp4'));
     assert.equal(carlaMp4Entries.length, carlaVideos.length, 'Every selected video must be at root of ZIP');

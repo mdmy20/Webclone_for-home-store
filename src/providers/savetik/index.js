@@ -72,6 +72,18 @@ const ALLOWED_UPSTREAM_MEDIA_HOSTS = [
   'ibytedtos.com',
   'byteoversea.com',
   'ttwstatic.com',
+  // YouTube CDNs
+  'googlevideo.com',
+  'ytimg.com',
+  'youtube.com',
+  // Instagram CDNs
+  'cdninstagram.com',
+  'fbcdn.net',
+  'instagram.com',
+  // Direct media helpers
+  'cobalt.tools',
+  'nadeko.net',
+  'nerdvpn.de',
 ];
 
 const QUALITY_PRIORITY = ['4k', '2k', 'fhd', 'hd', 'sd'];

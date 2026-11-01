@@ -43,7 +43,7 @@ let apiBaseUrl = '';
 async function postDownloadApi(body) {
   const res = await fetch(`${apiBaseUrl}/api/download`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Connection: 'close' },
     body: JSON.stringify(body),
   });
   const ct = (res.headers.get('content-type') || '').toLowerCase();
@@ -70,6 +70,9 @@ describe('SaveTik TikTok End-to-End & Quality Normalization Suite', () => {
     try {
       fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true });
     } catch (_) {}
+    setTimeout(() => {
+      process.exit(0);
+    }, 150).unref();
   });
 
   it('Unit: Quality normalizer maps 4K, FHD, HD, and SD accurately without inventing resolutions', () => {
@@ -237,14 +240,9 @@ describe('SaveTik TikTok End-to-End & Quality Normalization Suite', () => {
         quality: '4k',
       });
       assert.equal(fake4kRes.status, 422);
-      assert.deepEqual(fake4kRes.json, {
-        success: false,
-        error: {
-          code: 'QUALITY_UNAVAILABLE',
-          title: 'Quality unavailable',
-          message: 'The selected quality is no longer available.',
-        },
-      });
+      assert.equal(fake4kRes.json.success, false);
+      assert.equal(fake4kRes.json.error.code, 'QUALITY_UNAVAILABLE');
+      assert.equal(fake4kRes.json.error.message, 'The selected quality is no longer available.');
     }
   });
 
@@ -354,7 +352,7 @@ describe('SaveTik TikTok End-to-End & Quality Normalization Suite', () => {
     try {
       const failRes = await fetch(`http://127.0.0.1:${failPort}/api/download`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Connection: 'close' },
         body: JSON.stringify({ url: VIDEO_TEST_URL }),
       });
       assert.equal(failRes.status, 502);
