@@ -9,6 +9,42 @@
   <link rel="stylesheet" href="/styles.css?v=20261101-tsg1" />
 </head>
 <body>
+  <!-- Ambient Liquid Silk Mesh Background (matching reference wallpaper) -->
+  <div class="liquid-bg-container" aria-hidden="true">
+    <div class="liquid-mesh-base"></div>
+    <div class="liquid-glow-orb orb-indigo"></div>
+    <div class="liquid-glow-orb orb-magenta"></div>
+    <div class="liquid-glow-orb orb-periwinkle"></div>
+    <div class="liquid-glow-orb orb-violet"></div>
+    <div class="liquid-silk-waves">
+      <svg class="silk-wave-svg" viewBox="0 0 1440 900" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="silkRibbon1" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#1e1b4b" stop-opacity="0.88" />
+            <stop offset="30%" stop-color="#3b0764" stop-opacity="0.9" />
+            <stop offset="65%" stop-color="#86198f" stop-opacity="0.82" />
+            <stop offset="85%" stop-color="#c026d3" stop-opacity="0.85" />
+            <stop offset="100%" stop-color="#ec4899" stop-opacity="0.75" />
+          </linearGradient>
+          <linearGradient id="silkRibbon2" x1="100%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#d946ef" stop-opacity="0.7" />
+            <stop offset="35%" stop-color="#a21caf" stop-opacity="0.75" />
+            <stop offset="70%" stop-color="#4c1d95" stop-opacity="0.8" />
+            <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0.9" />
+          </linearGradient>
+          <linearGradient id="silkSheenRay" x1="10%" y1="0%" x2="90%" y2="100%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45" />
+            <stop offset="45%" stop-color="#c084fc" stop-opacity="0.32" />
+            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.18" />
+          </linearGradient>
+        </defs>
+        <path d="M-100,520 C320,780 680,240 1120,490 C1320,590 1520,460 1620,410 L1620,950 L-100,950 Z" fill="url(#silkRibbon1)" opacity="0.75" />
+        <path d="M-50,320 C360,140 740,620 1220,310 C1420,190 1580,270 1660,240 L1660,950 L-50,950 Z" fill="url(#silkRibbon2)" opacity="0.65" />
+        <path d="M80,220 C480,470 860,140 1360,370 C1510,440 1610,340 1660,290" stroke="url(#silkSheenRay)" stroke-width="6" stroke-linecap="round" opacity="0.55" />
+      </svg>
+    </div>
+  </div>
+
   <!-- Subtle optical refraction filter for glass surfaces -->
   <svg class="sr-only-svg" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;">
     <defs>
@@ -44,9 +80,10 @@
     <main class="main-container" role="main">
       <!-- HOME VIEW -->
       <section class="view-section active" id="viewHome" aria-labelledby="heroHeadline">
-        <div class="hero-block">
-          <h1 class="hero-title" id="heroHeadline">Download your media in the quality you want.</h1>
-          <p class="hero-subtitle" id="heroSubheadline">Fast, simple media downloading from supported sources.</p>
+        <div class="hero-block glass-main-card">
+          <div class="glass-specular-ray" aria-hidden="true"></div>
+          <h1 class="hero-title" id="heroHeadline">tiksavegram</h1>
+          <p class="hero-subtitle" id="heroSubheadline">Download your media</p>
 
           <form class="url-form" id="analyzeForm" novalidate>
             <div class="url-input-group">
@@ -55,11 +92,11 @@
                 id="urlInput"
                 class="url-input"
                 name="url"
-                placeholder="Paste a video or media URL"
+                placeholder="Paste your link here..."
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
-                aria-label="Paste a video or media URL"
+                aria-label="Paste your link here..."
                 required
               />
               <button
@@ -71,8 +108,10 @@
               >
                 ✕
               </button>
-              <button type="submit" class="btn-primary analyze-btn" id="analyzeBtn">
-                <span id="analyzeBtnText">Analyze</span>
+            </div>
+            <div class="url-action-row">
+              <button type="submit" class="btn-glass btn-download-gradient analyze-btn" id="analyzeBtn">
+                <span id="analyzeBtnText">Download</span>
               </button>
             </div>
           </form>

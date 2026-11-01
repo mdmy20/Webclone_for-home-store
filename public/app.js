@@ -21,19 +21,19 @@
 
   const I18N = {
     en: {
-      heroHeadline: 'Download your media in the quality you want.',
-      heroSubheadline: 'Fast, simple media downloading from supported sources.',
-      inputPlaceholder: 'Paste a video or media URL',
-      analyze: 'Analyze',
-      analyzing: 'Analyzing...',
+      heroHeadline: 'tiksavegram',
+      heroSubheadline: 'Download your media',
+      inputPlaceholder: 'Paste your link here...',
+      analyze: 'Download',
+      analyzing: 'Downloading...',
       prepareDownload: 'Prepare Download',
       downloadFile: 'Download File',
     },
     id: {
-      heroHeadline: 'Unduh media Anda dalam kualitas yang Anda inginkan.',
-      heroSubheadline: 'Pengunduhan media cepat dan sederhana dari sumber yang didukung.',
-      inputPlaceholder: 'Tempel URL video atau media',
-      analyze: 'Analisis',
+      heroHeadline: 'tiksavegram',
+      heroSubheadline: 'Download your media',
+      inputPlaceholder: 'Tempel link Anda di sini...',
+      analyze: 'Download',
       analyzing: 'Menganalisis...',
       prepareDownload: 'Siapkan Unduhan',
       downloadFile: 'Unduh File',
@@ -386,6 +386,7 @@
     hideAllWorkspacePanels();
     els.analyzingPanel.classList.remove('hidden');
     els.analyzeBtn.disabled = true;
+    els.analyzeBtn.classList.add('is-analyzing');
     const dict = I18N[state.settings.language] || I18N.en;
     els.analyzeBtnText.textContent = dict.analyzing;
 
@@ -401,6 +402,7 @@
       payload = await response.json();
     } catch (_) {
       els.analyzeBtn.disabled = false;
+      els.analyzeBtn.classList.remove('is-analyzing');
       els.analyzeBtnText.textContent = dict.analyze;
       showError({
         code: isTikTokInputUrl(rawUrl) ? 'TIKTOK_PROVIDER_ERROR' : 'SOURCE_UNAVAILABLE',
@@ -433,6 +435,7 @@
       renderMediaWorkspace(state.media);
     } finally {
       els.analyzeBtn.disabled = false;
+      els.analyzeBtn.classList.remove('is-analyzing');
       els.analyzeBtnText.textContent = dict.analyze;
     }
   }
@@ -1104,8 +1107,8 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-checked', active ? 'true' : 'false');
     }
-    els.urlInput.placeholder =
-      platform === 'other' ? 'Paste a video or media URL' : `Paste a ${PLATFORM_NAMES[platform]} link`;
+    const dict = I18N[state.settings.language] || I18N.en;
+    els.urlInput.placeholder = dict.inputPlaceholder || 'Paste your link here...';
   }
 
   if (platformPicker) {
