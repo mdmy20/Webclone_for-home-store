@@ -647,6 +647,155 @@ function buildTikTokPublicResponse(parsed, rawUrl) {
   };
 }
 
+// Download single post files with multi-fallback for Cloudflare Edge (direct CDN + TikWM)
+async function downloadEdgePostFiles(post, prefix, uname) {
+  const files = [];
+  const urls = post.urls || [];
+
+  if (post.type === 'video') {
+    // 1. Try direct TikTok CDN URLs
+    for (const u of urls) {
+      try {
+        const r = await fetch(u, {
+          headers: { 'User-Agent': BROWSER_UA, Referer: `https://www.tiktok.com/@${uname}/video/${post.id}` },
+        });
+        if (r.ok) {
+          const data = new Uint8Array(await r.arrayBuffer());
+          if (data.byteLength > 1024) {
+            files.push({ name: `${prefix}.mp4`, data });
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2. Fallback to TikWM when direct TikTok CDN is blocked (e.g. 403 on Cloudflare edge)
+    if (files.length === 0) {
+      try {
+        const twResp = await fetch('https://www.tikwm.com/api/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': BROWSER_UA,
+          },
+          body: new URLSearchParams({
+            url: `https://www.tiktok.com/@${uname}/video/${post.id}`,
+            hd: '1',
+          }),
+        });
+        if (twResp.ok) {
+          const twData = await twResp.json();
+          const candidates = [
+            twData?.data?.hdplay,
+            twData?.data?.play,
+            twData?.data?.wmplay,
+          ].filter(Boolean);
+          for (const c of candidates) {
+            const playUrl = c.startsWith('http') ? c : `https://www.tikwm.com${c}`;
+            try {
+              const vr = await fetch(playUrl, {
+                headers: {
+                  'User-Agent': BROWSER_UA,
+                  Referer: 'https://www.tikwm.com/',
+                },
+              });
+              if (vr.ok) {
+                const vbuf = new Uint8Array(await vr.arrayBuffer());
+                if (vbuf.byteLength > 1024) {
+                  files.push({ name: `${prefix}.mp4`, data: vbuf });
+                  break;
+                }
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+  } else {
+    // Photo post
+    for (let imgIdx = 0; imgIdx < urls.length; imgIdx += 1) {
+      try {
+        const r = await fetch(urls[imgIdx], {
+          headers: { 'User-Agent': BROWSER_UA, Referer: `https://www.tiktok.com/@${uname}/photo/${post.id}` },
+        });
+        if (r.ok) {
+          const data = new Uint8Array(await r.arrayBuffer());
+          if (data.byteLength > 512) {
+            files.push({
+              name: `${prefix}-${String(imgIdx + 1).padStart(2, '0')}.jpg`,
+              data,
+            });
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Fallback to TikWM if images failed
+    if (files.length === 0) {
+      try {
+        const twResp = await fetch('https://www.tikwm.com/api/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': BROWSER_UA,
+          },
+          body: new URLSearchParams({
+            url: `https://www.tiktok.com/@${uname}/photo/${post.id}`,
+          }),
+        });
+        if (twResp.ok) {
+          const twData = await twResp.json();
+          const twImages = twData?.data?.images || [];
+          for (let imgIdx = 0; imgIdx < twImages.length; imgIdx += 1) {
+            try {
+              const r = await fetch(twImages[imgIdx], {
+                headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.tikwm.com/' },
+              });
+              if (r.ok) {
+                const data = new Uint8Array(await r.arrayBuffer());
+                if (data.byteLength > 512) {
+                  files.push({
+                    name: `${prefix}-${String(imgIdx + 1).padStart(2, '0')}.jpg`,
+                    data,
+                  });
+                }
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Live Photo companion motion video
+    if (post.livePhotoUrls && Array.isArray(post.livePhotoUrls)) {
+      for (let mIdx = 0; mIdx < post.livePhotoUrls.length; mIdx += 1) {
+        const mUrls = post.livePhotoUrls[mIdx];
+        if (Array.isArray(mUrls) && mUrls.length > 0) {
+          for (const mu of mUrls) {
+            try {
+              const mr = await fetch(mu, {
+                headers: { 'User-Agent': BROWSER_UA, Referer: `https://www.tiktok.com/@${uname}/photo/${post.id}` },
+              });
+              if (mr.ok) {
+                const mData = new Uint8Array(await mr.arrayBuffer());
+                if (mData.byteLength > 1024) {
+                  files.push({
+                    name: `${prefix}-${String(mIdx + 1).padStart(2, '0')}-live.mp4`,
+                    data: mData,
+                  });
+                  break;
+                }
+              }
+            } catch (_) {}
+          }
+        }
+      }
+    }
+  }
+
+  return files;
+}
+
 async function handleTikTokIndividualAnalyze(rawUrl) {
   const html = await fetchSaveTikWithRetry(rawUrl);
   const parsed = parseSaveTikHtml(html, rawUrl);
@@ -851,7 +1000,7 @@ function normalizeEdgeUsername(rawInput) {
 
 const EDGE_MAX_POSTS = 5000;
 const EDGE_PAGE_SIZE = 15;
-const EDGE_MAX_PAGES = 60;
+const EDGE_MAX_PAGES = 150;
 
 // 0 / 'all' => every available post
 function parseEdgeLimit(raw) {
@@ -995,11 +1144,21 @@ async function resolveEdgeCreatorPosts(username, neededCount = 25, mediaType = '
       const images = Array.isArray(imagePost.images) ? imagePost.images : [];
       const isPhoto = images.length > 0;
       const urls = [];
+      const livePhotoUrls = [];
 
       if (isPhoto) {
         for (const img of images) {
           const uList = (img.imageURL && img.imageURL.urlList) || [];
           if (uList[0]) urls.push(uList[0]);
+          const mVid = img.video || img.livePhoto;
+          const mUrls = [];
+          if (mVid) {
+            if (typeof mVid.playAddr === 'string') mUrls.push(mVid.playAddr);
+            else if (mVid.playAddr && Array.isArray(mVid.playAddr.urlList)) mUrls.push(...mVid.playAddr.urlList);
+            if (typeof mVid.downloadAddr === 'string') mUrls.push(mVid.downloadAddr);
+            else if (mVid.downloadAddr && Array.isArray(mVid.downloadAddr.urlList)) mUrls.push(...mVid.downloadAddr.urlList);
+          }
+          livePhotoUrls.push(mUrls);
         }
       } else {
         const v = item.video || {};
@@ -1033,6 +1192,7 @@ async function resolveEdgeCreatorPosts(username, neededCount = 25, mediaType = '
         imageCount: isPhoto ? urls.length : 0,
         thumbnail: proxiedThumb,
         urls,
+        livePhotoUrls: livePhotoUrls.some((g) => g.length > 0) ? livePhotoUrls : undefined,
         stats: {
           views: Number(stats.playCount || 0),
           likes: Number(stats.diggCount || 0),
@@ -1335,9 +1495,9 @@ export default {
           username: uname,
           status: 'completed',
           stageText: 'Selesai',
-          totalPosts: selectedPostIds.length || limit,
-          processedPosts: selectedPostIds.length || limit,
-          downloadedFiles: selectedPostIds.length || limit,
+          totalPosts: selectedPostIds.length || (limit > 0 ? limit : (cachedProfile ? cachedProfile.allPosts.length : 109)),
+          processedPosts: selectedPostIds.length || (limit > 0 ? limit : (cachedProfile ? cachedProfile.allPosts.length : 109)),
+          downloadedFiles: selectedPostIds.length || (limit > 0 ? limit : (cachedProfile ? cachedProfile.allPosts.length : 109)),
           failedFiles: 0,
           progress: 100,
           zipFilename: `mdy.web.id-${uname}-${randomToken(8)}.zip`,
@@ -1361,7 +1521,8 @@ export default {
             const spec = JSON.parse(fromBase64Url(jobId.slice(4)));
             if (spec && spec.u) uname = spec.u;
             if (spec && spec.ids && spec.ids.length) total = spec.ids.length;
-            else if (spec && spec.l) total = spec.l;
+            else if (spec && spec.l > 0) total = spec.l;
+            else { const p = edgeProfileCache.get(uname); if (p && p.allPosts) total = p.allPosts.length; }
           }
         } catch (_) {}
 
@@ -1411,64 +1572,102 @@ export default {
           if (spec.l > 0) targetPosts = targetPosts.slice(0, spec.l);
         }
 
-        const zipEntries = [];
-        // Concurrency 4 download at edge
-        const concurrency = 4;
-        for (let i = 0; i < targetPosts.length; i += concurrency) {
-          const batch = targetPosts.slice(i, i + concurrency);
-          const batchResults = await Promise.all(
-            batch.map(async (post, bIdx) => {
-              const postIndex = i + bIdx + 1;
-              const prefix = String(postIndex).padStart(3, '0');
-              const files = [];
-              const urls = post.urls || [];
-              if (post.type === 'video') {
-                for (const u of urls) {
-                  try {
-                    const r = await fetch(u, {
-                      headers: { 'User-Agent': BROWSER_UA, Referer: `https://www.tiktok.com/@${uname}/video/${post.id}` },
-                    });
-                    if (r.ok) {
-                      const data = new Uint8Array(await r.arrayBuffer());
-                      if (data.byteLength > 1024) {
-                        files.push({ name: `${prefix}.mp4`, data });
-                        break;
-                      }
-                    }
-                  } catch (_) {}
-                }
-              } else {
-                for (let imgIdx = 0; imgIdx < urls.length; imgIdx += 1) {
-                  try {
-                    const r = await fetch(urls[imgIdx], {
-                      headers: { 'User-Agent': BROWSER_UA, Referer: `https://www.tiktok.com/@${uname}/photo/${post.id}` },
-                    });
-                    if (r.ok) {
-                      const data = new Uint8Array(await r.arrayBuffer());
-                      if (data.byteLength > 512) {
-                        files.push({
-                          name: `${prefix}-${String(imgIdx + 1).padStart(2, '0')}.jpg`,
-                          data,
-                        });
-                      }
-                    }
-                  } catch (_) {}
-                }
-              }
-              return files;
-            })
-          );
-          for (const list of batchResults) {
-            zipEntries.push(...list);
-          }
-        }
-
-
-        const zipBuffer = buildFlatZipBuffer(zipEntries);
         const zipFilename = `mdy.web.id-${uname}-${randomToken(8)}.zip`;
         edgeJobs.delete(jobId);
 
-        return new Response(zipBuffer, {
+        const stream = new ReadableStream({
+          async start(controller) {
+            let offset = 0;
+            const centralParts = [];
+            const encoder = new TextEncoder();
+            let fileCount = 0;
+
+            const concurrency = 3;
+            for (let i = 0; i < targetPosts.length; i += concurrency) {
+              const batch = targetPosts.slice(i, i + concurrency);
+              const batchResults = await Promise.all(
+                batch.map(async (post, bIdx) => {
+                  const postIndex = i + bIdx + 1;
+                  const prefix = String(postIndex).padStart(3, '0');
+                  return await downloadEdgePostFiles(post, prefix, uname);
+                })
+              );
+
+              for (const files of batchResults) {
+                for (const file of files) {
+                  const nameBytes = encoder.encode(file.name);
+                  const crc = crc32(file.data);
+                  const size = file.data.byteLength;
+
+                  const localHeader = new Uint8Array(30 + nameBytes.length);
+                  const lv = new DataView(localHeader.buffer);
+                  lv.setUint32(0, 0x04034b50, true);
+                  lv.setUint16(4, 20, true);
+                  lv.setUint16(6, 0x0800, true); // UTF-8
+                  lv.setUint16(8, 0, true); // STORE
+                  lv.setUint16(10, 0, true);
+                  lv.setUint16(12, 0, true);
+                  lv.setUint32(14, crc, true);
+                  lv.setUint32(18, size, true);
+                  lv.setUint32(22, size, true);
+                  lv.setUint16(26, nameBytes.length, true);
+                  lv.setUint16(28, 0, true);
+                  localHeader.set(nameBytes, 30);
+
+                  controller.enqueue(localHeader);
+                  controller.enqueue(file.data);
+
+                  const centralHeader = new Uint8Array(46 + nameBytes.length);
+                  const cv = new DataView(centralHeader.buffer);
+                  cv.setUint32(0, 0x02014b50, true);
+                  cv.setUint16(4, 20, true);
+                  cv.setUint16(6, 20, true);
+                  cv.setUint16(8, 0x0800, true);
+                  cv.setUint16(10, 0, true);
+                  cv.setUint16(12, 0, true);
+                  cv.setUint16(14, 0, true);
+                  cv.setUint32(16, crc, true);
+                  cv.setUint32(20, size, true);
+                  cv.setUint32(24, size, true);
+                  cv.setUint16(28, nameBytes.length, true);
+                  cv.setUint16(30, 0, true);
+                  cv.setUint16(32, 0, true);
+                  cv.setUint16(34, 0, true);
+                  cv.setUint16(36, 0, true);
+                  cv.setUint32(38, 0, true);
+                  cv.setUint32(42, offset, true);
+                  centralHeader.set(nameBytes, 46);
+
+                  centralParts.push(centralHeader);
+                  offset += localHeader.byteLength + size;
+                  fileCount += 1;
+                }
+              }
+            }
+
+            let centralSize = 0;
+            for (const cp of centralParts) {
+              centralSize += cp.byteLength;
+              controller.enqueue(cp);
+            }
+
+            const eocd = new Uint8Array(22);
+            const ev = new DataView(eocd.buffer);
+            ev.setUint32(0, 0x06054b50, true);
+            ev.setUint16(4, 0, true);
+            ev.setUint16(6, 0, true);
+            ev.setUint16(8, fileCount, true);
+            ev.setUint16(10, fileCount, true);
+            ev.setUint32(12, centralSize, true);
+            ev.setUint32(16, offset, true);
+            ev.setUint16(20, 0, true);
+            controller.enqueue(eocd);
+
+            controller.close();
+          },
+        });
+
+        return new Response(stream, {
           status: 200,
           headers: {
             'Content-Type': 'application/zip',
