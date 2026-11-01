@@ -334,6 +334,14 @@ function createAppServer(options = {}) {
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         Accept: '*/*',
       };
+      try {
+        const u = new URL(streamEntry.targetUrl);
+        const h = u.hostname.toLowerCase();
+        if (h.includes('tiktok') || h.includes('byteoversea') || h.includes('ibytedtos')) {
+          upstreamHeaders.Referer = 'https://www.tiktok.com/';
+        }
+      } catch (_) {}
+
       if (req.headers.range && /^bytes=\d*-\d*$/.test(req.headers.range)) {
         upstreamHeaders.Range = req.headers.range;
       }

@@ -35,7 +35,7 @@ const USERNAME_REGEX = /^[A-Za-z0-9_](?:[A-Za-z0-9_.]{0,62}[A-Za-z0-9_])?$/;
 const POST_ID_REGEX = /^\d{5,30}$/;
 const JOB_ID_REGEX = /^apk_[A-Za-z0-9_-]{16,32}$/;
 
-const ALLOWED_LIMITS = new Set([10, 25, 50, 100, 0]);
+const ALLOWED_LIMITS = new Set([10, 25, 50, 100, 200, 500, 1000, 0]);
 const ALLOWED_TYPES = new Set(['videos', 'photos', 'all']);
 const ALLOWED_SORTS = new Set(['latest', 'oldest']);
 
@@ -168,7 +168,7 @@ function normalizeMediaType(rawType) {
   return 'all';
 }
 
-function normalizeLimit(rawLimit, maxPosts = 100) {
+function normalizeLimit(rawLimit, maxPosts = config.tiktokAccountMaxPosts || 5000) {
   if (rawLimit === 'all' || rawLimit === '0' || rawLimit === 0) {
     return 0; // 0 means all available up to maxPosts
   }
@@ -227,7 +227,7 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
     this.maxPosts =
       options.maxPosts ||
       config.tiktokAccountMaxPosts ||
-      100;
+      5000;
     this.maxZipBytes =
       options.maxZipBytes ||
       config.maxFileSize ||

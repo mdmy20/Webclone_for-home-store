@@ -761,7 +761,7 @@ def run_download_pack(config_path: Path) -> dict:
     selected_ids = [str(x).strip() for x in (cfg.get("selectedPostIds") or []) if str(x).strip()]
     storage_dir = Path(cfg.get("storageDir") or (Path(tempfile.gettempdir()) / "mdy-account-packs")).resolve()
     job_dir = Path(cfg.get("jobDir") or (storage_dir / "jobs" / random_id8())).resolve()
-    max_posts = int(cfg.get("maxPosts") or 100)
+    max_posts = int(cfg.get("maxPosts") or 5000)
     max_zip_bytes = int(cfg.get("maxZipBytes") or (2 * 1024 * 1024 * 1024))
     concurrency = max(1, min(5, int(cfg.get("concurrency") or 4)))
 

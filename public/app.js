@@ -547,7 +547,14 @@
 
       const resSpan = document.createElement('span');
       resSpan.className = 'option-badge';
-      resSpan.textContent = q.resolution || q.label;
+      let badge = q.resolution || q.label;
+      if (q.fps && q.fps > 30) badge += ` ${q.fps}fps`;
+      if (q.vcodec) badge += ` • ${q.vcodec.toUpperCase()}`;
+      if (q.filesize) {
+        const mb = (q.filesize / (1024 * 1024)).toFixed(1);
+        badge += ` • ${mb} MB`;
+      }
+      resSpan.textContent = badge;
 
       btn.appendChild(labelSpan);
       btn.appendChild(resSpan);
