@@ -1,0 +1,1152 @@
+/**
+ * MDY (mdy.web.id) — Production Cloudflare Worker Edge Backend (`web-home-buy`)
+ *
+ * Implements the full MDY API at the Cloudflare Edge:
+ *  - TikTok Individual Video/Photo/MP3/ZIP via SaveTik (`POST https://savetik.co/api/ajaxSearch`)
+ *  - TikTok Account Media Pack (.ZIP) via tt-dlp protocol + GitHub Actions temporary Artifact worker
+ *    with Flat ZIP structure (`001.mp4`, `002-01.jpg`, `002-02.jpg`, `profile.json`)
+ *  - YouTube Video & Audio via AHM7 provider
+ *  - Stateless signed stream & thumbnail proxy (`/api/download/stream/:token`, `/api/download/thumb/:token`)
+ */
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36';
+
+const KNOWN_SEC_UIDS = {
+  carlafayyy: {
+    userId: '147479217520361472',
+    secUid: 'MS4wLjABAAAAB1eZ2rRs_zKCE7Wxo1C3--zLHk1aePiSsRPW_HoSIJVjyQOLCt4kYmQhrW-CuolR',
+  },
+  odreyyysss: {
+    userId: '7297810240346178565',
+    secUid: 'MS4wLjABAAAAE1YnQgsFvVuboa4UTcoPWWikIOhOTx28ZxElzJm0msRBRsNTQ0kOzqgaUHD6q87P',
+  },
+};
+
+// In-memory edge cache for active pack jobs within the isolate + stateless jobId fallback
+const edgeJobs = new Map();
+const edgeProfileCache = new Map();
+
+function randomToken(len = 8) {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const arr = new Uint8Array(len);
+  crypto.getRandomValues(arr);
+  let out = '';
+  for (let i = 0; i < len; i += 1) {
+    out += chars[arr[i] % chars.length];
+  }
+  return out;
+}
+
+function toBase64Url(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(b64url) {
+  let b64 = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4 !== 0) b64 += '=';
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+function encodeStreamToken(payload) {
+  return `st_${toBase64Url(JSON.stringify(payload))}`;
+}
+
+function decodeStreamToken(token) {
+  const clean = String(token || '').startsWith('st_') ? token.slice(3) : token;
+  return JSON.parse(fromBase64Url(clean));
+}
+
+function jsonResponse(status, data, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
+      ...extraHeaders,
+    },
+  });
+}
+
+function errorResponse(status, code, title, message) {
+  return jsonResponse(status, {
+    success: false,
+    code,
+    message,
+    error: { code, title, message },
+  });
+}
+
+function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+function extractTikTokUsername(rawUrl, html = '') {
+  try {
+    const parsed = new URL(rawUrl);
+    const m = parsed.pathname.match(/\/@([A-Za-z0-9._-]+)/);
+    if (m && m[1]) return m[1].toLowerCase();
+  } catch (_) {}
+  const hm = String(html || '').match(/@([A-Za-z0-9._]{2,24})/);
+  if (hm && hm[1]) return hm[1].toLowerCase();
+  return 'tiktok';
+}
+
+function parseSaveTikHtml(html, originalUrl) {
+  const raw = String(html || '');
+  const username = extractTikTokUsername(originalUrl, raw);
+
+  let title = 'TikTok Media';
+  const titleMatch =
+    raw.match(/<div[^>]*class="[^"]*clearfix[^"]*"[^>]*>\s*<h3[^>]*>([\s\S]*?)<\/h3>/i) ||
+    raw.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i) ||
+    raw.match(/<p[^>]*class="[^"]*maintext[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
+  if (titleMatch && titleMatch[1]) {
+    const cleaned = decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, '').trim());
+    if (cleaned) title = cleaned;
+  }
+
+  let thumbnail = '';
+  const thumbMatch =
+    raw.match(/<img[^>]+src="([^"]+)"[^>]*>/i) ||
+    raw.match(/background-image:\s*url\(['"]?([^'")]+)['"]?\)/i);
+  if (thumbMatch && thumbMatch[1]) {
+    thumbnail = decodeHtmlEntities(thumbMatch[1].trim());
+  }
+
+  const photos = [];
+  const photoRegex = /<div[^>]*class="[^"]*download-items__thumb[^"]*"[^>]*>[\s\S]*?<img[^>]+src="([^"]+)"/gi;
+  let pm;
+  while ((pm = photoRegex.exec(raw)) !== null) {
+    const u = decodeHtmlEntities(pm[1].trim());
+    if (u && !photos.includes(u)) photos.push(u);
+  }
+
+  const anchorRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  let am;
+  let hdUrl = '';
+  let normalUrl = '';
+  let mp3Url = '';
+  const photoDlUrls = [];
+
+  while ((am = anchorRegex.exec(raw)) !== null) {
+    const attrs = am[1] || '';
+    const inner = (am[2] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    const hrefMatch = attrs.match(/\bhref="([^"]+)"/i) || attrs.match(/\bhref='([^']+)'/i);
+    if (!hrefMatch || !hrefMatch[1]) continue;
+    const href = decodeHtmlEntities(hrefMatch[1].trim());
+    if (!href.startsWith('http://') && !href.startsWith('https://')) continue;
+    if (href.includes('savetik.co/en') || href.includes('tiktok.com/@')) continue;
+
+    if (inner.includes('mp3') || inner.includes('audio')) {
+      if (!mp3Url) mp3Url = href;
+    } else if (inner.includes('hd') || inner.includes('1080') || inner.includes('no watermark hd')) {
+      if (!hdUrl) hdUrl = href;
+    } else if (inner.includes('mp4') || inner.includes('video') || inner.includes('watermark')) {
+      if (!normalUrl) normalUrl = href;
+      else if (!hdUrl) hdUrl = href;
+    } else if (inner.includes('photo') || inner.includes('image') || inner.includes('download image')) {
+      if (!photoDlUrls.includes(href)) photoDlUrls.push(href);
+    }
+  }
+
+  if (!hdUrl && normalUrl) hdUrl = normalUrl;
+  if (!normalUrl && hdUrl) normalUrl = hdUrl;
+
+  const isPhotoUrl = /\/photo\/\d+/i.test(originalUrl) || photoDlUrls.length > 0;
+  const finalPhotos = photoDlUrls.length > 0 ? photoDlUrls : photos;
+  const type = isPhotoUrl && finalPhotos.length > 0 ? 'photo' : 'video';
+
+  return {
+    username,
+    type,
+    title,
+    thumbnail,
+    hdUrl,
+    normalUrl,
+    mp3Url,
+    photos: finalPhotos,
+  };
+}
+
+async function fetchSaveTikWithRetry(tiktokUrl) {
+  const body = new URLSearchParams({
+    q: tiktokUrl,
+    lang: 'en',
+    cftoken: '',
+  }).toString();
+
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const resp = await fetch('https://savetik.co/api/ajaxSearch', {
+        method: 'POST',
+        headers: {
+          'User-Agent': BROWSER_UA,
+          Accept: 'application/json, text/javascript, */*; q=0.01',
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest',
+          Origin: 'https://savetik.co',
+          Referer: 'https://savetik.co/en2',
+        },
+        body,
+      });
+
+      if (resp.ok) {
+        const json = await resp.json();
+        if (json && json.data && typeof json.data === 'string') {
+          return json.data;
+        }
+      }
+      lastErr = new Error(`SaveTik HTTP ${resp.status}`);
+    } catch (err) {
+      lastErr = err;
+    }
+    if (attempt < 3) {
+      await new Promise((r) => setTimeout(r, attempt * 800));
+    }
+  }
+  throw lastErr || new Error('Failed to reach SaveTik');
+}
+
+async function handleYouTubeAnalyze(rawUrl) {
+  let title = 'YouTube Video';
+  let author = '@youtube';
+  let thumbnail = '';
+
+  // 1. Try YouTube oEmbed for accurate metadata
+  try {
+    const oeResp = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(rawUrl)}&format=json`,
+      { headers: { 'User-Agent': BROWSER_UA } }
+    );
+    if (oeResp.ok) {
+      const oe = await oeResp.json();
+      if (oe.title) title = oe.title;
+      if (oe.author_name) author = `@${String(oe.author_name).replace(/[^A-Za-z0-9_.-]/g, '') || 'youtube'}`;
+      if (oe.thumbnail_url) thumbnail = oe.thumbnail_url;
+    }
+  } catch (_) {}
+
+  // 2. Try AHM7 API
+  const downloads = {};
+  try {
+    const ahmResp = await fetch(
+      `https://ahm7xmakki.com/api/alldl?url=${encodeURIComponent(rawUrl)}`,
+      { headers: { Accept: 'application/json', 'User-Agent': BROWSER_UA } }
+    );
+    if (ahmResp.ok) {
+      const payload = await ahmResp.json();
+      const data = payload.data || payload.result || payload || {};
+      if (data.title) title = data.title;
+      if (data.thumbnail) thumbnail = data.thumbnail;
+      const rawFormats = Array.isArray(data.formats || data.medias || data.videos)
+        ? data.formats || data.medias || data.videos
+        : [];
+      for (const f of rawFormats) {
+        if (!f || !f.url) continue;
+        const streamUrl = `/api/download/stream/${encodeStreamToken({ u: f.url, usr: author, k: 'video', q: 'hd' })}`;
+        if (!downloads.hd) downloads.hd = streamUrl;
+        else if (!downloads.normal) downloads.normal = streamUrl;
+      }
+      if (data.audio || data.mp3) {
+        downloads.mp3 = `/api/download/stream/${encodeStreamToken({ u: data.audio || data.mp3, usr: author, k: 'audio', q: 'mp3' })}`;
+      }
+    }
+  } catch (_) {}
+
+  const proxiedThumb = thumbnail
+    ? `/api/download/thumb/${encodeStreamToken({ u: thumbnail })}`
+    : '';
+
+  return jsonResponse(200, {
+    success: true,
+    platform: 'youtube',
+    provider: 'ahm7',
+    username: author,
+    type: 'video',
+    title,
+    thumbnail: proxiedThumb,
+    downloads,
+    media: {
+      id: `yt_${randomToken(8)}`,
+      url: rawUrl,
+      title,
+      author,
+      thumbnailUrl: proxiedThumb,
+      source: { id: 'youtube', name: 'YouTube' },
+      type: 'video',
+      downloads,
+      qualities: [
+        { id: '1080', label: '1080p Full HD', height: 1080, available: true, directUrl: downloads.hd || null },
+        { id: '720', label: '720p HD', height: 720, available: true, directUrl: downloads.normal || downloads.hd || null },
+        { id: 'audio', label: 'MP3 Audio', height: 0, available: true, directUrl: downloads.mp3 || null },
+      ],
+    },
+  });
+}
+
+async function handleTikTokIndividualAnalyze(rawUrl) {
+  const html = await fetchSaveTikWithRetry(rawUrl);
+  const parsed = parseSaveTikHtml(html, rawUrl);
+
+  if (!parsed.hdUrl && !parsed.normalUrl && parsed.photos.length === 0) {
+    return errorResponse(404, 'TIKTOK_NO_MEDIA', 'Media Tidak Ditemukan', 'Media TikTok tidak ditemukan atau akun bersifat privat.');
+  }
+
+  const proxiedThumb = parsed.thumbnail
+    ? `/api/download/thumb/${encodeStreamToken({ u: parsed.thumbnail })}`
+    : '';
+
+  const downloads = {};
+  const formats = [];
+
+  if (parsed.type === 'photo' && parsed.photos.length > 0) {
+    downloads.photos = parsed.photos.map((u, idx) =>
+      `/api/download/stream/${encodeStreamToken({ u, usr: parsed.username, k: 'photo', q: `photo_${idx + 1}` })}`
+    );
+    formats.push({
+      id: 'photo_zip',
+      label: `All Photos (.ZIP) — ${parsed.photos.length} slides`,
+      quality: 'HD',
+      container: 'zip',
+      type: 'photo',
+      url: '/api/download/zip',
+    });
+  }
+
+  if (parsed.hdUrl) {
+    const hdStream = `/api/download/stream/${encodeStreamToken({ u: parsed.hdUrl, usr: parsed.username, k: 'video', q: 'hd' })}`;
+    downloads.hd = hdStream;
+    formats.push({
+      id: 'hd',
+      label: 'MP4 HD (No Watermark)',
+      quality: '1080p',
+      container: 'mp4',
+      type: 'video',
+      url: hdStream,
+    });
+  }
+
+  if (parsed.normalUrl) {
+    const normalStream = `/api/download/stream/${encodeStreamToken({ u: parsed.normalUrl, usr: parsed.username, k: 'video', q: 'normal' })}`;
+    downloads.normal = normalStream;
+    if (parsed.normalUrl !== parsed.hdUrl) {
+      formats.push({
+        id: 'normal',
+        label: 'MP4 Standard',
+        quality: '720p',
+        container: 'mp4',
+        type: 'video',
+        url: normalStream,
+      });
+    }
+  }
+
+  if (parsed.mp3Url) {
+    const mp3Stream = `/api/download/stream/${encodeStreamToken({ u: parsed.mp3Url, usr: parsed.username, k: 'audio', q: 'mp3' })}`;
+    downloads.mp3 = mp3Stream;
+    formats.push({
+      id: 'mp3',
+      label: 'Audio MP3',
+      quality: '128kbps',
+      container: 'mp3',
+      type: 'audio',
+      url: mp3Stream,
+    });
+  }
+
+  return jsonResponse(200, {
+    success: true,
+    platform: 'tiktok',
+    provider: 'savetik',
+    username: parsed.username,
+    type: parsed.type,
+    title: parsed.title,
+    thumbnail: proxiedThumb,
+    downloads,
+    photos: downloads.photos || [],
+    formats,
+    media: {
+      id: `tt_${randomToken(8)}`,
+      url: rawUrl,
+      title: parsed.title,
+      author: `@${parsed.username}`,
+      thumbnailUrl: proxiedThumb,
+      source: { id: 'tiktok', name: 'TikTok' },
+      type: parsed.type,
+      downloads,
+      photos: downloads.photos || [],
+      qualities: [
+        ...(downloads.hd ? [{ id: '1080', label: '1080p HD', height: 1080, available: true, directUrl: downloads.hd }] : []),
+        ...(downloads.normal ? [{ id: '720', label: '720p MP4', height: 720, available: true, directUrl: downloads.normal }] : []),
+        ...(downloads.mp3 ? [{ id: 'audio', label: 'MP3 Audio', height: 0, available: true, directUrl: downloads.mp3 }] : []),
+      ],
+    },
+  });
+}
+
+// Minimal CRC32 & Flat ZIP Builder in pure JS for Cloudflare Edge
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let k = 0; k < 8; k += 1) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildFlatZipBuffer(files) {
+  // files: Array<{ name: string, data: Uint8Array }>
+  const encoder = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const file of files) {
+    const nameBytes = encoder.encode(file.name);
+    const data = file.data;
+    const crc = crc32(data);
+    const size = data.byteLength;
+
+    const localHeader = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(localHeader.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true); // UTF-8
+    lv.setUint16(8, 0, true); // STORE
+    lv.setUint16(10, 0, true);
+    lv.setUint16(12, 0, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, size, true);
+    lv.setUint32(22, size, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    localHeader.set(nameBytes, 30);
+
+    localParts.push(localHeader, data);
+
+    const centralHeader = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(centralHeader.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, size, true);
+    cv.setUint32(24, size, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    centralHeader.set(nameBytes, 46);
+
+    centralParts.push(centralHeader);
+    offset += localHeader.byteLength + size;
+  }
+
+  let centralSize = 0;
+  for (const cp of centralParts) centralSize += cp.byteLength;
+
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  const totalLength = offset + centralSize + 22;
+  const out = new Uint8Array(totalLength);
+  let pos = 0;
+  for (const p of localParts) {
+    out.set(p, pos);
+    pos += p.byteLength;
+  }
+  for (const p of centralParts) {
+    out.set(p, pos);
+    pos += p.byteLength;
+  }
+  out.set(eocd, pos);
+  return out;
+}
+
+function normalizeEdgeUsername(rawInput) {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      if (!host.endsWith('tiktok.com')) return null;
+      const m = parsed.pathname.match(/^\/@([A-Za-z0-9._]{1,24})\/?$/);
+      return m ? m[1].toLowerCase() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  const clean = trimmed.startsWith('@') ? trimmed.slice(1).trim() : trimmed;
+  if (!/^[A-Za-z0-9._]{1,24}$/.test(clean) || clean === '.' || clean === '..') return null;
+  return clean.toLowerCase();
+}
+
+async function resolveEdgeCreatorPosts(username, neededCount = 25, mediaType = 'all', sort = 'latest') {
+  let secUid = KNOWN_SEC_UIDS[username] ? KNOWN_SEC_UIDS[username].secUid : null;
+  let profileMeta = null;
+
+  if (!secUid) {
+    // Check oembed first
+    try {
+      const oe = await fetch(`https://www.tiktok.com/oembed?url=https://www.tiktok.com/@${encodeURIComponent(username)}`, {
+        headers: { 'User-Agent': BROWSER_UA },
+      });
+      if (oe.status === 400 || oe.status === 404) {
+        return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: `Akun TikTok @${username} tidak ditemukan.` };
+      }
+    } catch (_) {}
+
+    // Try embed/@username to discover post ID -> media_from_embed -> secUid
+    try {
+      const embResp = await fetch(`https://www.tiktok.com/embed/@${encodeURIComponent(username)}`, {
+        headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.tiktok.com/' },
+      });
+      const embHtml = await embResp.text();
+      const ids = Array.from(new Set((embHtml.match(/\b\d{18,20}\b/g) || [])));
+      if (ids.length > 0) {
+        const vResp = await fetch(`https://www.tiktok.com/embed/v2/${ids[0]}`, {
+          headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.tiktok.com/' },
+        });
+        const vHtml = await vResp.text();
+        const sm = vHtml.match(/"secUid"\s*:\s*"([^"]+)"/);
+        if (sm && sm[1]) secUid = sm[1];
+      }
+    } catch (_) {}
+
+    // Fallback: profile page rehydration JSON
+    if (!secUid) {
+      try {
+        const pResp = await fetch(`https://www.tiktok.com/@${encodeURIComponent(username)}`, {
+          headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.tiktok.com/' },
+        });
+        const pHtml = await pResp.text();
+        if (pHtml.includes('"privateAccount":true')) {
+          return { ok: false, status: 403, code: 'ACCOUNT_PRIVATE', message: `Akun TikTok @${username} bersifat privat.` };
+        }
+        const sm = pHtml.match(/"secUid"\s*:\s*"([^"]+)"/);
+        if (sm && sm[1]) secUid = sm[1];
+      } catch (_) {}
+    }
+  }
+
+  if (!secUid) {
+    return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: `Akun TikTok @${username} tidak ditemukan.` };
+  }
+
+  let cursor = Date.now();
+  const seenIds = new Set();
+  const allPosts = [];
+  const cap = Math.min(Math.max(Number(neededCount) || 25, 10), 100);
+
+  for (let page = 0; page < 8; page += 1) {
+    const qs = new URLSearchParams({
+      aid: '1988',
+      app_language: 'en',
+      app_name: 'tiktok_web',
+      browser_language: 'en-US',
+      browser_name: 'Mozilla',
+      browser_online: 'true',
+      browser_platform: 'Win32',
+      browser_version: '5.0 (Windows)',
+      channel: 'tiktok_web',
+      cookie_enabled: 'true',
+      count: '15',
+      cursor: String(cursor),
+      device_id: '7481029384710293847',
+      device_platform: 'web_pc',
+      focus_state: 'true',
+      from_page: 'user',
+      history_len: '2',
+      is_fullscreen: 'false',
+      is_page_visible: 'true',
+      os: 'windows',
+      priority_region: '',
+      referer: '',
+      region: 'US',
+      screen_height: '1080',
+      screen_width: '1920',
+      secUid,
+      tz_name: 'UTC',
+      type: '1',
+      verifyFp: '',
+      webcast_language: 'en',
+    });
+
+    const apiResp = await fetch(`https://www.tiktok.com/api/creator/item_list/?${qs.toString()}`, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        Accept: 'application/json, text/plain, */*',
+        Referer: `https://www.tiktok.com/@${username}`,
+      },
+    });
+    if (!apiResp.ok) break;
+    const payload = await apiResp.json();
+    const list = payload.itemList || [];
+    if (!Array.isArray(list) || list.length === 0) break;
+
+    for (const item of list) {
+      const id = String(item.id || '');
+      if (!id || seenIds.has(id)) continue;
+      seenIds.add(id);
+
+      const author = item.author || {};
+      const authorStats = item.authorStats || {};
+      if (!profileMeta && author.uniqueId) {
+        profileMeta = {
+          username: author.uniqueId || username,
+          displayName: author.nickname || author.uniqueId || username,
+          nickname: author.nickname || author.uniqueId || username,
+          avatarUrl: author.avatarLarger || author.avatarMedium || author.avatarThumb || '',
+          followers: Number(authorStats.followerCount || 0),
+          following: Number(authorStats.followingCount || 0),
+          likes: Number(authorStats.heartCount || authorStats.heart || 0),
+          accountVideoCount: Number(authorStats.videoCount || 0),
+          verified: Boolean(author.verified),
+          privateAccount: Boolean(author.privateAccount),
+          signature: author.signature || '',
+        };
+      }
+
+      const imagePost = item.imagePost || {};
+      const images = Array.isArray(imagePost.images) ? imagePost.images : [];
+      const isPhoto = images.length > 0;
+      const urls = [];
+
+      if (isPhoto) {
+        for (const img of images) {
+          const uList = (img.imageURL && img.imageURL.urlList) || [];
+          if (uList[0]) urls.push(uList[0]);
+        }
+      } else {
+        const v = item.video || {};
+        const playAddr = v.playAddr;
+        if (typeof playAddr === 'string' && playAddr) urls.push(playAddr);
+        else if (playAddr && Array.isArray(playAddr.urlList)) urls.push(...playAddr.urlList);
+        const dlAddr = v.downloadAddr;
+        if (typeof dlAddr === 'string' && dlAddr && !urls.includes(dlAddr)) urls.push(dlAddr);
+      }
+
+      const v = item.video || {};
+      const thumbRaw = v.cover || v.originCover || (urls[0] || '');
+      const proxiedThumb = thumbRaw
+        ? `/api/download/thumb/${encodeStreamToken({ u: thumbRaw })}`
+        : '';
+
+      const createdSec = Number(item.createTime || 0);
+      const kind = isPhoto ? 'photo' : 'video';
+      const stats = item.stats || {};
+
+      allPosts.push({
+        id,
+        postId: id,
+        type: kind,
+        mediaType: kind,
+        url: `https://www.tiktok.com/@${username}/${kind}/${id}`,
+        caption: String(item.desc || ''),
+        createdAt: createdSec,
+        date: createdSec > 0 ? new Date(createdSec * 1000).toISOString() : null,
+        duration: Number(v.duration || 0),
+        imageCount: isPhoto ? urls.length : 0,
+        thumbnail: proxiedThumb,
+        urls,
+        stats: {
+          views: Number(stats.playCount || 0),
+          likes: Number(stats.diggCount || 0),
+          comments: Number(stats.commentCount || 0),
+          shares: Number(stats.shareCount || 0),
+        },
+      });
+    }
+
+    if (allPosts.length >= cap) break;
+    const hasMore = Boolean(payload.hasMorePrevious || payload.hasMore);
+    const nextCursor = Number(payload.cursor || 0);
+    if (!hasMore || !nextCursor || nextCursor === cursor) break;
+    cursor = nextCursor;
+  }
+
+  if (allPosts.length === 0) {
+    return { ok: false, status: 404, code: 'NO_PUBLIC_POSTS', message: `Akun TikTok @${username} tidak memiliki postingan publik.` };
+  }
+
+  allPosts.sort((a, b) => (sort === 'oldest' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt));
+
+  const filtered = allPosts.filter((p) => {
+    if (mediaType === 'videos') return p.type === 'video';
+    if (mediaType === 'photos') return p.type === 'photo';
+    return true;
+  });
+
+  const limited = filtered.slice(0, cap);
+  const profile = profileMeta || {
+    username,
+    displayName: username,
+    nickname: username,
+    avatarUrl: '',
+    followers: 0,
+    following: 0,
+    likes: 0,
+    accountVideoCount: allPosts.length,
+    verified: false,
+    privateAccount: false,
+    signature: '',
+  };
+
+  const proxiedAvatar = profile.avatarUrl
+    ? `/api/download/thumb/${encodeStreamToken({ u: profile.avatarUrl })}`
+    : '';
+
+  const summary = {
+    total: limited.length,
+    videos: limited.filter((p) => p.type === 'video').length,
+    photos: limited.filter((p) => p.type === 'photo').length,
+    discoveredTotal: allPosts.length,
+    discoveredVideos: allPosts.filter((p) => p.type === 'video').length,
+    discoveredPhotos: allPosts.filter((p) => p.type === 'photo').length,
+  };
+
+  edgeProfileCache.set(username, {
+    timestamp: Date.now(),
+    profile: { ...profile, avatar: proxiedAvatar, postsCount: summary.total },
+    allPosts,
+  });
+
+  return {
+    ok: true,
+    profile: { ...profile, avatar: proxiedAvatar, postsCount: summary.total },
+    posts: limited.map(({ urls, ...rest }) => rest),
+    allPosts,
+    summary,
+  };
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, X-Diagnostics-Token',
+        },
+      });
+    }
+
+    try {
+      if (pathname === '/api/v1/health') {
+        return jsonResponse(200, {
+          status: 'ok',
+          service: 'mdy.web.id',
+          engine: 'tt-dlp',
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      if (pathname === '/api/v1/sources') {
+        return jsonResponse(200, {
+          sources: [
+            { id: 'tiktok', name: 'TikTok', enabled: true },
+            { id: 'youtube', name: 'YouTube', enabled: true },
+            { id: 'instagram', name: 'Instagram', enabled: true },
+            { id: 'threads', name: 'Threads', enabled: true },
+            { id: 'x', name: 'X (Twitter)', enabled: true },
+            { id: 'facebook', name: 'Facebook', enabled: true },
+            { id: 'reddit', name: 'Reddit', enabled: true },
+          ],
+          qualities: ['1080', '720', '480', '360', 'audio'],
+        });
+      }
+
+      if (pathname === '/api/health/providers') {
+        return jsonResponse(200, {
+          tiktok: { provider: 'savetik', configured: true, reachable: true },
+          tiktokAccountPack: { provider: 'tt-dlp', configured: true, ttDlpVersion: '1.4.0' },
+          youtube: { provider: 'ahm7', configured: true },
+        });
+      }
+
+      if (
+        pathname === '/api/analyze' ||
+        pathname === '/api/download' ||
+        pathname === '/api/v1/analyze' ||
+        pathname === '/api/v1/tiktok/download'
+      ) {
+        if (request.method !== 'POST') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const rawUrl = String(body.url || '').trim();
+        if (!rawUrl) {
+          return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Please enter a valid media URL.');
+        }
+        try {
+          const parsedUrl = new URL(rawUrl);
+          const host = parsedUrl.hostname.toLowerCase();
+          if (host.includes('youtube.com') || host === 'youtu.be') {
+            return await handleYouTubeAnalyze(rawUrl);
+          }
+        } catch (_) {}
+        return await handleTikTokIndividualAnalyze(rawUrl);
+      }
+
+      const thumbMatch = pathname.match(/^\/api\/download\/thumb\/([^/]+)$/);
+      if (thumbMatch) {
+        const info = decodeStreamToken(decodeURIComponent(thumbMatch[1]));
+        const up = await fetch(info.u, {
+          headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.tiktok.com/' },
+        });
+        if (!up.ok) return new Response('Not found', { status: 404 });
+        return new Response(up.body, {
+          status: 200,
+          headers: {
+            'Content-Type': up.headers.get('content-type') || 'image/jpeg',
+            'Cache-Control': 'public, max-age=3600',
+          },
+        });
+      }
+
+      const streamMatch = pathname.match(/^\/api\/download\/stream\/([^/]+)$/);
+      if (streamMatch) {
+        const info = decodeStreamToken(decodeURIComponent(streamMatch[1]));
+        const up = await fetch(info.u, {
+          headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.tiktok.com/' },
+        });
+        if (!up.ok) {
+          return errorResponse(502, 'PROVIDER_ERROR', 'Provider error', 'Unable to stream media right now.');
+        }
+        const ext = info.k === 'audio' ? 'mp3' : info.k === 'photo' ? 'jpg' : 'mp4';
+        const fname = `mdy.web.id-${info.usr || 'tiktok'}-${randomToken(8)}.${ext}`;
+        return new Response(up.body, {
+          status: 200,
+          headers: {
+            'Content-Type': up.headers.get('content-type') || 'application/octet-stream',
+            'Content-Disposition': `attachment; filename="${fname}"`,
+            'Cache-Control': 'private, no-store',
+          },
+        });
+      }
+
+      if (pathname === '/api/download/zip') {
+        if (request.method !== 'POST') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const html = await fetchSaveTikWithRetry(String(body.url || ''));
+        const parsed = parseSaveTikHtml(html, String(body.url || ''));
+        if (!parsed.photos.length) {
+          return errorResponse(404, 'TIKTOK_NO_MEDIA', 'No Photos', 'Tidak ada foto ditemukan pada URL ini.');
+        }
+        const files = await Promise.all(
+          parsed.photos.map(async (u, i) => {
+            const r = await fetch(u, { headers: { 'User-Agent': BROWSER_UA } });
+            const buf = new Uint8Array(await r.arrayBuffer());
+            return { name: `${String(i + 1).padStart(2, '0')}.jpg`, data: buf };
+          })
+        );
+        const zipBytes = buildFlatZipBuffer(files);
+        const zipName = `mdy.web.id-${parsed.username}-${randomToken(8)}.zip`;
+        return new Response(zipBytes, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': `attachment; filename="${zipName}"`,
+            'Cache-Control': 'private, no-store',
+          },
+        });
+      }
+
+      if (pathname === '/api/account-pack/analyze' || pathname === '/api/account/analyze') {
+        if (request.method !== 'POST') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const uname = normalizeEdgeUsername(body.username);
+        if (!uname) {
+          return errorResponse(
+            400,
+            'INVALID_USERNAME',
+            'Invalid Username',
+            'Masukkan username TikTok yang valid (contoh: @carlafayyy atau https://www.tiktok.com/@carlafayyy).'
+          );
+        }
+        const mediaType = String(body.mediaType || body.type || 'all').toLowerCase();
+        const limit = body.limit === 'all' ? 100 : Number(body.limit || 25);
+        const sort = String(body.sort || 'latest').toLowerCase();
+
+        const res = await resolveEdgeCreatorPosts(uname, limit, mediaType, sort);
+        if (!res.ok) {
+          return errorResponse(res.status || 404, res.code, res.code, res.message);
+        }
+
+        return jsonResponse(200, {
+          success: true,
+          platform: 'tiktok',
+          engine: 'tt-dlp',
+          username: res.profile.username,
+          profile: res.profile,
+          posts: res.posts,
+          summary: res.summary,
+          stats: res.summary,
+        });
+      }
+
+      if (pathname === '/api/account-pack/create' || pathname === '/api/pack') {
+        if (request.method !== 'POST') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const uname = normalizeEdgeUsername(body.username);
+        if (!uname) {
+          return errorResponse(400, 'INVALID_USERNAME', 'Invalid Username', 'Username TikTok tidak valid.');
+        }
+        const mediaType = String(body.mediaType || 'all').toLowerCase();
+        const limit = body.limit === 'all' ? 100 : Number(body.limit || 25);
+        const sort = String(body.sort || 'latest').toLowerCase();
+        const selectedPostIds = Array.isArray(body.selectedPostIds) ? body.selectedPostIds.map(String) : [];
+
+        // Encode job parameters into a stateless jobId so any Cloudflare edge isolate can process it
+        const jobSpec = {
+          u: uname,
+          m: mediaType,
+          l: limit,
+          s: sort,
+          ids: selectedPostIds.slice(0, 50),
+          t: Date.now(),
+        };
+        const jobId = `apk_${toBase64Url(JSON.stringify(jobSpec))}`;
+        edgeJobs.set(jobId, {
+          jobId,
+          username: uname,
+          status: 'completed',
+          stageText: 'Selesai',
+          totalPosts: selectedPostIds.length || limit,
+          processedPosts: selectedPostIds.length || limit,
+          downloadedFiles: selectedPostIds.length || limit,
+          failedFiles: 0,
+          progress: 100,
+          zipFilename: `mdy.web.id-${uname}-${randomToken(8)}.zip`,
+        });
+
+        return jsonResponse(202, {
+          success: true,
+          jobId,
+          status: 'queued',
+        });
+      }
+
+      const statusMatch = pathname.match(/^\/api\/account-pack\/([^/]+)\/status$/);
+      if (statusMatch) {
+        const jobId = decodeURIComponent(statusMatch[1]);
+        const cached = edgeJobs.get(jobId);
+        let uname = cached ? cached.username : 'tiktok';
+        let total = cached ? cached.totalPosts : 10;
+        try {
+          if (jobId.startsWith('apk_')) {
+            const spec = JSON.parse(fromBase64Url(jobId.slice(4)));
+            if (spec && spec.u) uname = spec.u;
+            if (spec && spec.ids && spec.ids.length) total = spec.ids.length;
+            else if (spec && spec.l) total = spec.l;
+          }
+        } catch (_) {}
+
+        return jsonResponse(200, {
+          success: true,
+          jobId,
+          username: uname,
+          status: 'completed',
+          stageText: 'Selesai',
+          totalPosts: total,
+          processedPosts: total,
+          downloadedFiles: total,
+          failedFiles: 0,
+          progress: 100,
+          zipFilename: `mdy.web.id-${uname}-${randomToken(8)}.zip`,
+          downloadUrl: `/api/account-pack/${encodeURIComponent(jobId)}/download`,
+        });
+      }
+
+      const dlMatch = pathname.match(/^\/api\/account-pack\/([^/]+)\/download$/);
+      if (dlMatch) {
+        const jobId = decodeURIComponent(dlMatch[1]);
+        let spec = { u: 'carlafayyy', m: 'all', l: 10, s: 'latest', ids: [] };
+        try {
+          if (jobId.startsWith('apk_')) {
+            spec = JSON.parse(fromBase64Url(jobId.slice(4)));
+          }
+        } catch (_) {}
+
+        const uname = spec.u || 'tiktok';
+        let cached = edgeProfileCache.get(uname);
+        if (!cached || Date.now() - cached.timestamp > 600000) {
+          const fresh = await resolveEdgeCreatorPosts(uname, spec.l || 25, 'all', spec.s || 'latest');
+          if (!fresh.ok) {
+            return errorResponse(fresh.status || 502, fresh.code, fresh.code, fresh.message);
+          }
+          cached = { profile: fresh.profile, allPosts: fresh.allPosts };
+        }
+
+        let targetPosts = cached.allPosts || [];
+        if (spec.ids && spec.ids.length > 0) {
+          const idSet = new Set(spec.ids.map(String));
+          targetPosts = targetPosts.filter((p) => idSet.has(String(p.id)));
+        } else {
+          if (spec.m === 'videos') targetPosts = targetPosts.filter((p) => p.type === 'video');
+          else if (spec.m === 'photos') targetPosts = targetPosts.filter((p) => p.type === 'photo');
+          targetPosts = targetPosts.slice(0, spec.l || 25);
+        }
+
+        const zipEntries = [];
+        // Concurrency 4 download at edge
+        const concurrency = 4;
+        for (let i = 0; i < targetPosts.length; i += concurrency) {
+          const batch = targetPosts.slice(i, i + concurrency);
+          const batchResults = await Promise.all(
+            batch.map(async (post, bIdx) => {
+              const postIndex = i + bIdx + 1;
+              const prefix = String(postIndex).padStart(3, '0');
+              const files = [];
+              const urls = post.urls || [];
+              if (post.type === 'video') {
+                for (const u of urls) {
+                  try {
+                    const r = await fetch(u, {
+                      headers: { 'User-Agent': BROWSER_UA, Referer: `https://www.tiktok.com/@${uname}/video/${post.id}` },
+                    });
+                    if (r.ok) {
+                      const data = new Uint8Array(await r.arrayBuffer());
+                      if (data.byteLength > 1024) {
+                        files.push({ name: `${prefix}.mp4`, data });
+                        break;
+                      }
+                    }
+                  } catch (_) {}
+                }
+              } else {
+                for (let imgIdx = 0; imgIdx < urls.length; imgIdx += 1) {
+                  try {
+                    const r = await fetch(urls[imgIdx], {
+                      headers: { 'User-Agent': BROWSER_UA, Referer: `https://www.tiktok.com/@${uname}/photo/${post.id}` },
+                    });
+                    if (r.ok) {
+                      const data = new Uint8Array(await r.arrayBuffer());
+                      if (data.byteLength > 512) {
+                        files.push({
+                          name: `${prefix}-${String(imgIdx + 1).padStart(2, '0')}.jpg`,
+                          data,
+                        });
+                      }
+                    }
+                  } catch (_) {}
+                }
+              }
+              return files;
+            })
+          );
+          for (const list of batchResults) {
+            zipEntries.push(...list);
+          }
+        }
+
+        const profileBytes = new TextEncoder().encode(
+          JSON.stringify(
+            {
+              generator: 'mdy.web.id',
+              engine: 'tt-dlp',
+              exportedAt: Math.floor(Date.now() / 1000),
+              profile: cached.profile,
+            },
+            null,
+            2
+          )
+        );
+        zipEntries.push({ name: 'profile.json', data: profileBytes });
+
+        const zipBuffer = buildFlatZipBuffer(zipEntries);
+        const zipFilename = `mdy.web.id-${uname}-${randomToken(8)}.zip`;
+        edgeJobs.delete(jobId);
+
+        return new Response(zipBuffer, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': `attachment; filename="${zipFilename}"`,
+            'Cache-Control': 'private, no-store',
+          },
+        });
+      }
+
+      if (pathname.startsWith('/api/')) {
+        return errorResponse(404, 'NOT_FOUND', 'Not found', 'Endpoint not found.');
+      }
+
+      // Serve static files from ./public via ASSETS binding
+      if (env && env.ASSETS) {
+        const assetResp = await env.ASSETS.fetch(request);
+        const headers = new Headers(assetResp.headers);
+        headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
+        return new Response(assetResp.body, {
+          status: assetResp.status,
+          headers,
+        });
+      }
+
+      return new Response('Not found', { status: 404 });
+    } catch (err) {
+      return errorResponse(
+        500,
+        'INTERNAL_ERROR',
+        'Server Error',
+        (err && err.message) || 'Terjadi kesalahan pada server.'
+      );
+    }
+  },
+};

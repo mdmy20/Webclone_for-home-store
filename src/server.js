@@ -634,6 +634,11 @@ function createAppServer(options = {}) {
     }
 
     const stream = fs.createReadStream(dlInfo.zipPath);
+    res.on('finish', () => {
+      if (typeof activeAccountProvider.completeAndCleanupJob === 'function') {
+        activeAccountProvider.completeAndCleanupJob(jobId).catch(() => {});
+      }
+    });
     stream.on('error', () => {
       if (!res.headersSent) {
         sendJson(res, 500, new AppError('INTERNAL_ERROR').toJSON());

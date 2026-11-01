@@ -1,0 +1,173 @@
+name: MDY Account Media Pack Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "MDY Pack Job ID"
+        required: true
+        type: string
+      username:
+        description: "TikTok Username"
+        required: true
+        type: string
+      media_type:
+        description: "Media Type (all, videos, photos)"
+        required: false
+        default: "all"
+        type: string
+      limit:
+        description: "Post Limit (10, 25, 50, 100, all)"
+        required: false
+        default: "25"
+        type: string
+      sort:
+        description: "Sort Order (latest, oldest)"
+        required: false
+        default: "latest"
+        type: string
+      selected_post_ids:
+        description: "Comma-separated selected post IDs"
+        required: false
+        default: ""
+        type: string
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  pack-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Cleanup expired MDY artifacts (fallback)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'EOF'
+          import datetime, json, os, urllib.request
+          token = os.environ.get("GH_TOKEN", "")
+          repo = os.environ.get("REPO", "")
+          if not token or not repo:
+              raise SystemExit(0)
+          url = f"https://api.github.com/repos/{repo}/actions/artifacts?per_page=100"
+          req = urllib.request.Request(url, headers={
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "MDY-Artifact-Cleaner"
+          })
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+              now = datetime.datetime.now(datetime.timezone.utc)
+              for art in data.get("artifacts", []):
+                  name = str(art.get("name") or "")
+                  if not name.startswith("mdy-pack-"):
+                      continue
+                  created_str = art.get("created_at") or ""
+                  if created_str:
+                      created_dt = datetime.datetime.fromisoformat(created_str.replace("Z", "+00:00"))
+                      age_sec = (now - created_dt).total_seconds()
+                      if age_sec > 900:
+                          del_url = f"https://api.github.com/repos/{repo}/actions/artifacts/{art['id']}"
+                          del_req = urllib.request.Request(del_url, method="DELETE", headers={
+                              "Authorization": f"Bearer {token}",
+                              "Accept": "application/vnd.github+json",
+                              "User-Agent": "MDY-Artifact-Cleaner"
+                          })
+                          try:
+                              urllib.request.urlopen(del_req, timeout=10).close()
+                              print(f"Deleted expired artifact {name} (id={art['id']})")
+                          except Exception:
+                              pass
+          except Exception as exc:
+              print(f"Artifact cleanup check skipped: {exc}")
+          EOF
+
+      - name: Checkout MDY Engine & vendor/tt-dlp
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Flat ZIP in Temporary Runner Filesystem
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          INPUT_JOB_ID: ${{ inputs.job_id }}
+          INPUT_USERNAME: ${{ inputs.username }}
+          INPUT_MEDIA_TYPE: ${{ inputs.media_type }}
+          INPUT_LIMIT: ${{ inputs.limit }}
+          INPUT_SORT: ${{ inputs.sort }}
+          INPUT_SELECTED_IDS: ${{ inputs.selected_post_ids }}
+        run: |
+          python3 - << 'EOF'
+          import json, os, pathlib, subprocess, sys
+
+          job_id = os.environ["INPUT_JOB_ID"].strip()
+          username = os.environ["INPUT_USERNAME"].strip()
+          media_type = os.environ.get("INPUT_MEDIA_TYPE", "all").strip() or "all"
+          limit_val = os.environ.get("INPUT_LIMIT", "25").strip() or "25"
+          sort_val = os.environ.get("INPUT_SORT", "latest").strip() or "latest"
+          raw_ids = os.environ.get("INPUT_SELECTED_IDS", "").strip()
+          selected_ids = [x.strip() for x in raw_ids.split(",") if x.strip()]
+
+          tmp_base = pathlib.Path(f"/tmp/mdy-runner-{job_id}")
+          out_dir = tmp_base / "out"
+          storage_dir = tmp_base / "state"
+          out_dir.mkdir(parents=True, exist_ok=True)
+          storage_dir.mkdir(parents=True, exist_ok=True)
+
+          req_file = tmp_base / "request.json"
+          req_file.write_text(json.dumps({
+              "jobId": job_id,
+              "username": username,
+              "mediaType": media_type,
+              "limit": limit_val,
+              "sort": sort_val,
+              "selectedPostIds": selected_ids,
+              "storageDir": str(storage_dir),
+              "jobDir": str(out_dir),
+              "maxPosts": 100,
+              "concurrency": 4
+          }), encoding="utf-8")
+
+          cmd = [sys.executable, "src/providers/account/tt_dlp_bridge.py", "download_pack", str(req_file)]
+          proc = subprocess.run(cmd, text=True, capture_output=True)
+          if proc.returncode != 0:
+              sys.stderr.write(proc.stderr or proc.stdout)
+              raise SystemExit(proc.returncode)
+
+          result_obj = None
+          for line in reversed((proc.stdout or "").splitlines()):
+              if line.startswith("RESULT:"):
+                  result_obj = json.loads(line[len("RESULT:"):])
+                  break
+
+          if not result_obj or not result_obj.get("ok"):
+              raise SystemExit("Pack creation failed in tt_dlp_bridge.py")
+
+          print(f"Flat ZIP ready: {result_obj.get('zipFilename')} ({result_obj.get('zipSize')} bytes)")
+          EOF
+
+      - name: Upload Flat ZIP as Temporary Artifact
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mdy-pack-${{ inputs.job_id }}
+          path: /tmp/mdy-runner-${{ inputs.job_id }}/out/*.zip
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Destroy Temporary Runner Files
+        if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+        run: |
+          rm -rf "/tmp/mdy-runner-${{ inputs.job_id }}"

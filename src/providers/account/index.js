@@ -14,7 +14,9 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const config = require('../../config');
 const logger = require('../../logger');
 const { detectToolchain, runProcess } = require('../../tooling');
@@ -41,9 +43,11 @@ const PACK_STAGES = Object.freeze([
   'queued',
   'scanning_profile',
   'collecting_posts',
+  'downloading',
   'downloading_videos',
   'downloading_photos',
   'creating_zip',
+  'uploading_artifact',
   'completed',
   'failed',
 ]);
@@ -214,8 +218,8 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
         : config.tiktokAccountEngine || 'tt-dlp';
     this.storageDir =
       options.storageDir ||
-      config.tiktokAccountStorageDir ||
-      path.join(config.storagePath, 'account-packs');
+      process.env.TIKTOK_ACCOUNT_TEMP_DIR ||
+      path.join(os.tmpdir(), 'mdy-account-packs');
     this.timeoutMs =
       options.timeoutMs ||
       config.tiktokAccountTimeoutMs ||
@@ -233,6 +237,8 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
     this.thumbRegistry = options.thumbRegistry || savetikProvider.registry;
     this.maxConcurrentJobs = options.maxConcurrentJobs || 2;
     this.maxActiveJobsPerClient = options.maxActiveJobsPerClient || 2;
+    this.githubRepo = options.githubRepo || process.env.GITHUB_REPO || 'mdmy20/Webclone_for-home-store';
+    this._cachedGithubToken = options.githubToken || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null;
 
     this.jobs = new Map();
     this.activeJobCount = 0;
@@ -244,6 +250,78 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
     fs.mkdirSync(path.join(this.storageDir, 'cache'), { recursive: true });
 
     this._seedDefaultProfilesStore();
+  }
+
+  _resolveGitHubToken() {
+    if (this._cachedGithubToken !== null) return this._cachedGithubToken;
+    try {
+      const res = spawnSync('git', ['credential', 'fill'], {
+        input: 'protocol=https\nhost=github.com\n\n',
+        encoding: 'utf8',
+        timeout: 3000,
+      });
+      if (res.status === 0 && res.stdout) {
+        const m = res.stdout.match(/password=([^\r\n]+)/);
+        if (m && m[1]) {
+          this._cachedGithubToken = m[1].trim();
+          return this._cachedGithubToken;
+        }
+      }
+    } catch (_) {}
+    this._cachedGithubToken = '';
+    return '';
+  }
+
+  async deleteGitHubArtifact(artifactId) {
+    if (!artifactId) return false;
+    const token = this._resolveGitHubToken();
+    if (!token || !this.githubRepo) return false;
+    try {
+      const resp = await fetch(
+        `https://api.github.com/repos/${this.githubRepo}/actions/artifacts/${encodeURIComponent(String(artifactId))}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'MDY-AccountPack-Worker',
+          },
+        }
+      );
+      return resp.status === 204 || resp.status === 404;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async cleanupGitHubArtifacts(maxAgeMs = 15 * 60 * 1000) {
+    const token = this._resolveGitHubToken();
+    if (!token || !this.githubRepo) return 0;
+    let deletedCount = 0;
+    try {
+      const resp = await fetch(
+        `https://api.github.com/repos/${this.githubRepo}/actions/artifacts?per_page=100`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'MDY-AccountPack-Worker',
+          },
+        }
+      );
+      if (!resp.ok) return 0;
+      const data = await resp.json();
+      const now = Date.now();
+      for (const art of data.artifacts || []) {
+        if (!art || !String(art.name || '').startsWith('mdy-pack-')) continue;
+        const createdMs = Date.parse(art.created_at || '');
+        if (!Number.isNaN(createdMs) && now - createdMs >= maxAgeMs) {
+          const ok = await this.deleteGitHubArtifact(art.id);
+          if (ok) deletedCount += 1;
+        }
+      }
+    } catch (_) {}
+    return deletedCount;
   }
 
   _seedDefaultProfilesStore() {
@@ -640,12 +718,37 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
     } catch (_) {}
   }
 
+  _resolveStageText(job) {
+    if (job.stageText) return job.stageText;
+    switch (job.status) {
+      case 'queued':
+      case 'scanning_profile':
+      case 'collecting_posts':
+        return 'Mengambil postingan...';
+      case 'downloading':
+      case 'downloading_videos':
+      case 'downloading_photos':
+        return `Mengunduh media ${job.processedPosts || 0} / ${job.totalPosts || 0}...`;
+      case 'creating_zip':
+        return 'Membuat ZIP...';
+      case 'uploading_artifact':
+        return 'Menyiapkan download...';
+      case 'completed':
+        return 'Selesai';
+      case 'failed':
+        return (job.error && job.error.message) || 'Gagal memproses paket.';
+      default:
+        return 'Memproses...';
+    }
+  }
+
   _formatJobStatus(job) {
     return {
       success: true,
       jobId: job.jobId,
       username: job.username,
       status: job.status,
+      stageText: this._resolveStageText(job),
       totalPosts: job.totalPosts,
       processedPosts: job.processedPosts,
       downloadedFiles: job.downloadedFiles,
@@ -697,10 +800,12 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
         jobDir: job.jobDir,
         maxPosts: this.maxPosts,
         maxZipBytes: this.maxZipBytes,
+        concurrency: 4,
       };
       fs.writeFileSync(reqConfigPath, JSON.stringify(reqPayload, null, 2), 'utf8');
 
       job.status = 'scanning_profile';
+      job.stageText = 'Mengambil postingan...';
       job.progress = 5;
       job.updatedAt = Date.now();
       this._persistJobStatus(job);
@@ -722,6 +827,9 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
                 p.status !== 'failed'
               ) {
                 job.status = p.status;
+              }
+              if (typeof p.stageText === 'string' && p.stageText) {
+                job.stageText = p.stageText;
               }
               if (typeof p.totalPosts === 'number') job.totalPosts = p.totalPosts;
               if (typeof p.processedPosts === 'number') job.processedPosts = p.processedPosts;
@@ -808,8 +916,15 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
         return;
       }
 
+      // Remove request.json now that ZIP is ready
+      try {
+        if (fs.existsSync(reqConfigPath)) fs.rmSync(reqConfigPath, { force: true });
+      } catch (_) {}
+
+      const timing = result.timing || { scan: 0, download: 0, zip: 0, artifact: 0, total: 0 };
       job.username = result.username || job.username;
       job.status = 'completed';
+      job.stageText = 'Selesai';
       job.totalPosts = Number(result.totalPosts || job.totalPosts);
       job.processedPosts = Number(result.processedPosts || job.totalPosts);
       job.downloadedFiles = Number(result.downloadedFiles || 0);
@@ -821,8 +936,9 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
       job.zipPath = zipPath;
       job.zipFilename = result.zipFilename || path.basename(zipPath);
       job.zipSize = stat.size;
+      job.timing = timing;
       job.updatedAt = Date.now();
-      job.expiresAt = Date.now() + config.fileExpirationMs;
+      job.expiresAt = Date.now() + Math.min(config.fileExpirationMs || 900000, 15 * 60 * 1000);
       this._persistJobStatus(job);
 
       logger.info('account_pack_job_completed', {
@@ -831,6 +947,7 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
         downloadedFiles: job.downloadedFiles,
         failedFiles: job.failedFiles,
         zipSize: job.zipSize,
+        timing: `scan: ${timing.scan}s | download: ${timing.download}s | zip: ${timing.zip}s | artifact: ${timing.artifact || 0}s | total: ${timing.total}s`,
       });
     } catch (err) {
       job.status = 'failed';
@@ -897,7 +1014,29 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
       zipSize: job.zipSize,
       downloadedFiles: job.downloadedFiles,
       failedFiles: job.failedFiles,
+      artifactId: job.artifactId || null,
     };
+  }
+
+  async completeAndCleanupJob(jobId) {
+    const job = this.jobs.get(jobId);
+    if (!job) return false;
+    if (job.artifactId) {
+      await this.deleteGitHubArtifact(job.artifactId);
+    }
+    try {
+      if (job.zipPath && fs.existsSync(job.zipPath)) {
+        fs.rmSync(job.zipPath, { force: true });
+      }
+      if (job.jobDir && fs.existsSync(job.jobDir)) {
+        fs.rmSync(job.jobDir, { recursive: true, force: true });
+      }
+      if (job.workDir && fs.existsSync(job.workDir)) {
+        fs.rmSync(job.workDir, { recursive: true, force: true });
+      }
+    } catch (_) {}
+    this.jobs.delete(jobId);
+    return true;
   }
 
   cleanupExpiredJobs(now = Date.now()) {
@@ -905,6 +1044,9 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
     for (const [jobId, job] of this.jobs.entries()) {
       const isTerminal = job.status === 'completed' || job.status === 'failed';
       if (isTerminal && now >= job.expiresAt) {
+        if (job.artifactId) {
+          this.deleteGitHubArtifact(job.artifactId).catch(() => {});
+        }
         try {
           if (job.jobDir && fs.existsSync(job.jobDir)) {
             fs.rmSync(job.jobDir, { recursive: true, force: true });
@@ -934,6 +1076,9 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
         }
       } catch (_) {}
     }
+
+    // Background fallback cleanup for any stale GitHub Actions Artifacts
+    this.cleanupGitHubArtifacts().catch(() => {});
 
     return removedJobs;
   }

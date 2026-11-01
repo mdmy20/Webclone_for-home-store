@@ -28,6 +28,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { spawnSync } = require('node:child_process');
@@ -263,27 +264,34 @@ async function runTests() {
     assert.match(carlaZipRes.headers['content-disposition'] || '', /^attachment; filename="mdy\.web\.id-carlafayyy-[A-Za-z0-9]{6,10}\.zip"$/);
     assert.ok(carlaZipRes.buffer.length > 50000, 'Downloaded ZIP must be non-empty');
 
-    const carlaExtractDir = path.join(__dirname, '..', 'storage', 'account-packs', `test_extract_carla_${Date.now()}`);
+    const carlaExtractDir = path.join(os.tmpdir(), `test_extract_carla_${Date.now()}`);
     const carlaZipCheck = inspectAndExtractZipWithPython(carlaZipRes.buffer, carlaExtractDir);
     assert.equal(carlaZipCheck.ok, true);
 
     const carlaEntryNames = carlaZipCheck.entries.map((e) => e.name);
-    assert.ok(carlaEntryNames.includes('carlafayyy/profile.json'), 'Must contain carlafayyy/profile.json');
-    const carlaMp4Entries = carlaZipCheck.entries.filter((e) => e.name.startsWith('carlafayyy/videos/') && e.name.endsWith('.mp4'));
-    const carlaPhotoEntries = carlaZipCheck.entries.filter((e) => e.name.startsWith('carlafayyy/photos/'));
-    assert.equal(carlaMp4Entries.length, carlaVideos.length, 'Every selected video must be in carlafayyy/videos/');
+    for (const name of carlaEntryNames) {
+      assert.equal(name.includes('/'), false, `Flat ZIP must NOT contain folders or post-xxx/ paths, found: ${name}`);
+    }
+    assert.ok(carlaEntryNames.includes('profile.json'), 'Must contain root profile.json');
+    const carlaMp4Entries = carlaZipCheck.entries.filter((e) => e.name.endsWith('.mp4'));
+    const carlaPhotoEntries = carlaZipCheck.entries.filter((e) => e.name !== 'profile.json' && !e.name.endsWith('.mp4'));
+    assert.equal(carlaMp4Entries.length, carlaVideos.length, 'Every selected video must be at root of ZIP');
     for (const v of carlaMp4Entries) {
       assert.equal(v.isMp4, true, `Video ${v.name} must have valid MP4 ftyp header`);
       assert.ok(v.size > 10000, `Video ${v.name} size must be > 10KB`);
-      assert.match(v.name, /^carlafayyy\/videos\/post-\d{3}-[A-Za-z0-9]{6,10}\.mp4$/);
+      assert.match(v.name, /^\d{3}\.mp4$/);
     }
-    assert.ok(carlaPhotoEntries.length >= carlaPhotos.length, 'Photo entries must exist in carlafayyy/photos/');
+    assert.ok(carlaPhotoEntries.length >= carlaPhotos.length, 'Photo entries must exist at root of ZIP');
     for (const img of carlaPhotoEntries) {
       assert.equal(img.isImage, true, `Photo ${img.name} must have valid JPEG/PNG/WebP magic bytes`);
       assert.ok(img.size > 1000, `Photo ${img.name} size must be > 1KB`);
-      assert.match(img.name, /^carlafayyy\/photos\/post-\d{3}\/\d{2}-[A-Za-z0-9]{6,10}\.(jpg|png|webp)$/);
+      assert.match(img.name, /^\d{3}-\d{2}\.(jpg|png|webp)$/);
     }
     fs.rmSync(carlaExtractDir, { recursive: true, force: true });
+
+    // Wait 50ms for post-download cleanup hook to finish and verify temporary ZIP was deleted
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(accountProvider.jobs.has(carlaJobId), false, 'Job must be automatically deleted immediately after download');
 
     summaryReport.carlafayyy.pack = {
       jobId: carlaJobId,
@@ -291,10 +299,11 @@ async function runTests() {
       zipSize: carlaZipRes.buffer.length,
       videosDownloaded: carlaMp4Entries.length,
       photosDownloaded: carlaPhotoEntries.length,
+      sampleEntries: carlaEntryNames.slice(0, 8),
       observedStatuses: carlaPoll.observedStatuses,
     };
     summaryReport.testsPassed += 8;
-    console.log(`  -> OK: @carlafayyy ZIP (${carlaPoll.final.zipFileName}, ${carlaZipRes.buffer.length} bytes, ${carlaMp4Entries.length} videos, ${carlaPhotoEntries.length} photo files)`);
+    console.log(`  -> OK: @carlafayyy Flat ZIP (${carlaPoll.final.zipFileName}, ${carlaZipRes.buffer.length} bytes, entries=${carlaEntryNames.join(', ')})`);
 
     // =========================================================================
     // TEST 4: @odreyyysss Analyze + Pack Creation + ZIP Download + Multi-image Verification
@@ -334,20 +343,29 @@ async function runTests() {
     assert.equal(odreyZipRes.status, 200);
     assert.match(odreyZipRes.headers['content-disposition'] || '', /^attachment; filename="mdy\.web\.id-odreyyysss-[A-Za-z0-9]{6,10}\.zip"$/);
 
-    const odreyExtractDir = path.join(__dirname, '..', 'storage', 'account-packs', `test_extract_odrey_${Date.now()}`);
+    const odreyExtractDir = path.join(os.tmpdir(), `test_extract_odrey_${Date.now()}`);
     const odreyZipCheck = inspectAndExtractZipWithPython(odreyZipRes.buffer, odreyExtractDir);
     assert.equal(odreyZipCheck.ok, true);
 
-    const odreyMp4Entries = odreyZipCheck.entries.filter((e) => e.name.startsWith('odreyyysss/videos/') && e.name.endsWith('.mp4'));
-    const odreyPhotoEntries = odreyZipCheck.entries.filter((e) => e.name.startsWith('odreyyysss/photos/'));
+    const odreyEntryNames = odreyZipCheck.entries.map((e) => e.name);
+    for (const name of odreyEntryNames) {
+      assert.equal(name.includes('/'), false, `Flat ZIP must NOT contain folders or post-xxx/ paths, found: ${name}`);
+    }
+    const odreyMp4Entries = odreyZipCheck.entries.filter((e) => e.name.endsWith('.mp4'));
+    const odreyPhotoEntries = odreyZipCheck.entries.filter((e) => e.name !== 'profile.json' && !e.name.endsWith('.mp4'));
     assert.equal(odreyMp4Entries.length, odreyVideos.length);
     for (const v of odreyMp4Entries) {
       assert.equal(v.isMp4, true, `Video ${v.name} must have valid MP4 header`);
+      assert.match(v.name, /^\d{3}\.mp4$/);
     }
     for (const img of odreyPhotoEntries) {
       assert.equal(img.isImage, true, `Photo ${img.name} must have valid image magic bytes`);
+      assert.match(img.name, /^\d{3}-\d{2}\.(jpg|png|webp)$/);
     }
     fs.rmSync(odreyExtractDir, { recursive: true, force: true });
+
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(accountProvider.jobs.has(odreyJobId), false, 'Job must be automatically deleted immediately after download');
 
     summaryReport.odreyyysss = {
       analyze10: {
@@ -360,11 +378,12 @@ async function runTests() {
         zipSize: odreyZipRes.buffer.length,
         videosDownloaded: odreyMp4Entries.length,
         photosDownloaded: odreyPhotoEntries.length,
+        sampleEntries: odreyEntryNames,
         observedStatuses: odreyPoll.observedStatuses,
       },
     };
     summaryReport.testsPassed += 1;
-    console.log(`  -> OK: @odreyyysss ZIP (${odreyPoll.final.zipFileName}, ${odreyZipRes.buffer.length} bytes, ${odreyMp4Entries.length} videos, ${odreyPhotoEntries.length} photo files)`);
+    console.log(`  -> OK: @odreyyysss Flat ZIP (${odreyPoll.final.zipFileName}, ${odreyZipRes.buffer.length} bytes, entries=${odreyEntryNames.join(', ')})`);
 
     // =========================================================================
     // TEST 15: Invalid Username Handling (INVALID_USERNAME)

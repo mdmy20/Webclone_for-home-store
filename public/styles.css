@@ -411,21 +411,18 @@ body::after {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-/* Refractive Apple Liquid Glass Cards & Panels */
+/* Solid Clean Content Cards (Avoids "Glass on Glass" per Apple HIG) */
 .surface-card {
   position: relative;
-  background: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.13) 0%,
-    rgba(255, 255, 255, 0.045) 48%,
-    rgba(255, 255, 255, 0.08) 100%
-  );
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--border-subtle);
+  background: #0d1018;
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: var(--radius-lg);
   padding: 26px;
-  box-shadow: var(--glass-shadow);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.52),
+    0 2px 10px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  animation: liquidMaterialize 0.42s cubic-bezier(0.22, 1.28, 0.36, 1) both;
 }
 
 .status-panel {
@@ -1399,6 +1396,294 @@ body::after {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+/* ==========================================================================
+   APPLE LIQUID GLASS OPTICAL ENGINE, SPRING PHYSICS & FLOATING DOCK
+   ========================================================================== */
+
+@keyframes liquidMaterialize {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes liquidProgressFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes liquidRippleWave {
+  0% {
+    transform: translate(-50%, -50%) scale(0.15);
+    opacity: 0.48;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.8);
+    opacity: 0;
+  }
+}
+
+/* Cursor-reactive specular highlight on selective Liquid Glass elements */
+.topbar-inner,
+.url-input-group,
+.segmented-control,
+.btn-primary,
+.btn-secondary,
+.option-btn,
+.dock-glass-body {
+  position: relative;
+  overflow: hidden;
+  --mx: 50%;
+  --my: 50%;
+}
+
+.topbar-inner::before,
+.url-input-group::before,
+.segmented-control::before,
+.option-btn::before,
+.dock-glass-body::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    220px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.15),
+    transparent 68%
+  );
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.topbar-inner:hover::before,
+.url-input-group:hover::before,
+.segmented-control:hover::before,
+.option-btn:hover::before,
+.dock-glass-body:hover::before {
+  opacity: 1;
+}
+
+/* Spring flex & press compression on interactive glass controls */
+.btn-primary,
+.btn-secondary,
+.option-btn,
+.nav-link {
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1.28, 0.36, 1),
+    box-shadow 0.26s ease,
+    background 0.24s ease,
+    border-color 0.24s ease,
+    color 0.2s ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  transform: translateY(-1.5px) scale(1.018);
+  box-shadow:
+    0 14px 32px rgba(255, 255, 255, 0.24),
+    inset 0 1px 0.5px #ffffff;
+}
+
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.option-btn:active:not(:disabled),
+.nav-link:active:not(:disabled) {
+  transform: scale(0.966) !important;
+}
+
+.option-btn:hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.012);
+}
+
+.option-btn.selected {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border-color: rgba(255, 255, 255, 0.48);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.48),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.12);
+}
+
+.liquid-ripple {
+  position: absolute;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.55) 0%, rgba(147, 197, 253, 0.18) 55%, transparent 72%);
+  animation: liquidRippleWave 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Flowing Liquid Progress Fill */
+.progress-fill,
+.dock-progress-fill {
+  background: linear-gradient(
+    90deg,
+    #e0f2fe 0%,
+    #93c5fd 35%,
+    #ffffff 50%,
+    #a5b4fc 75%,
+    #e0f2fe 100%
+  );
+  background-size: 200% 100%;
+  animation: liquidProgressFlow 2.2s linear infinite;
+  transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Solid clean post cards inside Account Pack */
+.account-profile-header,
+.account-post-card,
+.history-item {
+  background: #121621;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.account-post-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* Floating Liquid Glass Download Panel */
+.floating-download-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(560px, calc(100vw - 28px));
+  animation: dockSlideIn 0.46s cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+@keyframes dockSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 24px) scale(0.92);
+    filter: blur(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.dock-glass-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px 13px 18px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    135deg,
+    rgba(22, 27, 42, 0.68) 0%,
+    rgba(14, 18, 30, 0.56) 55%,
+    rgba(26, 32, 50, 0.68) 100%
+  );
+  backdrop-filter: blur(36px) saturate(210%) contrast(105%);
+  -webkit-backdrop-filter: blur(36px) saturate(210%) contrast(105%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.62),
+    0 4px 16px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.08);
+}
+
+.dock-status-orb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #60a5fa;
+  box-shadow: 0 0 14px rgba(96, 165, 250, 0.85);
+  transition: all 0.35s cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+
+.dock-status-orb.ready {
+  background: var(--status-ready);
+  box-shadow: 0 0 16px rgba(52, 211, 153, 0.9);
+  transform: scale(1.15);
+}
+
+.dock-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dock-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dock-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-percent {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.dock-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.dock-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+}
+
+.dock-subtext {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.dock-download-btn {
+  padding: 8px 16px;
+  font-size: 0.82rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

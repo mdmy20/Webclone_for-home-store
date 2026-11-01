@@ -6,7 +6,9 @@ Executes strictly on the backend via safe subprocess argv (no shell interpolatio
 Supports:
   - check:         Verify Python >= 3.10 and tt-dlp installation/version.
   - analyze:       Scan public TikTok profile metadata and posts (videos & photo carousels).
-  - download_pack: Download selected/all posts with real-time progress events and build a verified ZIP.
+  - download_pack: Download selected/all posts concurrently (max 4 workers) into a temporary
+                   directory, build a verified Flat ZIP (001.mp4, 002-01.jpg, profile.json),
+                   and immediately delete all raw files.
 """
 
 from __future__ import annotations
@@ -18,11 +20,14 @@ import secrets
 import shutil
 import string
 import sys
+import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 # Ensure UTF-8 stdout/stderr on Windows and Linux
@@ -40,11 +45,10 @@ if _VENDOR_TT_DLP_SRC.is_dir() and str(_VENDOR_TT_DLP_SRC) not in sys.path:
 try:
     import tt_dlp
     from tt_dlp.client import ROOT, USER_AGENT, TikTokClient
-    from tt_dlp.downloader import TikTokDownloader
     from tt_dlp.errors import TikTokError
     from tt_dlp.models import MediaItem, ProfileIdentity, Settings, TargetKind
     from tt_dlp.state import ProfileStore
-    from tt_dlp.targets import parse_target, validate_post_id, validate_sec_uid, validate_username
+    from tt_dlp.targets import parse_target, validate_post_id, validate_username
 except Exception as _import_exc:
     tt_dlp = None
     _TT_DLP_IMPORT_ERROR = str(_import_exc)
@@ -52,6 +56,7 @@ else:
     _TT_DLP_IMPORT_ERROR = ""
 
 RANDOM_ALPHABET = string.ascii_letters + string.digits
+_STDOUT_LOCK = threading.Lock()
 
 
 def random_id8() -> str:
@@ -59,13 +64,15 @@ def random_id8() -> str:
 
 
 def emit_progress(payload: dict) -> None:
-    sys.stdout.write("PROGRESS:" + json.dumps(payload, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    with _STDOUT_LOCK:
+        sys.stdout.write("PROGRESS:" + json.dumps(payload, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
 
 
 def emit_result(payload: dict) -> None:
-    sys.stdout.write("RESULT:" + json.dumps(payload, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    with _STDOUT_LOCK:
+        sys.stdout.write("RESULT:" + json.dumps(payload, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
 
 
 def detect_media_magic(first_bytes: bytes, content_type: str = "") -> tuple[bool, str, str]:
@@ -166,7 +173,7 @@ if tt_dlp is not None:
 def extract_best_thumbnail(raw_item: dict, normalized_item: MediaItem) -> str:
     video = raw_item.get("video")
     if isinstance(video, dict):
-        for key in ("cover", "originCover", "dynamicCover", " coverUrl", "originCoverUrl"):
+        for key in ("cover", "originCover", "dynamicCover", "coverUrl", "originCoverUrl"):
             val = video.get(key)
             if isinstance(val, str) and val.startswith("http"):
                 return val
@@ -324,7 +331,7 @@ def resolve_profile_and_posts(
         cookies=None,
         profile_store=profile_store_path,
         limit=limit if limit > 0 else 0,
-        sleep=0.25,
+        sleep=0.2,
         overwrite=True,
         dry_run=False,
         stories=False,
@@ -362,7 +369,7 @@ def resolve_profile_and_posts(
                         "errorCode": "ACCOUNT_NOT_FOUND",
                         "message": f"Akun TikTok @{username} tidak ditemukan.",
                     }
-                time.sleep(0.6 * (attempt + 1))
+                time.sleep(0.5 * (attempt + 1))
 
     user_info = creator.get("userInfo") if isinstance(creator, dict) else None
     if isinstance(user_info, dict):
@@ -641,7 +648,7 @@ def resolve_profile_and_posts(
         "discoveredPhotos": discovered_photos,
     }
 
-    # Cache post metadata on disk so download_pack can reuse fresh URLs immediately
+    # Cache post metadata on disk so download_pack can reuse fresh URLs immediately (single pass!)
     cache_dir = storage_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{(identity.username or username).lower()}.json"
@@ -678,7 +685,6 @@ def download_single_stream(
     and renames with the true file extension.
     Returns (success, final_path, size_bytes, error_msg).
     """
-    # Prefer JPEG/MP4 URLs over WebP when multiple URLs exist for a photo
     sorted_urls = list(urls)
     if expected_kind == "photo":
         sorted_urls.sort(key=lambda u: 0 if (".jpeg" in u.lower() or ".jpg" in u.lower()) else 1)
@@ -738,6 +744,7 @@ def download_single_stream(
 
 
 def run_download_pack(config_path: Path) -> dict:
+    t_start = time.perf_counter()
     try:
         cfg = json.loads(config_path.read_text(encoding="utf-8"))
     except Exception as exc:
@@ -752,10 +759,11 @@ def run_download_pack(config_path: Path) -> dict:
     limit = int(cfg.get("limit") if cfg.get("limit") is not None else 25)
     sort = str(cfg.get("sort") or "latest").strip().lower()
     selected_ids = [str(x).strip() for x in (cfg.get("selectedPostIds") or []) if str(x).strip()]
-    storage_dir = Path(cfg.get("storageDir") or "./storage/account-packs").resolve()
+    storage_dir = Path(cfg.get("storageDir") or (Path(tempfile.gettempdir()) / "mdy-account-packs")).resolve()
     job_dir = Path(cfg.get("jobDir") or (storage_dir / "jobs" / random_id8())).resolve()
     max_posts = int(cfg.get("maxPosts") or 100)
     max_zip_bytes = int(cfg.get("maxZipBytes") or (2 * 1024 * 1024 * 1024))
+    concurrency = max(1, min(5, int(cfg.get("concurrency") or 4)))
 
     emit_progress({
         "status": "scanning_profile",
@@ -764,16 +772,18 @@ def run_download_pack(config_path: Path) -> dict:
         "downloadedFiles": 0,
         "failedFiles": 0,
         "progress": 5,
+        "stageText": "Mengambil postingan...",
     })
 
-    # Check if we have a fresh (< 15 min) analysis cache for this username
+    t_scan_start = time.perf_counter()
+    # Reuse fresh (< 30 min) analysis cache so media metadata is never scraped twice
     clean_uname = username.lstrip("@").split("/")[-1].strip().lower()
     cache_file = storage_dir / "cache" / f"{clean_uname}.json"
     resolved = None
     if cache_file.is_file():
         try:
             cached_data = json.loads(cache_file.read_text(encoding="utf-8"))
-            if time.time() - int(cached_data.get("cachedAt") or 0) < 900:
+            if time.time() - int(cached_data.get("cachedAt") or 0) < 1800:
                 entries = list(cached_data.get("entries") or [])
                 if entries and len(entries) >= (limit if limit > 0 else 1):
                     if sort == "oldest":
@@ -813,7 +823,8 @@ def run_download_pack(config_path: Path) -> dict:
                 "processedPosts": 0,
                 "downloadedFiles": 0,
                 "failedFiles": 0,
-                "progress": 8 if stage_name == "scanning_profile" else 15,
+                "progress": 8 if stage_name == "scanning_profile" else 12,
+                "stageText": "Mengambil postingan...",
             })
 
         res = resolve_profile_and_posts(
@@ -835,6 +846,7 @@ def run_download_pack(config_path: Path) -> dict:
             "allEntries": res["posts"],
         }
 
+    t_scan = round(time.perf_counter() - t_scan_start, 2)
     canonical_username = resolved["username"]
     profile_data = resolved["profile"]
     target_posts = list(resolved["posts"])
@@ -844,13 +856,12 @@ def run_download_pack(config_path: Path) -> dict:
         pool = resolved.get("allEntries") or target_posts
         target_posts = [p for p in pool if str(p.get("id")) in selected_set]
         if not target_posts:
-            # If a selected post ID wasn't in the cached pool, fetch it via media_from_embed
             settings = Settings(
                 output=storage_dir,
                 cookies=None,
                 profile_store=storage_dir / "profiles.json",
                 limit=0,
-                sleep=0.2,
+                sleep=0.15,
                 overwrite=True,
                 dry_run=False,
                 stories=False,
@@ -885,174 +896,115 @@ def run_download_pack(config_path: Path) -> dict:
 
     total_posts = len(target_posts)
     emit_progress({
-        "status": "collecting_posts",
+        "status": "downloading",
         "totalPosts": total_posts,
         "processedPosts": 0,
         "downloadedFiles": 0,
         "failedFiles": 0,
-        "progress": 18,
+        "progress": 15,
+        "stageText": f"Mengunduh media 0 / {total_posts}...",
     })
 
-    settings = Settings(
-        output=job_dir,
-        cookies=None,
-        profile_store=storage_dir / "profiles.json",
-        limit=0,
-        sleep=0.15,
-        overwrite=True,
-        dry_run=False,
-        stories=False,
-        identify=False,
-    )
-    client = FastTikTokClient(settings)
+    # Raw downloads go to OS temp folder and are deleted immediately upon entering the ZIP
+    temp_raw_root = Path(tempfile.mkdtemp(prefix=f"mdy_raw_{canonical_username}_"))
+    job_dir.mkdir(parents=True, exist_ok=True)
     referer = f"{ROOT}/@{canonical_username}"
 
-    work_root = job_dir / "pack_root"
-    user_root = work_root / canonical_username
-    videos_dir = user_root / "videos"
-    photos_dir = user_root / "photos"
-    user_root.mkdir(parents=True, exist_ok=True)
-
-    # Assign 1-based sequence numbers to every post (post-001, post-002, ...)
-    indexed_posts = list(enumerate(target_posts, start=1))
-    video_posts = [(idx, p) for idx, p in indexed_posts if p.get("type") != "photo"]
-    photo_posts = [(idx, p) for idx, p in indexed_posts if p.get("type") == "photo"]
-
-    processed_posts = 0
-    downloaded_files = 0
-    failed_files = 0
-    videos_downloaded = 0
-    photos_downloaded = 0
-    total_media_bytes = 0
-    manifest_items = []
-
-    def _calc_progress() -> int:
-        if total_posts <= 0:
-            return 20
-        ratio = processed_posts / total_posts
-        return min(88, 20 + int(round(ratio * 68)))
-
-    # Stage 4: downloading_videos
-    emit_progress({
-        "status": "downloading_videos",
-        "totalPosts": total_posts,
-        "processedPosts": processed_posts,
-        "downloadedFiles": downloaded_files,
-        "failedFiles": failed_files,
-        "progress": _calc_progress(),
-    })
-
-    for seq_idx, post in video_posts:
-        post_id = str(post.get("id") or "")
-        video_urls = list(post.get("videoUrls") or [])
-
-        if not video_urls:
-            try:
-                refreshed = client.media_from_embed(post_id)
-                video_urls = list(refreshed.video_urls)
-            except Exception:
-                video_urls = []
-
-        rnd = random_id8()
-        dest_base = videos_dir / f"post-{seq_idx:03d}-{rnd}.mp4"
-        ok, final_path, fsize, err_msg = download_single_stream(
-            client,
-            video_urls,
-            dest_base,
-            referer=referer,
-            expected_kind="video",
+    def _download_post_worker(seq_idx: int, post: dict) -> dict:
+        worker_settings = Settings(
+            output=temp_raw_root,
+            cookies=None,
+            profile_store=storage_dir / "profiles.json",
+            limit=0,
+            sleep=0.1,
+            overwrite=True,
+            dry_run=False,
+            stories=False,
+            identify=False,
         )
+        worker_client = FastTikTokClient(worker_settings)
+        post_id = str(post.get("id") or "")
+        post_type = str(post.get("type") or "video")
+        prefix = f"{seq_idx:03d}"
 
-        # If initial CDN URLs expired, refresh once via tt-dlp's media_from_embed
-        if not ok and post_id:
-            try:
-                refreshed = client.media_from_embed(post_id)
-                if refreshed.is_photo and refreshed.image_urls:
-                    # TikTok reclassified as photo post
-                    photo_posts.append((seq_idx, {
-                        **post,
-                        "type": "photo",
-                        "imageCount": refreshed.image_count or len(refreshed.image_urls),
-                        "imageUrls": [list(g) for g in refreshed.image_urls],
-                    }))
-                    continue
-                elif refreshed.video_urls:
-                    ok, final_path, fsize, err_msg = download_single_stream(
-                        client,
-                        list(refreshed.video_urls),
-                        dest_base,
-                        referer=referer,
-                        expected_kind="video",
-                    )
-            except Exception as exc:
-                err_msg = str(exc)
+        if post_type != "photo":
+            video_urls = list(post.get("videoUrls") or [])
+            if not video_urls and post_id:
+                try:
+                    refreshed = worker_client.media_from_embed(post_id)
+                    video_urls = list(refreshed.video_urls)
+                except Exception:
+                    video_urls = []
 
-        processed_posts += 1
-        if ok and final_path:
-            downloaded_files += 1
-            videos_downloaded += 1
-            total_media_bytes += fsize
-            manifest_items.append({
+            dest_base = temp_raw_root / f"{prefix}.mp4"
+            ok, final_path, fsize, _err = download_single_stream(
+                worker_client,
+                video_urls,
+                dest_base,
+                referer=referer,
+                expected_kind="video",
+            )
+            if not ok and post_id:
+                try:
+                    refreshed = worker_client.media_from_embed(post_id)
+                    if refreshed.is_photo and refreshed.image_urls:
+                        # Reclassified as photo carousel
+                        return _download_post_worker(seq_idx, {
+                            **post,
+                            "type": "photo",
+                            "imageCount": refreshed.image_count or len(refreshed.image_urls),
+                            "imageUrls": [list(g) for g in refreshed.image_urls],
+                        })
+                    elif refreshed.video_urls:
+                        ok, final_path, fsize, _err = download_single_stream(
+                            worker_client,
+                            list(refreshed.video_urls),
+                            dest_base,
+                            referer=referer,
+                            expected_kind="video",
+                        )
+                except Exception:
+                    pass
+
+            if ok and final_path:
+                arcname = f"{prefix}{final_path.suffix}"
+                return {
+                    "idx": seq_idx,
+                    "postId": post_id,
+                    "type": "video",
+                    "caption": post.get("caption") or "",
+                    "createdAt": post.get("createdAt") or 0,
+                    "files": [(arcname, final_path, fsize)],
+                    "failed": 0,
+                }
+            return {
+                "idx": seq_idx,
                 "postId": post_id,
-                "sequence": f"post-{seq_idx:03d}",
                 "type": "video",
                 "caption": post.get("caption") or "",
                 "createdAt": post.get("createdAt") or 0,
-                "files": [f"{canonical_username}/videos/{final_path.name}"],
-                "sizeBytes": fsize,
-            })
-            if total_media_bytes > max_zip_bytes:
-                return {
-                    "ok": False,
-                    "errorCode": "STORAGE_LIMIT_EXCEEDED",
-                    "message": "Total media size exceeded maximum allowed pack limit.",
-                }
-        else:
-            failed_files += 1
+                "files": [],
+                "failed": 1,
+            }
 
-        emit_progress({
-            "status": "downloading_videos",
-            "totalPosts": total_posts,
-            "processedPosts": processed_posts,
-            "downloadedFiles": downloaded_files,
-            "failedFiles": failed_files,
-            "progress": _calc_progress(),
-        })
-
-    # Stage 5: downloading_photos
-    emit_progress({
-        "status": "downloading_photos",
-        "totalPosts": total_posts,
-        "processedPosts": processed_posts,
-        "downloadedFiles": downloaded_files,
-        "failedFiles": failed_files,
-        "progress": _calc_progress(),
-    })
-
-    for seq_idx, post in photo_posts:
-        post_id = str(post.get("id") or "")
+        # Photo / slideshow post -> Flat root naming: 002-01.jpg, 002-02.jpg
         image_groups = [list(g) for g in (post.get("imageUrls") or []) if g]
         expected_count = max(len(image_groups), int(post.get("imageCount") or 1), 1)
-
         if len(image_groups) < expected_count and post_id:
             try:
-                refreshed = client.media_from_embed(post_id)
+                refreshed = worker_client.media_from_embed(post_id)
                 if refreshed.image_urls:
                     image_groups = [list(g) for g in refreshed.image_urls if g]
-                    expected_count = max(len(image_groups), refreshed.image_count, 1)
             except Exception:
                 pass
 
-        post_folder = photos_dir / f"post-{seq_idx:03d}"
-        saved_slide_files = []
-        post_bytes = 0
-
+        saved_files = []
+        failed_slides = 0
         for slide_idx in range(1, len(image_groups) + 1):
             urls = image_groups[slide_idx - 1]
-            rnd = random_id8()
-            slide_dest = post_folder / f"{slide_idx:02d}-{rnd}.jpg"
+            slide_dest = temp_raw_root / f"{prefix}-{slide_idx:02d}.jpg"
             ok, final_path, fsize, _err = download_single_stream(
-                client,
+                worker_client,
                 urls,
                 slide_dest,
                 referer=referer,
@@ -1060,10 +1012,10 @@ def run_download_pack(config_path: Path) -> dict:
             )
             if not ok and post_id:
                 try:
-                    refreshed = client.media_from_embed(post_id)
+                    refreshed = worker_client.media_from_embed(post_id)
                     if slide_idx <= len(refreshed.image_urls):
                         ok, final_path, fsize, _err = download_single_stream(
-                            client,
+                            worker_client,
                             list(refreshed.image_urls[slide_idx - 1]),
                             slide_dest,
                             referer=referer,
@@ -1073,112 +1025,180 @@ def run_download_pack(config_path: Path) -> dict:
                     pass
 
             if ok and final_path:
-                downloaded_files += 1
-                photos_downloaded += 1
-                total_media_bytes += fsize
-                post_bytes += fsize
-                saved_slide_files.append(
-                    f"{canonical_username}/photos/post-{seq_idx:03d}/{final_path.name}"
-                )
+                arcname = f"{prefix}-{slide_idx:02d}{final_path.suffix}"
+                saved_files.append((arcname, final_path, fsize))
+            else:
+                failed_slides += 1
+
+        if not image_groups:
+            failed_slides += 1
+
+        return {
+            "idx": seq_idx,
+            "postId": post_id,
+            "type": "photo",
+            "caption": post.get("caption") or "",
+            "createdAt": post.get("createdAt") or 0,
+            "files": saved_files,
+            "failed": failed_slides,
+        }
+
+    t_dl_start = time.perf_counter()
+    processed_posts = 0
+    downloaded_files = 0
+    failed_files = 0
+    videos_downloaded = 0
+    photos_downloaded = 0
+    total_media_bytes = 0
+    results_by_idx: dict[int, dict] = {}
+
+    try:
+        with ThreadPoolExecutor(max_workers=concurrency) as executor:
+            future_map = {
+                executor.submit(_download_post_worker, seq_idx, post): seq_idx
+                for seq_idx, post in enumerate(target_posts, start=1)
+            }
+            for fut in as_completed(future_map):
+                seq_idx = future_map[fut]
+                try:
+                    res_item = fut.result()
+                except Exception:
+                    res_item = {
+                        "idx": seq_idx,
+                        "postId": str(target_posts[seq_idx - 1].get("id") or ""),
+                        "type": target_posts[seq_idx - 1].get("type") or "video",
+                        "caption": "",
+                        "createdAt": 0,
+                        "files": [],
+                        "failed": 1,
+                    }
+
+                results_by_idx[seq_idx] = res_item
+                processed_posts += 1
+                files_list = res_item["files"]
+                downloaded_files += len(files_list)
+                failed_files += res_item["failed"]
+                if res_item["type"] == "video" and files_list:
+                    videos_downloaded += 1
+                elif res_item["type"] == "photo":
+                    photos_downloaded += len(files_list)
+
+                for _arc, _fpath, fsz in files_list:
+                    total_media_bytes += fsz
+
+                pct = min(88, 15 + int(round((processed_posts / max(1, total_posts)) * 73)))
+                status_key = "downloading_photos" if res_item["type"] == "photo" else "downloading_videos"
+                emit_progress({
+                    "status": status_key,
+                    "totalPosts": total_posts,
+                    "processedPosts": processed_posts,
+                    "downloadedFiles": downloaded_files,
+                    "failedFiles": failed_files,
+                    "progress": pct,
+                    "stageText": f"Mengunduh media {processed_posts} / {total_posts}...",
+                })
+
                 if total_media_bytes > max_zip_bytes:
+                    shutil.rmtree(temp_raw_root, ignore_errors=True)
                     return {
                         "ok": False,
                         "errorCode": "STORAGE_LIMIT_EXCEEDED",
                         "message": "Total media size exceeded maximum allowed pack limit.",
                     }
-            else:
-                failed_files += 1
 
-        if not image_groups:
-            failed_files += 1
+        t_download = round(time.perf_counter() - t_dl_start, 2)
 
-        processed_posts += 1
-        if saved_slide_files:
-            manifest_items.append({
-                "postId": post_id,
-                "sequence": f"post-{seq_idx:03d}",
-                "type": "photo",
-                "caption": post.get("caption") or "",
-                "createdAt": post.get("createdAt") or 0,
-                "files": saved_slide_files,
-                "sizeBytes": post_bytes,
-            })
+        if downloaded_files <= 0:
+            return {
+                "ok": False,
+                "errorCode": "MEDIA_DOWNLOAD_FAILED",
+                "message": "Gagal mengunduh media dari postingan yang dipilih.",
+            }
 
         emit_progress({
-            "status": "downloading_photos",
+            "status": "creating_zip",
             "totalPosts": total_posts,
             "processedPosts": processed_posts,
             "downloadedFiles": downloaded_files,
             "failedFiles": failed_files,
-            "progress": _calc_progress(),
+            "progress": 92,
+            "stageText": "Membuat ZIP...",
         })
 
-    if downloaded_files <= 0:
-        return {
-            "ok": False,
-            "errorCode": "MEDIA_DOWNLOAD_FAILED",
-            "message": "Gagal mengunduh media dari postingan yang dipilih.",
-        }
+        t_zip_start = time.perf_counter()
+        zip_random = random_id8()
+        zip_filename = f"mdy.web.id-{canonical_username}-{zip_random}.zip"
+        zip_path = job_dir / zip_filename
+        zip_temp_path = job_dir / (zip_filename + ".part")
 
-    # Write <username>/profile.json
-    profile_json_data = {
-        "generator": "mdy.web.id",
-        "engine": f"tt-dlp {getattr(tt_dlp, '__version__', '1.4.0')}",
-        "exportedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "profile": profile_data,
-        "summary": {
-            "totalPostsRequested": total_posts,
-            "processedPosts": processed_posts,
-            "videosDownloaded": videos_downloaded,
-            "photosDownloaded": photos_downloaded,
-            "downloadedFiles": downloaded_files,
-            "failedFiles": failed_files,
-            "totalMediaBytes": total_media_bytes,
-        },
-        "posts": manifest_items,
-    }
-    profile_json_path = user_root / "profile.json"
-    profile_json_path.write_text(
-        json.dumps(profile_json_data, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+        manifest_items = []
+        zip_entries = []
 
-    # Stage 6: creating_zip
-    emit_progress({
-        "status": "creating_zip",
-        "totalPosts": total_posts,
-        "processedPosts": processed_posts,
-        "downloadedFiles": downloaded_files,
-        "failedFiles": failed_files,
-        "progress": 92,
-    })
-
-    zip_random = random_id8()
-    zip_filename = f"mdy.web.id-{canonical_username}-{zip_random}.zip"
-    zip_path = job_dir / zip_filename
-    zip_temp_path = job_dir / (zip_filename + ".part")
-
-    try:
         with zipfile.ZipFile(
             zip_temp_path,
             mode="w",
             compression=zipfile.ZIP_STORED,
             allowZip64=True,
         ) as zf:
-            for file_path in sorted(user_root.rglob("*")):
-                if not file_path.is_file() or file_path.name.endswith(".part"):
+            for seq_idx in sorted(results_by_idx.keys()):
+                r_item = results_by_idx[seq_idx]
+                if not r_item["files"]:
                     continue
-                if file_path.stat().st_size <= 0:
-                    continue
-                rel_arcname = file_path.relative_to(work_root).as_posix()
-                zinfo = zipfile.ZipInfo.from_file(file_path, arcname=rel_arcname)
-                zinfo.compress_type = zipfile.ZIP_STORED
-                with file_path.open("rb") as src_f, zf.open(zinfo, mode="w") as dst_f:
-                    shutil.copyfileobj(src_f, dst_f, length=256 * 1024)
+                arc_names = []
+                post_bytes = 0
+                for arcname, fpath, fsz in r_item["files"]:
+                    if fpath.exists() and fpath.stat().st_size > 0:
+                        zinfo = zipfile.ZipInfo.from_file(fpath, arcname=arcname)
+                        zinfo.compress_type = zipfile.ZIP_STORED
+                        with fpath.open("rb") as src_f, zf.open(zinfo, mode="w") as dst_f:
+                            shutil.copyfileobj(src_f, dst_f, length=256 * 1024)
+                        arc_names.append(arcname)
+                        zip_entries.append(arcname)
+                        post_bytes += fsz
+                    # Delete raw media file immediately after adding to ZIP
+                    try:
+                        fpath.unlink()
+                    except OSError:
+                        pass
+
+                if arc_names:
+                    manifest_items.append({
+                        "index": f"{seq_idx:03d}",
+                        "postId": r_item["postId"],
+                        "type": r_item["type"],
+                        "caption": r_item["caption"],
+                        "createdAt": r_item["createdAt"],
+                        "files": arc_names,
+                        "sizeBytes": post_bytes,
+                    })
+
+            # Write root-level profile.json (Flat ZIP — zero subfolders!)
+            profile_json_data = {
+                "generator": "mdy.web.id",
+                "engine": f"tt-dlp {getattr(tt_dlp, '__version__', '1.4.0')}",
+                "exportedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "profile": profile_data,
+                "summary": {
+                    "totalPostsRequested": total_posts,
+                    "processedPosts": processed_posts,
+                    "videosDownloaded": videos_downloaded,
+                    "photosDownloaded": photos_downloaded,
+                    "downloadedFiles": downloaded_files,
+                    "failedFiles": failed_files,
+                    "totalMediaBytes": total_media_bytes,
+                },
+                "posts": manifest_items,
+            }
+            zf.writestr(
+                "profile.json",
+                json.dumps(profile_json_data, indent=2, ensure_ascii=False) + "\n",
+                compress_type=zipfile.ZIP_STORED,
+            )
+            zip_entries.append("profile.json")
 
         os.replace(zip_temp_path, zip_path)
 
-        # Verify ZIP integrity before marking completed
+        # Verify Flat ZIP integrity before marking completed
         if not zipfile.is_zipfile(zip_path):
             raise RuntimeError("Generated file is not a valid ZIP archive.")
         with zipfile.ZipFile(zip_path, mode="r") as verify_zf:
@@ -1186,33 +1206,35 @@ def run_download_pack(config_path: Path) -> dict:
             if corrupt_member is not None:
                 raise RuntimeError(f"Corrupt ZIP entry detected: {corrupt_member}")
             names = verify_zf.namelist()
-            if f"{canonical_username}/profile.json" not in names or len(names) < 2:
+            if "profile.json" not in names or len(names) < 2:
                 raise RuntimeError("ZIP archive is missing expected media entries.")
     except Exception as exc:
         try:
-            zip_temp_path.unlink()
-        except FileNotFoundError:
+            if "zip_temp_path" in locals() and zip_temp_path.exists():
+                zip_temp_path.unlink()
+        except OSError:
             pass
         return {
             "ok": False,
             "errorCode": "ZIP_CREATION_FAILED",
             "message": f"Gagal membuat atau memverifikasi file ZIP: {exc}",
         }
+    finally:
+        # Guarantee raw media folder is 100% wiped
+        shutil.rmtree(temp_raw_root, ignore_errors=True)
 
-    # Remove intermediate work_root to save disk space
-    try:
-        shutil.rmtree(work_root, ignore_errors=True)
-    except Exception:
-        pass
-
+    t_zip = round(time.perf_counter() - t_zip_start, 2)
+    t_total = round(time.perf_counter() - t_start, 2)
     zip_size = zip_path.stat().st_size
+
     emit_progress({
-        "status": "completed",
+        "status": "uploading_artifact",
         "totalPosts": total_posts,
         "processedPosts": processed_posts,
         "downloadedFiles": downloaded_files,
         "failedFiles": failed_files,
-        "progress": 100,
+        "progress": 97,
+        "stageText": "Menyiapkan download...",
     })
 
     return {
@@ -1222,6 +1244,7 @@ def run_download_pack(config_path: Path) -> dict:
         "zipPath": str(zip_path),
         "zipFilename": zip_filename,
         "zipSize": zip_size,
+        "zipEntries": zip_entries,
         "totalPosts": total_posts,
         "processedPosts": processed_posts,
         "downloadedFiles": downloaded_files,
@@ -1229,6 +1252,13 @@ def run_download_pack(config_path: Path) -> dict:
         "videosDownloaded": videos_downloaded,
         "photosDownloaded": photos_downloaded,
         "totalMediaBytes": total_media_bytes,
+        "timing": {
+            "scan": t_scan,
+            "download": t_download,
+            "zip": t_zip,
+            "artifact": 0.0,
+            "total": t_total,
+        },
     }
 
 

@@ -3,12 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Tiksavegram — Fast, simple media downloading from supported sources in the quality you want." />
-  <meta name="theme-color" content="#09090b" />
-  <title>Tiksavegram — Media Downloader</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <meta name="description" content="MDY (mdy.web.id) — Fast, simple media downloading from TikTok &amp; YouTube in the quality you want." />
+  <meta name="theme-color" content="#080a0f" />
+  <title>MDY — Liquid Glass Media Downloader</title>
+  <link rel="stylesheet" href="/styles.css?v=20261101-lg3" />
 </head>
 <body>
+  <!-- Subtle Optical Lensing / Refraction Filter for Apple Liquid Glass Surfaces -->
+  <svg class="sr-only-svg" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;">
+    <defs>
+      <filter id="liquid-refraction" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7" result="noise" />
+        <feGaussianBlur in="noise" stdDeviation="1.5" result="softNoise" />
+        <feDisplacementMap in="SourceGraphic" in2="softNoise" scale="3" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
   <div class="app-shell">
     <header class="topbar" role="banner">
       <div class="topbar-inner">
@@ -575,12 +585,33 @@
 
     <footer class="footer" role="contentinfo">
       <div class="footer-inner">
-        <span class="footer-brand">Tiksavegram</span>
+        <span class="footer-brand">MDY · mdy.web.id</span>
         <span class="footer-note">Processes publicly accessible media only. Temporary files expire automatically.</span>
       </div>
     </footer>
+
+    <!-- FLOATING LIQUID GLASS DOWNLOAD PANEL -->
+    <aside class="floating-download-dock hidden" id="floatingDownloadDock" role="status" aria-live="polite">
+      <div class="dock-glass-body">
+        <div class="dock-status-orb" id="dockStatusOrb" aria-hidden="true"></div>
+        <div class="dock-info">
+          <div class="dock-title-row">
+            <span class="dock-title" id="dockTitleText">Mengambil postingan...</span>
+            <span class="dock-percent" id="dockPercentText">0%</span>
+          </div>
+          <div class="dock-progress-track" aria-hidden="true">
+            <div class="dock-progress-fill" id="dockProgressBar" style="width: 0%"></div>
+          </div>
+          <span class="dock-subtext" id="dockSubText">tt-dlp temporary worker</span>
+        </div>
+        <div class="dock-actions">
+          <a href="#" class="btn-primary dock-download-btn hidden" id="dockDownloadBtn" download>Download ZIP</a>
+          <button type="button" class="icon-btn dock-close-btn" id="dockCloseBtn" aria-label="Close download panel">✕</button>
+        </div>
+      </div>
+    </aside>
   </div>
 
-  <script src="/app.js" defer></script>
+  <script src="/app.js?v=20261101-lg3" defer></script>
 </body>
 </html>

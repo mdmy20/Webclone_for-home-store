@@ -1176,6 +1176,21 @@
   const accountPackResult = document.getElementById('accountPackResult');
   const accountPackStatusText = document.getElementById('accountPackStatusText');
 
+  const floatingDownloadDock = document.getElementById('floatingDownloadDock');
+  const dockStatusOrb = document.getElementById('dockStatusOrb');
+  const dockTitleText = document.getElementById('dockTitleText');
+  const dockPercentText = document.getElementById('dockPercentText');
+  const dockProgressBar = document.getElementById('dockProgressBar');
+  const dockSubText = document.getElementById('dockSubText');
+  const dockDownloadBtn = document.getElementById('dockDownloadBtn');
+  const dockCloseBtn = document.getElementById('dockCloseBtn');
+
+  if (dockCloseBtn && floatingDownloadDock) {
+    dockCloseBtn.addEventListener('click', () => {
+      floatingDownloadDock.classList.add('hidden');
+    });
+  }
+
   const accountState = {
     mediaType: 'all',
     limit: 25,
@@ -1190,14 +1205,16 @@
   };
 
   const STAGE_LABELS = {
-    queued: 'Queued in pack worker...',
-    scanning_profile: 'Scanning TikTok creator profile...',
-    collecting_posts: 'Collecting public posts & metadata...',
-    downloading_videos: 'Downloading original MP4 videos...',
-    downloading_photos: 'Downloading photo carousel slides...',
-    creating_zip: 'Building & verifying ZIP archive...',
-    completed: 'Account Media Pack ZIP is ready!',
-    failed: 'Account Media Pack failed.',
+    queued: 'Mengambil postingan...',
+    scanning_profile: 'Mengambil postingan...',
+    collecting_posts: 'Mengambil postingan...',
+    downloading: 'Mengunduh media...',
+    downloading_videos: 'Mengunduh media...',
+    downloading_photos: 'Mengunduh media...',
+    creating_zip: 'Membuat ZIP...',
+    uploading_artifact: 'Menyiapkan download...',
+    completed: 'Selesai',
+    failed: 'Gagal memproses paket.',
   };
 
   function showAccountError(msg) {
@@ -1447,12 +1464,17 @@
 
       const stage = data.status || 'queued';
       const pct = typeof data.progress === 'number' ? data.progress : 0;
+      const dynamicLabel =
+        data.stageText ||
+        (stage.startsWith('downloading')
+          ? `Mengunduh media ${data.processedPosts || 0} / ${data.totalPosts || 0}...`
+          : STAGE_LABELS[stage] || stage);
 
       if (accountJobStateBadge) {
         accountJobStateBadge.textContent = stage.toUpperCase().replace(/_/g, ' ');
       }
       if (accountJobStageText) {
-        accountJobStageText.textContent = STAGE_LABELS[stage] || stage;
+        accountJobStageText.textContent = dynamicLabel;
       }
       if (accountJobPercentText) {
         accountJobPercentText.textContent = `${pct}%`;
@@ -1471,6 +1493,16 @@
       }
       if (accountStatStage) {
         accountStatStage.textContent = stage;
+      }
+
+      if (floatingDownloadDock) {
+        floatingDownloadDock.classList.remove('hidden');
+        if (dockTitleText) dockTitleText.textContent = dynamicLabel;
+        if (dockPercentText) dockPercentText.textContent = `${pct}%`;
+        if (dockProgressBar) dockProgressBar.style.width = `${pct}%`;
+        if (dockSubText) {
+          dockSubText.textContent = `@${data.username || accountState.analyzedUsername} · ${data.downloadedFiles || 0} file diunduh${data.failedFiles ? ` · ${data.failedFiles} gagal` : ''}`;
+        }
       }
 
       if (stage === 'completed') {
@@ -1498,11 +1530,20 @@
             downloadAccountZipLink.setAttribute('download', data.zipFilename);
           }
         }
+        if (dockStatusOrb) dockStatusOrb.classList.add('ready');
+        if (dockDownloadBtn && data.downloadUrl) {
+          dockDownloadBtn.href = data.downloadUrl;
+          if (data.zipFilename) {
+            dockDownloadBtn.setAttribute('download', data.zipFilename);
+          }
+          dockDownloadBtn.classList.remove('hidden');
+        }
       } else if (stage === 'failed') {
         stopAccountJobPolling();
         accountState.activeJobId = null;
         updateAccountSelectionUI();
         if (accountJobSpinner) accountJobSpinner.classList.add('hidden');
+        if (floatingDownloadDock) floatingDownloadDock.classList.add('hidden');
         const errMsg = (data.error && data.error.message) || 'Gagal membuat paket ZIP.';
         showAccountError(errMsg);
       }
@@ -1646,6 +1687,53 @@
         if (analyzeAccountBtnLabel) analyzeAccountBtnLabel.textContent = 'Analyze Account';
         if (analyzeAccountSpinner) analyzeAccountSpinner.classList.add('hidden');
       }
+    });
+  }
+
+  // Apple Liquid Glass Micro-Interactions (Cursor Reflection & Light Ripple)
+  const prefersReducedMotion =
+    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (!prefersReducedMotion) {
+    let rafPending = false;
+    let lastPointerEvent = null;
+
+    document.addEventListener(
+      'pointermove',
+      ev => {
+        lastPointerEvent = ev;
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(() => {
+          rafPending = false;
+          if (!lastPointerEvent || !lastPointerEvent.target || !lastPointerEvent.target.closest) return;
+          const glassEl = lastPointerEvent.target.closest(
+            '.topbar-inner, .url-input-group, .segmented-control, .option-btn, .dock-glass-body'
+          );
+          if (!glassEl) return;
+          const rect = glassEl.getBoundingClientRect();
+          const x = Math.round(lastPointerEvent.clientX - rect.left);
+          const y = Math.round(lastPointerEvent.clientY - rect.top);
+          glassEl.style.setProperty('--mx', `${x}px`);
+          glassEl.style.setProperty('--my', `${y}px`);
+        });
+      },
+      { passive: true }
+    );
+
+    document.addEventListener('pointerdown', ev => {
+      if (!ev.target || !ev.target.closest) return;
+      const btn = ev.target.closest('.btn-primary, .btn-secondary, .option-btn');
+      if (!btn || btn.disabled) return;
+      const rect = btn.getBoundingClientRect();
+      const ripple = document.createElement('span');
+      ripple.className = 'liquid-ripple';
+      ripple.style.left = `${ev.clientX - rect.left}px`;
+      ripple.style.top = `${ev.clientY - rect.top}px`;
+      btn.appendChild(ripple);
+      setTimeout(() => {
+        ripple.remove();
+      }, 600);
     });
   }
 
