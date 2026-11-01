@@ -1,0 +1,25 @@
+# Python build and test artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Virtual environments and editor settings
+.venv/
+venv/
+.idea/
+.vscode/
+
+# Local tt-dlp state and credentials
+config.json
+queue.txt
+profiles.json
+cookies.txt
+cookies-*.txt
+www.tiktok.com_cookies.txt
+
+# Interrupted and repository-local downloads
+*.part
+downloads/

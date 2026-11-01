@@ -296,7 +296,7 @@
         <div class="surface-card account-pack-card" id="accountPackCard" style="margin-top: 20px;">
           <div class="selector-header" style="margin-bottom: 12px;">
             <div>
-              <span class="source-indicator">● TikTok Account Pack</span>
+              <span class="source-indicator">● TikTok Account Pack · tt-dlp Engine</span>
               <h2 class="media-title" style="margin-top: 4px;">Download Account Media Pack (.ZIP)</h2>
             </div>
             <span class="source-max-badge">BATCH ZIP</span>
@@ -309,35 +309,163 @@
                 id="accountUsernameInput"
                 class="url-input"
                 name="username"
-                placeholder="@username (e.g. @odreyyysss)"
+                placeholder="@carlafayyy, @odreyyysss, or https://www.tiktok.com/@username"
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
-                aria-label="TikTok @username"
+                aria-label="TikTok @username or profile URL"
               />
-              <button type="submit" class="btn-secondary" id="analyzeAccountBtn">
-                Analyze Account
+              <button type="submit" class="btn-primary analyze-btn" id="analyzeAccountBtn">
+                <span class="btn-label" id="analyzeAccountBtnLabel">Analyze Account</span>
+                <span class="spinner hidden" id="analyzeAccountSpinner" aria-hidden="true"></span>
               </button>
             </div>
+            <p class="input-error hidden" id="accountInputError" role="alert"></p>
           </form>
 
           <div class="account-pack-controls">
             <div class="selector-block">
-              <span class="selector-label">Content Type</span>
-              <div class="segmented-control" id="accountTypeOptions" role="radiogroup" aria-label="Account content type">
+              <span class="selector-label">Media Type</span>
+              <div class="segmented-control" id="accountTypeOptions" role="radiogroup" aria-label="Account media type">
                 <button type="button" class="option-btn" data-pack-type="videos"><span>Videos</span></button>
                 <button type="button" class="option-btn" data-pack-type="photos"><span>Photos</span></button>
-                <button type="button" class="option-btn selected" data-pack-type="all"><span>All</span></button>
+                <button type="button" class="option-btn selected" data-pack-type="all"><span>All Media</span></button>
               </div>
             </div>
+
             <div class="selector-block">
-              <span class="selector-label">Pack Limit</span>
-              <div class="quality-grid" id="accountLimitOptions" role="radiogroup" aria-label="Account pack limit">
+              <span class="selector-label">Post Limit</span>
+              <div class="quality-grid" id="accountLimitOptions" role="radiogroup" aria-label="Account post limit">
                 <button type="button" class="option-btn" data-pack-limit="10"><span>10</span><span class="option-badge">POSTS</span></button>
                 <button type="button" class="option-btn selected" data-pack-limit="25"><span>25</span><span class="option-badge">POSTS</span></button>
                 <button type="button" class="option-btn" data-pack-limit="50"><span>50</span><span class="option-badge">POSTS</span></button>
-                <button type="button" class="option-btn" data-pack-limit="100"><span>100</span><span class="option-badge">MAX</span></button>
+                <button type="button" class="option-btn" data-pack-limit="100"><span>100</span><span class="option-badge">POSTS</span></button>
+                <button type="button" class="option-btn" data-pack-limit="0"><span>All Available</span><span class="option-badge">MAX</span></button>
               </div>
+            </div>
+
+            <div class="selector-block">
+              <span class="selector-label">Sort Order</span>
+              <div class="segmented-control" id="accountSortOptions" role="radiogroup" aria-label="Account post sort order">
+                <button type="button" class="option-btn selected" data-pack-sort="latest"><span>Latest</span></button>
+                <button type="button" class="option-btn" data-pack-sort="oldest"><span>Oldest</span></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- PROFILE ANALYSIS WORKSPACE -->
+          <div class="account-analysis-workspace hidden" id="accountAnalysisWorkspace" style="margin-top: 18px;">
+            <div class="divider" style="margin-bottom: 16px;"></div>
+
+            <div class="account-profile-header" id="accountProfileHeader">
+              <div class="account-avatar-wrap">
+                <img id="accountProfileAvatar" class="account-avatar hidden" alt="Creator avatar" />
+                <div id="accountProfileAvatarFallback" class="account-avatar-fallback" aria-hidden="true">@</div>
+              </div>
+              <div class="account-profile-meta">
+                <div class="account-name-row">
+                  <h3 class="account-display-name" id="accountDisplayName">Creator</h3>
+                  <span class="code-badge" id="accountUsernameBadge">@username</span>
+                </div>
+                <p class="account-signature" id="accountSignature"></p>
+                <div class="account-stats-row">
+                  <span class="account-stat-pill" id="accountFollowersPill">Followers: —</span>
+                  <span class="account-stat-pill" id="accountFoundTotalPill">Found: 0 posts</span>
+                  <span class="account-stat-pill" id="accountFoundVideosPill">Videos: 0</span>
+                  <span class="account-stat-pill" id="accountFoundPhotosPill">Slideshows: 0</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="account-selection-toolbar">
+              <div class="account-selection-info">
+                <label class="account-select-all-label">
+                  <input type="checkbox" id="accountSelectAllCheckbox" checked />
+                  <span id="accountSelectionCountText">0 selected</span>
+                </label>
+              </div>
+              <div class="account-pack-actions">
+                <button type="button" class="btn-secondary" id="downloadSelectedPackBtn">
+                  Download Selected
+                </button>
+                <button type="button" class="btn-primary" id="downloadAllPackBtn">
+                  Download All
+                </button>
+              </div>
+            </div>
+
+            <!-- POST PREVIEWS GRID -->
+            <div class="account-posts-grid" id="accountPostsGrid" role="list"></div>
+          </div>
+
+          <!-- REAL-TIME ACCOUNT PACK PROGRESS PANEL -->
+          <div class="job-progress-section hidden" id="accountJobProgressSection" role="status" aria-live="polite" style="margin-top: 16px;">
+            <div class="job-progress-header">
+              <div class="job-stage-wrap">
+                <span class="spinner spinner-sm" id="accountJobSpinner" aria-hidden="true"></span>
+                <span class="job-state-badge" id="accountJobStateBadge">QUEUED</span>
+                <span class="job-stage-text" id="accountJobStageText">Queued for processing...</span>
+              </div>
+              <span class="job-percent" id="accountJobPercentText">0%</span>
+            </div>
+
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill" id="accountJobProgressBar" style="width: 0%"></div>
+            </div>
+
+            <div class="file-details-grid" style="margin-top: 12px; margin-bottom: 0;">
+              <div class="file-detail-item">
+                <span class="detail-key">Processed Posts</span>
+                <span class="detail-val mono" id="accountStatProcessed">0 / 0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Downloaded Files</span>
+                <span class="detail-val mono" id="accountStatDownloaded">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Failed Files</span>
+                <span class="detail-val mono" id="accountStatFailed">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Stage</span>
+                <span class="detail-val mono" id="accountStatStage">queued</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- COMPLETED ZIP DOWNLOAD BANNER -->
+          <div class="ready-banner hidden" id="accountPackReadyBanner" style="margin-top: 16px;">
+            <div class="ready-status-line">
+              <span class="ready-dot" aria-hidden="true"></span>
+              <span class="ready-label" id="accountPackReadyLabel">ACCOUNT MEDIA PACK READY (.ZIP)</span>
+            </div>
+            <div class="file-details-grid">
+              <div class="file-detail-item">
+                <span class="detail-key">ZIP Filename</span>
+                <span class="detail-val mono" id="accountReadyZipName">mdy.web.id-username-random.zip</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">ZIP Size</span>
+                <span class="detail-val" id="accountReadyZipSize">0 MB</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Included Media</span>
+                <span class="detail-val" id="accountReadyMediaSummary">0 files</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Failed Media</span>
+                <span class="detail-val" id="accountReadyFailedSummary">0 failed</span>
+              </div>
+            </div>
+            <div class="ready-actions">
+              <a
+                href="#"
+                class="btn-primary download-cta"
+                id="downloadAccountZipLink"
+                download
+              >
+                Download ZIP
+              </a>
             </div>
           </div>
 

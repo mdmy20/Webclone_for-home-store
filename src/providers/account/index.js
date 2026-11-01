@@ -1,158 +1,952 @@
 'use strict';
 
 /**
- * TikTok Account / Username Pack Provider (AccountDownloaderProvider)
+ * TikTok Account / Username Media Pack Provider powered by tt-dlp
+ * Repository: https://github.com/bajaam/tt-dlp
  *
  * Implements:
- *  - canHandleUsername(username)
- *  - getProfile(username)
- *  - getPosts(username, options)
- *  - getMedia(post)
- *  - getPack(username, options)
- *
- * Configuration:
- *  - Reads process.env.ACCOUNT_PROVIDER
- *  - If ACCOUNT_PROVIDER is not configured, throws:
- *      { code: "ACCOUNT_PROVIDER_UNAVAILABLE", message: "Account pack provider is not configured." }
- *  - Never uses mock/dummy account posts.
+ *  - Username normalization (@user, user, https://www.tiktok.com/@user)
+ *  - Profile & post analysis via tt-dlp bridge (`analyzeAccount`)
+ *  - Real progress job queue (`createPackJob`, `getJobStatus`, `getJobForDownload`)
+ *  - Streaming-friendly verified ZIP generation (`mdy.web.id-<username>-<random8>.zip`)
+ *  - Periodic storage cleanup (`cleanupExpiredJobs`)
  */
 
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const config = require('../../config');
+const logger = require('../../logger');
+const { detectToolchain, runProcess } = require('../../tooling');
 const { AccountDownloaderProvider } = require('../interface');
-const { sanitizeTikTokUsername, generateRandomId8 } = require('../savetik');
-const { createZipArchive, sanitizeZipEntryPath } = require('../../zip');
+const { savetikProvider } = require('../savetik');
 
-const ALLOWED_LIMITS = new Set([10, 25, 50, 100]);
+const BRIDGE_SCRIPT_PATH = path.join(__dirname, 'tt_dlp_bridge.py');
+
+const TIKTOK_PROFILE_HOSTS = new Set([
+  'tiktok.com',
+  'www.tiktok.com',
+  'm.tiktok.com',
+]);
+
+const USERNAME_REGEX = /^[A-Za-z0-9_](?:[A-Za-z0-9_.]{0,62}[A-Za-z0-9_])?$/;
+const POST_ID_REGEX = /^\d{5,30}$/;
+const JOB_ID_REGEX = /^apk_[A-Za-z0-9_-]{16,32}$/;
+
+const ALLOWED_LIMITS = new Set([10, 25, 50, 100, 0]);
 const ALLOWED_TYPES = new Set(['videos', 'photos', 'all']);
+const ALLOWED_SORTS = new Set(['latest', 'oldest']);
 
-function createUnavailableError() {
-  const err = new Error('Account pack provider is not configured.');
-  err.code = 'ACCOUNT_PROVIDER_UNAVAILABLE';
-  err.status = 503;
+const PACK_STAGES = Object.freeze([
+  'queued',
+  'scanning_profile',
+  'collecting_posts',
+  'downloading_videos',
+  'downloading_photos',
+  'creating_zip',
+  'completed',
+  'failed',
+]);
+
+function createAccountError(code, message, status = 400) {
+  const err = new Error(message || code);
+  err.code = code;
+  err.status = status;
   return err;
+}
+
+/**
+ * Normalize and strictly validate TikTok username input.
+ * Accepts:
+ *   - "@carlafayyy"
+ *   - "carlafayyy"
+ *   - "https://www.tiktok.com/@carlafayyy"
+ * Rejects empty strings, illegal characters, media post URLs, and other platforms.
+ */
+function normalizeAccountUsername(rawInput) {
+  if (typeof rawInput !== 'string') {
+    throw createAccountError(
+      'INVALID_USERNAME',
+      'Masukkan username TikTok yang valid (contoh: @carlafayyy).',
+      400
+    );
+  }
+
+  const trimmed = rawInput.trim();
+  if (!trimmed || trimmed.length > 300) {
+    throw createAccountError(
+      'INVALID_USERNAME',
+      'Username TikTok tidak boleh kosong.',
+      400
+    );
+  }
+
+  let candidate = trimmed;
+
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch (_) {
+      throw createAccountError('INVALID_USERNAME', 'Format URL profil TikTok tidak valid.', 400);
+    }
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw createAccountError('INVALID_USERNAME', 'Format URL profil TikTok tidak valid.', 400);
+    }
+
+    if (parsed.username || parsed.password) {
+      throw createAccountError('INVALID_USERNAME', 'Format URL profil TikTok tidak valid.', 400);
+    }
+
+    const host = (parsed.hostname || '').toLowerCase().replace(/\.$/, '');
+    if (!TIKTOK_PROFILE_HOSTS.has(host)) {
+      throw createAccountError(
+        'INVALID_USERNAME',
+        'URL berasal dari platform lain. Gunakan username atau URL profil TikTok.',
+        400
+      );
+    }
+
+    const segments = parsed.pathname
+      .split('/')
+      .map(s => {
+        try {
+          return decodeURIComponent(s).trim();
+        } catch (_) {
+          return s.trim();
+        }
+      })
+      .filter(Boolean);
+
+    if (segments.length !== 1 || !segments[0].startsWith('@')) {
+      throw createAccountError(
+        'INVALID_USERNAME',
+        'Masukkan URL profil TikTok (contoh: https://www.tiktok.com/@username), bukan URL postingan tunggal.',
+        400
+      );
+    }
+
+    candidate = segments[0].slice(1);
+  } else {
+    if (trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes(' ')) {
+      throw createAccountError(
+        'INVALID_USERNAME',
+        'Karakter pada username TikTok tidak valid.',
+        400
+      );
+    }
+    candidate = trimmed.startsWith('@') ? trimmed.slice(1) : trimmed;
+  }
+
+  if (
+    !candidate ||
+    candidate === '.' ||
+    candidate === '..' ||
+    candidate.includes('..') ||
+    !USERNAME_REGEX.test(candidate)
+  ) {
+    throw createAccountError(
+      'INVALID_USERNAME',
+      'Username TikTok mengandung karakter ilegal atau format tidak valid.',
+      400
+    );
+  }
+
+  return candidate;
+}
+
+function normalizeMediaType(rawType) {
+  const val = String(rawType || 'all').trim().toLowerCase();
+  if (val === 'video' || val === 'videos') return 'videos';
+  if (val === 'photo' || val === 'photos' || val === 'slideshow') return 'photos';
+  if (val === 'all' || val === 'all_media') return 'all';
+  return 'all';
+}
+
+function normalizeLimit(rawLimit, maxPosts = 100) {
+  if (rawLimit === 'all' || rawLimit === '0' || rawLimit === 0) {
+    return 0; // 0 means all available up to maxPosts
+  }
+  const num = Number.parseInt(String(rawLimit || '25'), 10);
+  if (!Number.isFinite(num) || num <= 0) return 25;
+  if (ALLOWED_LIMITS.has(num)) return Math.min(num, maxPosts);
+  return Math.min(Math.max(1, num), maxPosts);
+}
+
+function normalizeSort(rawSort) {
+  const val = String(rawSort || 'latest').trim().toLowerCase();
+  return ALLOWED_SORTS.has(val) ? val : 'latest';
+}
+
+function parseBridgeResult(stdout, stderr = '') {
+  const lines = String(stdout || '').split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].trim();
+    if (line.startsWith('RESULT:')) {
+      try {
+        return JSON.parse(line.slice('RESULT:'.length));
+      } catch (_) {}
+    }
+  }
+  // Try parsing last non-empty JSON line
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].trim();
+    if (line.startsWith('{') && line.endsWith('}')) {
+      try {
+        return JSON.parse(line);
+      } catch (_) {}
+    }
+  }
+  return {
+    ok: false,
+    errorCode: 'SCRAPER_FAILED',
+    message: stderr ? String(stderr).trim().slice(0, 240) : 'Failed to parse tt-dlp output.',
+  };
 }
 
 class TikTokAccountProvider extends AccountDownloaderProvider {
   constructor(options = {}) {
     super();
-    this.providerUrl =
-      options.providerUrl !== undefined
-        ? options.providerUrl
-        : process.env.ACCOUNT_PROVIDER || '';
-    this.httpRequester = options.httpRequester || null;
+    this.engine =
+      options.engine !== undefined
+        ? options.engine
+        : config.tiktokAccountEngine || 'tt-dlp';
+    this.storageDir =
+      options.storageDir ||
+      config.tiktokAccountStorageDir ||
+      path.join(config.storagePath, 'account-packs');
+    this.timeoutMs =
+      options.timeoutMs ||
+      config.tiktokAccountTimeoutMs ||
+      1800 * 1000;
+    this.maxPosts =
+      options.maxPosts ||
+      config.tiktokAccountMaxPosts ||
+      100;
+    this.maxZipBytes =
+      options.maxZipBytes ||
+      config.maxFileSize ||
+      2 * 1024 * 1024 * 1024;
+    this.pythonBinOverride = options.pythonBin !== undefined ? options.pythonBin : null;
+    this.bridgeScriptPath = options.bridgeScriptPath || BRIDGE_SCRIPT_PATH;
+    this.thumbRegistry = options.thumbRegistry || savetikProvider.registry;
+    this.maxConcurrentJobs = options.maxConcurrentJobs || 2;
+    this.maxActiveJobsPerClient = options.maxActiveJobsPerClient || 2;
+
+    this.jobs = new Map();
+    this.activeJobCount = 0;
+    this.jobQueue = [];
+    this._engineCheckCache = null;
+
+    fs.mkdirSync(this.storageDir, { recursive: true });
+    fs.mkdirSync(path.join(this.storageDir, 'jobs'), { recursive: true });
+    fs.mkdirSync(path.join(this.storageDir, 'cache'), { recursive: true });
+
+    this._seedDefaultProfilesStore();
   }
 
-  isConfigured() {
-    return Boolean(this.providerUrl && String(this.providerUrl).trim());
+  _seedDefaultProfilesStore() {
+    const storePath = path.join(this.storageDir, 'profiles.json');
+    if (fs.existsSync(storePath)) return;
+    try {
+      const initialProfiles = {
+        version: 1,
+        profiles: [
+          {
+            username: 'carlafayyy',
+            user_id: '147479217520361472',
+            sec_uid: 'MS4wLjABAAAAB1eZ2rRs_zKCE7Wxo1C3--zLHk1aePiSsRPW_HoSIJVjyQOLCt4kYmQhrW-CuolR',
+            directory: 'carlafayyy',
+            aliases: [],
+          },
+          {
+            username: 'odreyyysss',
+            user_id: '7297810240346178565',
+            sec_uid: 'MS4wLjABAAAAE1YnQgsFvVuboa4UTcoPWWikIOhOTx28ZxElzJm0msRBRsNTQ0kOzqgaUHD6q87P',
+            directory: 'odreyyysss',
+            aliases: [],
+          },
+        ],
+      };
+      fs.writeFileSync(storePath, JSON.stringify(initialProfiles, null, 2) + '\n', 'utf8');
+    } catch (_) {}
   }
 
-  normalizeUsername(rawUsername) {
-    if (!this.canHandleUsername(rawUsername)) {
-      const err = new Error('Please enter a valid TikTok @username.');
-      err.code = 'INVALID_URL';
-      err.status = 400;
-      throw err;
+  resolvePythonBin() {
+    if (this.pythonBinOverride !== null) {
+      return this.pythonBinOverride;
     }
-    return sanitizeTikTokUsername(rawUsername);
+    if (process.env.PYTHON_PATH) {
+      return process.env.PYTHON_PATH;
+    }
+    const tools = detectToolchain();
+    return tools.pythonBin || null;
   }
 
-  async getProfile(rawUsername) {
-    const username = this.normalizeUsername(rawUsername);
-    if (!this.isConfigured()) {
-      throw createUnavailableError();
+  async checkEngine(force = false) {
+    if (this.engine !== 'tt-dlp') {
+      throw createAccountError(
+        'TT_DLP_NOT_INSTALLED',
+        `Unsupported TIKTOK_ACCOUNT_ENGINE: ${this.engine}`,
+        503
+      );
     }
 
-    if (typeof this.httpRequester === 'function') {
-      return await this.httpRequester('profile', { username });
+    const pythonBin = this.resolvePythonBin();
+    if (!pythonBin) {
+      throw createAccountError(
+        'PYTHON_NOT_FOUND',
+        'Runtime Python 3.10+ tidak ditemukan di server.',
+        503
+      );
     }
 
-    const endpoint = `${this.providerUrl.replace(/\/+$/, '')}/profile?username=${encodeURIComponent(username)}`;
-    const res = await fetch(endpoint, { headers: { Accept: 'application/json' } });
-    if (!res.ok) {
-      throw createUnavailableError();
+    if (!fs.existsSync(this.bridgeScriptPath)) {
+      throw createAccountError(
+        'TT_DLP_NOT_INSTALLED',
+        'Bridge script tt-dlp tidak ditemukan di server.',
+        503
+      );
     }
-    const data = await res.json();
-    return {
-      username,
-      avatar: data.avatar || null,
-      nickname: data.nickname || username,
-      totalVideos: Number(data.totalVideos || 0),
-      totalPhotos: Number(data.totalPhotos || 0),
+
+    if (
+      !force &&
+      this._engineCheckCache &&
+      Date.now() - this._engineCheckCache.checkedAt < 60_000
+    ) {
+      return this._engineCheckCache.data;
+    }
+
+    let proc;
+    try {
+      proc = await runProcess(pythonBin, [this.bridgeScriptPath, 'check'], {
+        timeoutMs: 10_000,
+      });
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        throw createAccountError(
+          'PYTHON_NOT_FOUND',
+          'Executable Python tidak ditemukan di server.',
+          503
+        );
+      }
+      throw createAccountError(
+        'TT_DLP_NOT_INSTALLED',
+        'Gagal memverifikasi instalasi tt-dlp.',
+        503
+      );
+    }
+
+    const parsed = parseBridgeResult(proc.stdout, proc.stderr);
+    if (!parsed || !parsed.ok) {
+      const code = parsed && parsed.errorCode ? parsed.errorCode : 'TT_DLP_NOT_INSTALLED';
+      throw createAccountError(
+        code,
+        (parsed && parsed.message) || 'Engine tt-dlp belum terpasang.',
+        503
+      );
+    }
+
+    this._engineCheckCache = {
+      checkedAt: Date.now(),
+      data: {
+        pythonBin,
+        pythonVersion: parsed.pythonVersion,
+        ttDlpVersion: parsed.ttDlpVersion,
+      },
     };
+    return this._engineCheckCache.data;
+  }
+
+  canHandleUsername(rawInput) {
+    try {
+      normalizeAccountUsername(rawInput);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  normalizeUsername(rawInput) {
+    return normalizeAccountUsername(rawInput);
+  }
+
+  _proxyThumbnailUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.startsWith('http')) {
+      return null;
+    }
+    if (this.thumbRegistry && typeof this.thumbRegistry.registerThumbnail === 'function') {
+      const token = this.thumbRegistry.registerThumbnail(rawUrl);
+      if (token) {
+        return `/api/download/thumb/${token}`;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Analyze a TikTok account's public profile and posts using tt-dlp.
+   */
+  async analyzeAccount(rawUsername, options = {}) {
+    const username = this.normalizeUsername(rawUsername);
+    const engineInfo = await this.checkEngine();
+
+    const mediaType = normalizeMediaType(options.mediaType || options.type || 'all');
+    const limit = normalizeLimit(
+      options.limit !== undefined ? options.limit : 25,
+      this.maxPosts
+    );
+    const sort = normalizeSort(options.sort || 'latest');
+    const analyzeTimeoutMs = Math.min(
+      options.timeoutMs || 120_000,
+      this.timeoutMs
+    );
+
+    logger.info('account_pack_analyze_started', {
+      username,
+      mediaType,
+      limit,
+      sort,
+      engine: 'tt-dlp',
+    });
+
+    const proc = await runProcess(
+      engineInfo.pythonBin,
+      [
+        this.bridgeScriptPath,
+        'analyze',
+        username,
+        mediaType,
+        String(limit),
+        sort,
+        this.storageDir,
+        String(this.maxPosts),
+      ],
+      { timeoutMs: analyzeTimeoutMs }
+    );
+
+    if (proc.timedOut) {
+      throw createAccountError(
+        'SCRAPER_TIMEOUT',
+        `Waktu pemindaian akun @${username} habis. Silakan coba lagi.`,
+        504
+      );
+    }
+
+    const result = parseBridgeResult(proc.stdout, proc.stderr);
+    if (!result || !result.ok) {
+      const code = (result && result.errorCode) || 'SCRAPER_FAILED';
+      const statusMap = {
+        INVALID_USERNAME: 400,
+        ACCOUNT_NOT_FOUND: 404,
+        ACCOUNT_PRIVATE: 403,
+        NO_PUBLIC_POSTS: 404,
+        SCRAPER_TIMEOUT: 504,
+        TT_DLP_NOT_INSTALLED: 503,
+        PYTHON_NOT_FOUND: 503,
+      };
+      throw createAccountError(
+        code,
+        (result && result.message) || `Gagal memindai akun @${username}.`,
+        statusMap[code] || 502
+      );
+    }
+
+    const rawProfile = result.profile || {};
+    const proxiedAvatar = this._proxyThumbnailUrl(rawProfile.avatarUrl);
+
+    const profile = {
+      username: rawProfile.username || username,
+      displayName: rawProfile.displayName || rawProfile.nickname || username,
+      nickname: rawProfile.nickname || rawProfile.displayName || username,
+      avatar: proxiedAvatar,
+      followers:
+        typeof rawProfile.followers === 'number' ? rawProfile.followers : null,
+      following:
+        typeof rawProfile.following === 'number' ? rawProfile.following : null,
+      likes: typeof rawProfile.likes === 'number' ? rawProfile.likes : null,
+      accountVideoCount:
+        typeof rawProfile.accountVideoCount === 'number'
+          ? rawProfile.accountVideoCount
+          : null,
+      verified: Boolean(rawProfile.verified),
+      privateAccount: Boolean(rawProfile.privateAccount),
+      signature: rawProfile.signature || '',
+    };
+
+    const posts = (Array.isArray(result.posts) ? result.posts : []).map(post => {
+      const thumb = this._proxyThumbnailUrl(post.thumbnailUrl);
+      const createdSec = Number(post.createdAt || 0);
+      const postIdStr = String(post.id || post.postId);
+      const kind = post.type === 'photo' ? 'photo' : 'video';
+      return {
+        id: postIdStr,
+        postId: postIdStr,
+        type: kind,
+        mediaType: kind,
+        url: post.url || `https://www.tiktok.com/@${profile.username}/${kind}/${postIdStr}`,
+        caption: String(post.caption || ''),
+        createdAt: createdSec,
+        date: createdSec > 0 ? new Date(createdSec * 1000).toISOString() : null,
+        duration: Number(post.duration || 0),
+        imageCount: kind === 'photo' ? Number(post.imageCount || 1) : 0,
+        thumbnail: thumb,
+        stats: post.stats || { views: 0, likes: 0, comments: 0, shares: 0 },
+      };
+    });
+
+    const summary = {
+      total: posts.length,
+      videos: posts.filter(p => p.type === 'video').length,
+      photos: posts.filter(p => p.type === 'photo').length,
+      discoveredTotal: Number(
+        (result.summary && result.summary.discoveredTotal) || posts.length
+      ),
+      discoveredVideos: Number(
+        (result.summary && result.summary.discoveredVideos) ||
+          posts.filter(p => p.type === 'video').length
+      ),
+      discoveredPhotos: Number(
+        (result.summary && result.summary.discoveredPhotos) ||
+          posts.filter(p => p.type === 'photo').length
+      ),
+    };
+    profile.postsCount = summary.total;
+
+    logger.info('account_pack_analyze_completed', {
+      username: profile.username,
+      total: summary.total,
+      videos: summary.videos,
+      photos: summary.photos,
+    });
+
+    return {
+      success: true,
+      platform: 'tiktok',
+      engine: 'tt-dlp',
+      username: profile.username,
+      profile,
+      posts,
+      summary,
+      stats: summary,
+    };
+  }
+
+  /**
+   * Create and enqueue a real background Account Media Pack ZIP job.
+   */
+  async createPackJob(params = {}) {
+    const username = this.normalizeUsername(params.username);
+    await this.checkEngine();
+
+    const mediaType = normalizeMediaType(params.mediaType || params.type || 'all');
+    const limit = normalizeLimit(
+      params.limit !== undefined ? params.limit : 25,
+      this.maxPosts
+    );
+    const sort = normalizeSort(params.sort || 'latest');
+    const clientHash = String(params.clientHash || 'anon');
+
+    let selectedPostIds = [];
+    if (Array.isArray(params.selectedPostIds)) {
+      selectedPostIds = params.selectedPostIds
+        .map(id => String(id || '').trim())
+        .filter(Boolean);
+      for (const pid of selectedPostIds) {
+        if (!POST_ID_REGEX.test(pid)) {
+          throw createAccountError(
+            'BAD_REQUEST',
+            `Invalid TikTok post ID in selection: ${pid}`,
+            400
+          );
+        }
+      }
+      selectedPostIds = Array.from(new Set(selectedPostIds)).slice(0, this.maxPosts);
+    }
+
+    // Check active jobs for this client
+    let clientActive = 0;
+    for (const existing of this.jobs.values()) {
+      if (
+        existing.clientHash === clientHash &&
+        existing.status !== 'completed' &&
+        existing.status !== 'failed'
+      ) {
+        clientActive += 1;
+      }
+    }
+    if (clientActive >= this.maxActiveJobsPerClient) {
+      throw createAccountError(
+        'TOO_MANY_ACTIVE_JOBS',
+        'Anda masih memiliki proses pembuatan ZIP yang sedang berjalan. Harap tunggu hingga selesai.',
+        429
+      );
+    }
+
+    const jobId = `apk_${crypto.randomBytes(16).toString('base64url')}`;
+    const jobDir = path.join(this.storageDir, 'jobs', jobId);
+    fs.mkdirSync(jobDir, { recursive: true });
+
+    const now = Date.now();
+    const job = {
+      jobId,
+      username,
+      mediaType,
+      limit,
+      sort,
+      selectedPostIds,
+      clientHash,
+      jobDir,
+      status: 'queued',
+      totalPosts: selectedPostIds.length > 0 ? selectedPostIds.length : limit,
+      processedPosts: 0,
+      downloadedFiles: 0,
+      failedFiles: 0,
+      videosDownloaded: 0,
+      photosDownloaded: 0,
+      totalMediaBytes: 0,
+      progress: 0,
+      zipPath: null,
+      zipFilename: null,
+      zipSize: 0,
+      error: null,
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: now + config.fileExpirationMs,
+    };
+
+    this.jobs.set(jobId, job);
+    this._persistJobStatus(job);
+
+    this.jobQueue.push(jobId);
+    setImmediate(() => this._pumpQueue());
+
+    return {
+      success: true,
+      jobId,
+      status: 'queued',
+    };
+  }
+
+  _persistJobStatus(job) {
+    try {
+      if (!fs.existsSync(job.jobDir)) {
+        fs.mkdirSync(job.jobDir, { recursive: true });
+      }
+      const statusFile = path.join(job.jobDir, 'status.json');
+      const publicData = this._formatJobStatus(job);
+      fs.writeFileSync(statusFile, JSON.stringify(publicData, null, 2), 'utf8');
+    } catch (_) {}
+  }
+
+  _formatJobStatus(job) {
+    return {
+      success: true,
+      jobId: job.jobId,
+      username: job.username,
+      status: job.status,
+      totalPosts: job.totalPosts,
+      processedPosts: job.processedPosts,
+      downloadedFiles: job.downloadedFiles,
+      failedFiles: job.failedFiles,
+      videosDownloaded: job.videosDownloaded,
+      photosDownloaded: job.photosDownloaded,
+      progress: job.progress,
+      zipFilename: job.zipFilename || null,
+      zipFileName: job.zipFilename || null,
+      zipSize: job.zipSize || 0,
+      downloadUrl:
+        job.status === 'completed'
+          ? `/api/account-pack/${encodeURIComponent(job.jobId)}/download`
+          : null,
+      expiresAt: job.expiresAt,
+      error: job.error || null,
+    };
+  }
+
+  _pumpQueue() {
+    while (
+      this.activeJobCount < this.maxConcurrentJobs &&
+      this.jobQueue.length > 0
+    ) {
+      const nextJobId = this.jobQueue.shift();
+      const job = this.jobs.get(nextJobId);
+      if (!job || job.status !== 'queued') continue;
+
+      this.activeJobCount += 1;
+      this._runJob(job).finally(() => {
+        this.activeJobCount = Math.max(0, this.activeJobCount - 1);
+        this._pumpQueue();
+      });
+    }
+  }
+
+  async _runJob(job) {
+    try {
+      const engineInfo = await this.checkEngine();
+      const reqConfigPath = path.join(job.jobDir, 'request.json');
+      const reqPayload = {
+        jobId: job.jobId,
+        username: job.username,
+        mediaType: job.mediaType,
+        limit: job.limit,
+        sort: job.sort,
+        selectedPostIds: job.selectedPostIds,
+        storageDir: this.storageDir,
+        jobDir: job.jobDir,
+        maxPosts: this.maxPosts,
+        maxZipBytes: this.maxZipBytes,
+      };
+      fs.writeFileSync(reqConfigPath, JSON.stringify(reqPayload, null, 2), 'utf8');
+
+      job.status = 'scanning_profile';
+      job.progress = 5;
+      job.updatedAt = Date.now();
+      this._persistJobStatus(job);
+
+      const proc = await runProcess(
+        engineInfo.pythonBin,
+        [this.bridgeScriptPath, 'download_pack', reqConfigPath],
+        {
+          timeoutMs: this.timeoutMs,
+          onStdoutLine: line => {
+            const trimmed = String(line || '').trim();
+            if (!trimmed.startsWith('PROGRESS:')) return;
+            try {
+              const p = JSON.parse(trimmed.slice('PROGRESS:'.length));
+              if (
+                p.status &&
+                PACK_STAGES.includes(p.status) &&
+                p.status !== 'completed' &&
+                p.status !== 'failed'
+              ) {
+                job.status = p.status;
+              }
+              if (typeof p.totalPosts === 'number') job.totalPosts = p.totalPosts;
+              if (typeof p.processedPosts === 'number') job.processedPosts = p.processedPosts;
+              if (typeof p.downloadedFiles === 'number') job.downloadedFiles = p.downloadedFiles;
+              if (typeof p.failedFiles === 'number') job.failedFiles = p.failedFiles;
+              if (typeof p.progress === 'number') {
+                job.progress = Math.max(0, Math.min(99, Math.round(p.progress)));
+              }
+              job.updatedAt = Date.now();
+              this._persistJobStatus(job);
+            } catch (_) {}
+          },
+        }
+      );
+
+      if (proc.timedOut) {
+        job.status = 'failed';
+        job.error = {
+          code: 'SCRAPER_TIMEOUT',
+          message: 'Waktu pemrosesan paket media habis.',
+        };
+        job.updatedAt = Date.now();
+        this._persistJobStatus(job);
+        return;
+      }
+
+      const result = parseBridgeResult(proc.stdout, proc.stderr);
+      if (!result || !result.ok) {
+        const code = (result && result.errorCode) || 'MEDIA_DOWNLOAD_FAILED';
+        job.status = 'failed';
+        job.error = {
+          code,
+          message:
+            (result && result.message) ||
+            'Gagal mengunduh dan membuat paket ZIP untuk akun ini.',
+        };
+        job.updatedAt = Date.now();
+        this._persistJobStatus(job);
+        logger.warn('account_pack_job_failed', {
+          jobId: job.jobId,
+          username: job.username,
+          errorCode: code,
+        });
+        return;
+      }
+
+      const zipPath = result.zipPath;
+      if (!zipPath || !fs.existsSync(zipPath)) {
+        job.status = 'failed';
+        job.error = {
+          code: 'ZIP_CREATION_FAILED',
+          message: 'File ZIP tidak ditemukan setelah pembuatan selesai.',
+        };
+        job.updatedAt = Date.now();
+        this._persistJobStatus(job);
+        return;
+      }
+
+      const stat = fs.statSync(zipPath);
+      if (!stat.isFile() || stat.size < 22) {
+        job.status = 'failed';
+        job.error = {
+          code: 'ZIP_CREATION_FAILED',
+          message: 'File ZIP kosong atau rusak.',
+        };
+        job.updatedAt = Date.now();
+        this._persistJobStatus(job);
+        return;
+      }
+
+      // Check ZIP magic header (PK\x03\x04 or PK\x05\x06)
+      const fd = fs.openSync(zipPath, 'r');
+      const header = Buffer.alloc(4);
+      fs.readSync(fd, header, 0, 4, 0);
+      fs.closeSync(fd);
+      if (header[0] !== 0x50 || header[1] !== 0x4b) {
+        job.status = 'failed';
+        job.error = {
+          code: 'ZIP_CREATION_FAILED',
+          message: 'Header arsip ZIP tidak valid.',
+        };
+        job.updatedAt = Date.now();
+        this._persistJobStatus(job);
+        return;
+      }
+
+      job.username = result.username || job.username;
+      job.status = 'completed';
+      job.totalPosts = Number(result.totalPosts || job.totalPosts);
+      job.processedPosts = Number(result.processedPosts || job.totalPosts);
+      job.downloadedFiles = Number(result.downloadedFiles || 0);
+      job.failedFiles = Number(result.failedFiles || 0);
+      job.videosDownloaded = Number(result.videosDownloaded || 0);
+      job.photosDownloaded = Number(result.photosDownloaded || 0);
+      job.totalMediaBytes = Number(result.totalMediaBytes || 0);
+      job.progress = 100;
+      job.zipPath = zipPath;
+      job.zipFilename = result.zipFilename || path.basename(zipPath);
+      job.zipSize = stat.size;
+      job.updatedAt = Date.now();
+      job.expiresAt = Date.now() + config.fileExpirationMs;
+      this._persistJobStatus(job);
+
+      logger.info('account_pack_job_completed', {
+        jobId: job.jobId,
+        username: job.username,
+        downloadedFiles: job.downloadedFiles,
+        failedFiles: job.failedFiles,
+        zipSize: job.zipSize,
+      });
+    } catch (err) {
+      job.status = 'failed';
+      job.error = {
+        code: err.code || 'SCRAPER_FAILED',
+        message: err.message || 'Terjadi kesalahan saat memproses paket akun.',
+      };
+      job.updatedAt = Date.now();
+      this._persistJobStatus(job);
+    }
+  }
+
+  getJobStatus(jobId, clientHash = null) {
+    if (!jobId || !JOB_ID_REGEX.test(String(jobId))) {
+      throw createAccountError('JOB_NOT_FOUND', 'Job tidak ditemukan.', 404);
+    }
+    const job = this.jobs.get(jobId);
+    if (!job) {
+      throw createAccountError('JOB_NOT_FOUND', 'Job tidak ditemukan.', 404);
+    }
+    if (clientHash && job.clientHash && job.clientHash !== clientHash) {
+      throw createAccountError('JOB_NOT_FOUND', 'Job tidak ditemukan.', 404);
+    }
+    return this._formatJobStatus(job);
+  }
+
+  getJobForDownload(jobId, clientHash = null) {
+    if (!jobId || !JOB_ID_REGEX.test(String(jobId))) {
+      throw createAccountError('JOB_NOT_FOUND', 'Job tidak ditemukan.', 404);
+    }
+    const job = this.jobs.get(jobId);
+    if (!job) {
+      throw createAccountError('JOB_NOT_FOUND', 'Job tidak ditemukan.', 404);
+    }
+    if (clientHash && job.clientHash && job.clientHash !== clientHash) {
+      throw createAccountError('JOB_NOT_FOUND', 'Job tidak ditemukan.', 404);
+    }
+    if (job.status === 'failed') {
+      throw createAccountError(
+        (job.error && job.error.code) || 'MEDIA_DOWNLOAD_FAILED',
+        (job.error && job.error.message) || 'Job gagal diproses.',
+        502
+      );
+    }
+    if (job.status !== 'completed' || !job.zipPath) {
+      throw createAccountError(
+        'DOWNLOAD_NOT_READY',
+        'File ZIP masih sedang diproses dan belum siap diunduh.',
+        409
+      );
+    }
+    if (Date.now() > job.expiresAt || !fs.existsSync(job.zipPath)) {
+      throw createAccountError(
+        'DOWNLOAD_EXPIRED',
+        'Tautan unduhan ZIP telah kedaluwarsa. Silakan buat ulang paket.',
+        410
+      );
+    }
+    return {
+      jobId: job.jobId,
+      username: job.username,
+      zipPath: job.zipPath,
+      zipFilename: job.zipFilename,
+      zipSize: job.zipSize,
+      downloadedFiles: job.downloadedFiles,
+      failedFiles: job.failedFiles,
+    };
+  }
+
+  cleanupExpiredJobs(now = Date.now()) {
+    let removedJobs = 0;
+    for (const [jobId, job] of this.jobs.entries()) {
+      const isTerminal = job.status === 'completed' || job.status === 'failed';
+      if (isTerminal && now >= job.expiresAt) {
+        try {
+          if (job.jobDir && fs.existsSync(job.jobDir)) {
+            fs.rmSync(job.jobDir, { recursive: true, force: true });
+          }
+          if (job.workDir && fs.existsSync(job.workDir)) {
+            fs.rmSync(job.workDir, { recursive: true, force: true });
+          }
+          if (job.zipPath && fs.existsSync(job.zipPath)) {
+            fs.rmSync(job.zipPath, { force: true });
+          }
+        } catch (_) {}
+        this.jobs.delete(jobId);
+        removedJobs += 1;
+      }
+    }
+
+    // Also clean up stale cache files older than 30 minutes
+    const cacheDir = path.join(this.storageDir, 'cache');
+    if (fs.existsSync(cacheDir)) {
+      try {
+        for (const name of fs.readdirSync(cacheDir)) {
+          const full = path.join(cacheDir, name);
+          const st = fs.statSync(full);
+          if (now - st.mtimeMs > 30 * 60 * 1000) {
+            fs.rmSync(full, { force: true });
+          }
+        }
+      } catch (_) {}
+    }
+
+    return removedJobs;
+  }
+
+  // AccountDownloaderProvider interface methods
+  async getProfile(rawUsername) {
+    const res = await this.analyzeAccount(rawUsername, { limit: 10 });
+    return res.profile;
   }
 
   async getPosts(rawUsername, options = {}) {
-    const username = this.normalizeUsername(rawUsername);
-    if (!this.isConfigured()) {
-      throw createUnavailableError();
-    }
-
-    const limit = ALLOWED_LIMITS.has(Number(options.limit)) ? Number(options.limit) : 25;
-    const type = ALLOWED_TYPES.has(String(options.type || 'all').toLowerCase())
-      ? String(options.type || 'all').toLowerCase()
-      : 'all';
-
-    if (typeof this.httpRequester === 'function') {
-      return await this.httpRequester('posts', { username, limit, type });
-    }
-
-    const endpoint = `${this.providerUrl.replace(/\/+$/, '')}/posts?username=${encodeURIComponent(username)}&limit=${limit}&type=${type}`;
-    const res = await fetch(endpoint, { headers: { Accept: 'application/json' } });
-    if (!res.ok) {
-      throw createUnavailableError();
-    }
-    const data = await res.json();
-    return Array.isArray(data.posts) ? data.posts.slice(0, limit) : [];
-  }
-
-  async getMedia(post) {
-    if (!this.isConfigured()) {
-      throw createUnavailableError();
-    }
-    if (!post || !post.downloadUrl) return null;
-    const res = await fetch(post.downloadUrl);
-    if (!res.ok) return null;
-    const data = Buffer.from(await res.arrayBuffer());
-    return {
-      data,
-      type: post.type === 'photo' ? 'photo' : 'video',
-      ext: post.type === 'photo' ? 'jpg' : 'mp4',
-    };
-  }
-
-  async getPack(rawUsername, options = {}) {
-    const username = this.normalizeUsername(rawUsername);
-    if (!this.isConfigured()) {
-      throw createUnavailableError();
-    }
-
-    const posts = await this.getPosts(username, options);
-    const entries = [];
-
-    for (const post of posts) {
-      const media = await this.getMedia(post);
-      if (!media || !media.data || media.data.length === 0) continue;
-      const random8 = generateRandomId8();
-      const folder = media.type === 'photo' ? 'photos' : 'videos';
-      const internalPath = sanitizeZipEntryPath(
-        `mdy.web.id/${username}/${folder}/${random8}.${media.ext}`
-      );
-      entries.push({
-        name: internalPath,
-        data: media.data,
-      });
-    }
-
-    const zipRandom = generateRandomId8();
-    const zipFilename = `mdy.web.id-${username}-${zipRandom}.zip`;
-    const zipBuffer = createZipArchive(entries);
-
-    return {
-      username,
-      zipFilename,
-      storageKey: `downloads/${username}/${zipRandom}.zip`,
-      totalFiles: entries.length,
-      zipBuffer,
-    };
+    const res = await this.analyzeAccount(rawUsername, options);
+    return res.posts;
   }
 }
 
@@ -161,6 +955,12 @@ const accountProvider = new TikTokAccountProvider();
 module.exports = {
   TikTokAccountProvider,
   accountProvider,
+  normalizeAccountUsername,
+  normalizeMediaType,
+  normalizeLimit,
+  normalizeSort,
   ALLOWED_LIMITS,
   ALLOWED_TYPES,
+  ALLOWED_SORTS,
+  PACK_STAGES,
 };

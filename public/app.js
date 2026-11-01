@@ -1126,21 +1126,282 @@
     applySettingsToDocument();
   });
 
-  // Account Pack Event Listeners
+  // Account Pack Event Listeners (tt-dlp Engine)
   const accountPackForm = document.getElementById('accountPackForm');
   const accountUsernameInput = document.getElementById('accountUsernameInput');
+  const analyzeAccountBtn = document.getElementById('analyzeAccountBtn');
+  const analyzeAccountBtnLabel = document.getElementById('analyzeAccountBtnLabel');
+  const analyzeAccountSpinner = document.getElementById('analyzeAccountSpinner');
+  const accountInputError = document.getElementById('accountInputError');
+
   const accountTypeOptions = document.getElementById('accountTypeOptions');
   const accountLimitOptions = document.getElementById('accountLimitOptions');
+  const accountSortOptions = document.getElementById('accountSortOptions');
+
+  const accountAnalysisWorkspace = document.getElementById('accountAnalysisWorkspace');
+  const accountProfileAvatar = document.getElementById('accountProfileAvatar');
+  const accountProfileAvatarFallback = document.getElementById('accountProfileAvatarFallback');
+  const accountDisplayName = document.getElementById('accountDisplayName');
+  const accountUsernameBadge = document.getElementById('accountUsernameBadge');
+  const accountSignature = document.getElementById('accountSignature');
+  const accountFollowersPill = document.getElementById('accountFollowersPill');
+  const accountFoundTotalPill = document.getElementById('accountFoundTotalPill');
+  const accountFoundVideosPill = document.getElementById('accountFoundVideosPill');
+  const accountFoundPhotosPill = document.getElementById('accountFoundPhotosPill');
+
+  const accountSelectAllCheckbox = document.getElementById('accountSelectAllCheckbox');
+  const accountSelectionCountText = document.getElementById('accountSelectionCountText');
+  const downloadSelectedPackBtn = document.getElementById('downloadSelectedPackBtn');
+  const downloadAllPackBtn = document.getElementById('downloadAllPackBtn');
+  const accountPostsGrid = document.getElementById('accountPostsGrid');
+
+  const accountJobProgressSection = document.getElementById('accountJobProgressSection');
+  const accountJobSpinner = document.getElementById('accountJobSpinner');
+  const accountJobStateBadge = document.getElementById('accountJobStateBadge');
+  const accountJobStageText = document.getElementById('accountJobStageText');
+  const accountJobPercentText = document.getElementById('accountJobPercentText');
+  const accountJobProgressBar = document.getElementById('accountJobProgressBar');
+  const accountStatProcessed = document.getElementById('accountStatProcessed');
+  const accountStatDownloaded = document.getElementById('accountStatDownloaded');
+  const accountStatFailed = document.getElementById('accountStatFailed');
+  const accountStatStage = document.getElementById('accountStatStage');
+
+  const accountPackReadyBanner = document.getElementById('accountPackReadyBanner');
+  const accountReadyZipName = document.getElementById('accountReadyZipName');
+  const accountReadyZipSize = document.getElementById('accountReadyZipSize');
+  const accountReadyMediaSummary = document.getElementById('accountReadyMediaSummary');
+  const accountReadyFailedSummary = document.getElementById('accountReadyFailedSummary');
+  const downloadAccountZipLink = document.getElementById('downloadAccountZipLink');
+
   const accountPackResult = document.getElementById('accountPackResult');
   const accountPackStatusText = document.getElementById('accountPackStatusText');
-  let selectedPackType = 'all';
-  let selectedPackLimit = 25;
+
+  const accountState = {
+    mediaType: 'all',
+    limit: 25,
+    sort: 'latest',
+    analyzedUsername: '',
+    profile: null,
+    posts: [],
+    selectedIds: new Set(),
+    activeJobId: null,
+    pollTimer: null,
+    isAnalyzing: false,
+  };
+
+  const STAGE_LABELS = {
+    queued: 'Queued in pack worker...',
+    scanning_profile: 'Scanning TikTok creator profile...',
+    collecting_posts: 'Collecting public posts & metadata...',
+    downloading_videos: 'Downloading original MP4 videos...',
+    downloading_photos: 'Downloading photo carousel slides...',
+    creating_zip: 'Building & verifying ZIP archive...',
+    completed: 'Account Media Pack ZIP is ready!',
+    failed: 'Account Media Pack failed.',
+  };
+
+  function showAccountError(msg) {
+    if (!accountInputError) return;
+    if (!msg) {
+      accountInputError.textContent = '';
+      accountInputError.classList.add('hidden');
+    } else {
+      accountInputError.textContent = msg;
+      accountInputError.classList.remove('hidden');
+    }
+  }
+
+  function formatNumberCompact(num) {
+    if (typeof num !== 'number' || !Number.isFinite(num)) return '—';
+    return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(num);
+  }
+
+  function updateAccountSelectionUI() {
+    const total = accountState.posts.length;
+    const selected = accountState.selectedIds.size;
+    if (accountSelectionCountText) {
+      accountSelectionCountText.textContent = `${selected} of ${total} selected`;
+    }
+    if (accountSelectAllCheckbox) {
+      accountSelectAllCheckbox.checked = total > 0 && selected === total;
+      accountSelectAllCheckbox.indeterminate = selected > 0 && selected < total;
+    }
+    if (downloadSelectedPackBtn) {
+      downloadSelectedPackBtn.disabled = selected === 0 || Boolean(accountState.activeJobId);
+      downloadSelectedPackBtn.textContent = `Download Selected (${selected})`;
+    }
+    if (downloadAllPackBtn) {
+      downloadAllPackBtn.disabled = total === 0 || Boolean(accountState.activeJobId);
+      downloadAllPackBtn.textContent = `Download All (${total})`;
+    }
+  }
+
+  function renderAccountAnalysis(data) {
+    accountState.analyzedUsername = data.username || (data.profile && data.profile.username) || '';
+    accountState.profile = data.profile || {};
+    accountState.posts = Array.isArray(data.posts) ? data.posts : [];
+    accountState.selectedIds = new Set(accountState.posts.map(p => String(p.id)));
+
+    const prof = accountState.profile;
+    const sum = data.summary || {
+      total: accountState.posts.length,
+      videos: accountState.posts.filter(p => p.type === 'video').length,
+      photos: accountState.posts.filter(p => p.type === 'photo').length,
+    };
+
+    if (accountDisplayName) {
+      accountDisplayName.textContent = prof.displayName || prof.nickname || `@${accountState.analyzedUsername}`;
+    }
+    if (accountUsernameBadge) {
+      accountUsernameBadge.textContent = `@${accountState.analyzedUsername}`;
+    }
+    if (accountSignature) {
+      accountSignature.textContent = prof.signature || '';
+      accountSignature.classList.toggle('hidden', !prof.signature);
+    }
+    if (accountProfileAvatar && accountProfileAvatarFallback) {
+      if (prof.avatar) {
+        accountProfileAvatar.src = prof.avatar;
+        accountProfileAvatar.classList.remove('hidden');
+        accountProfileAvatarFallback.classList.add('hidden');
+        accountProfileAvatar.onerror = () => {
+          accountProfileAvatar.classList.add('hidden');
+          accountProfileAvatarFallback.classList.remove('hidden');
+        };
+      } else {
+        accountProfileAvatar.classList.add('hidden');
+        accountProfileAvatarFallback.classList.remove('hidden');
+      }
+    }
+
+    if (accountFollowersPill) {
+      accountFollowersPill.textContent =
+        typeof prof.followers === 'number'
+          ? `Followers: ${formatNumberCompact(prof.followers)}`
+          : 'Followers: —';
+    }
+    if (accountFoundTotalPill) {
+      accountFoundTotalPill.textContent = `Found: ${sum.total} posts`;
+    }
+    if (accountFoundVideosPill) {
+      accountFoundVideosPill.textContent = `Videos: ${sum.videos}`;
+    }
+    if (accountFoundPhotosPill) {
+      accountFoundPhotosPill.textContent = `Slideshows: ${sum.photos}`;
+    }
+
+    if (accountPostsGrid) {
+      accountPostsGrid.innerHTML = '';
+      for (const post of accountState.posts) {
+        const pid = String(post.id);
+        const card = document.createElement('div');
+        card.className = 'account-post-card selected';
+        card.setAttribute('role', 'listitem');
+        card.dataset.postId = pid;
+
+        const thumbWrap = document.createElement('div');
+        thumbWrap.className = 'account-post-thumb-wrap';
+
+        if (post.thumbnail) {
+          const img = document.createElement('img');
+          img.className = 'account-post-thumb';
+          img.src = post.thumbnail;
+          img.alt = post.caption || `Post ${pid}`;
+          img.loading = 'lazy';
+          thumbWrap.appendChild(img);
+        }
+
+        const cbWrap = document.createElement('div');
+        cbWrap.className = 'account-post-checkbox-wrap';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = true;
+        cb.setAttribute('aria-label', `Select post ${pid}`);
+        cbWrap.appendChild(cb);
+        thumbWrap.appendChild(cbWrap);
+
+        const typeBadge = document.createElement('span');
+        typeBadge.className = 'account-post-type-badge';
+        typeBadge.textContent =
+          post.type === 'photo'
+            ? `PHOTO · ${post.imageCount || 1}`
+            : 'VIDEO';
+        thumbWrap.appendChild(typeBadge);
+
+        const body = document.createElement('div');
+        body.className = 'account-post-body';
+
+        const cap = document.createElement('p');
+        cap.className = 'account-post-caption';
+        cap.textContent = post.caption || `TikTok post #${pid}`;
+
+        const dateEl = document.createElement('span');
+        dateEl.className = 'account-post-date';
+        dateEl.textContent = post.createdAt
+          ? new Date(post.createdAt * 1000).toLocaleDateString()
+          : 'Public post';
+
+        body.appendChild(cap);
+        body.appendChild(dateEl);
+
+        card.appendChild(thumbWrap);
+        card.appendChild(body);
+
+        const toggleSelection = (checkedVal) => {
+          if (checkedVal) {
+            accountState.selectedIds.add(pid);
+          } else {
+            accountState.selectedIds.delete(pid);
+          }
+          cb.checked = checkedVal;
+          card.classList.toggle('selected', checkedVal);
+          updateAccountSelectionUI();
+        };
+
+        cb.addEventListener('click', ev => {
+          ev.stopPropagation();
+          toggleSelection(cb.checked);
+        });
+
+        card.addEventListener('click', () => {
+          toggleSelection(!cb.checked);
+        });
+
+        accountPostsGrid.appendChild(card);
+      }
+    }
+
+    if (accountAnalysisWorkspace) {
+      accountAnalysisWorkspace.classList.remove('hidden');
+    }
+    updateAccountSelectionUI();
+  }
+
+  if (accountSelectAllCheckbox) {
+    accountSelectAllCheckbox.addEventListener('change', () => {
+      const checkAll = accountSelectAllCheckbox.checked;
+      accountState.selectedIds.clear();
+      if (checkAll) {
+        for (const p of accountState.posts) {
+          accountState.selectedIds.add(String(p.id));
+        }
+      }
+      if (accountPostsGrid) {
+        for (const card of accountPostsGrid.querySelectorAll('.account-post-card')) {
+          card.classList.toggle('selected', checkAll);
+          const cb = card.querySelector('input[type="checkbox"]');
+          if (cb) cb.checked = checkAll;
+        }
+      }
+      updateAccountSelectionUI();
+    });
+  }
 
   if (accountTypeOptions) {
     accountTypeOptions.addEventListener('click', e => {
       const btn = e.target.closest('[data-pack-type]');
       if (!btn) return;
-      selectedPackType = btn.dataset.packType;
+      accountState.mediaType = btn.dataset.packType;
       for (const b of accountTypeOptions.querySelectorAll('[data-pack-type]')) {
         b.classList.toggle('selected', b === btn);
       }
@@ -1151,47 +1412,239 @@
     accountLimitOptions.addEventListener('click', e => {
       const btn = e.target.closest('[data-pack-limit]');
       if (!btn) return;
-      selectedPackLimit = Number(btn.dataset.packLimit) || 25;
+      accountState.limit = Number.parseInt(btn.dataset.packLimit, 10);
       for (const b of accountLimitOptions.querySelectorAll('[data-pack-limit]')) {
         b.classList.toggle('selected', b === btn);
       }
     });
   }
 
+  if (accountSortOptions) {
+    accountSortOptions.addEventListener('click', e => {
+      const btn = e.target.closest('[data-pack-sort]');
+      if (!btn) return;
+      accountState.sort = btn.dataset.packSort;
+      for (const b of accountSortOptions.querySelectorAll('[data-pack-sort]')) {
+        b.classList.toggle('selected', b === btn);
+      }
+    });
+  }
+
+  function stopAccountJobPolling() {
+    if (accountState.pollTimer) {
+      clearInterval(accountState.pollTimer);
+      accountState.pollTimer = null;
+    }
+  }
+
+  async function pollAccountJobStatus(jobId) {
+    try {
+      const res = await fetch(`/api/account-pack/${encodeURIComponent(jobId)}/status`);
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error((data.error && data.error.message) || 'Failed to poll pack job status.');
+      }
+
+      const stage = data.status || 'queued';
+      const pct = typeof data.progress === 'number' ? data.progress : 0;
+
+      if (accountJobStateBadge) {
+        accountJobStateBadge.textContent = stage.toUpperCase().replace(/_/g, ' ');
+      }
+      if (accountJobStageText) {
+        accountJobStageText.textContent = STAGE_LABELS[stage] || stage;
+      }
+      if (accountJobPercentText) {
+        accountJobPercentText.textContent = `${pct}%`;
+      }
+      if (accountJobProgressBar) {
+        accountJobProgressBar.style.width = `${pct}%`;
+      }
+      if (accountStatProcessed) {
+        accountStatProcessed.textContent = `${data.processedPosts || 0} / ${data.totalPosts || 0}`;
+      }
+      if (accountStatDownloaded) {
+        accountStatDownloaded.textContent = String(data.downloadedFiles || 0);
+      }
+      if (accountStatFailed) {
+        accountStatFailed.textContent = String(data.failedFiles || 0);
+      }
+      if (accountStatStage) {
+        accountStatStage.textContent = stage;
+      }
+
+      if (stage === 'completed') {
+        stopAccountJobPolling();
+        accountState.activeJobId = null;
+        updateAccountSelectionUI();
+
+        if (accountJobSpinner) accountJobSpinner.classList.add('hidden');
+        if (accountPackReadyBanner) accountPackReadyBanner.classList.remove('hidden');
+        if (accountReadyZipName) {
+          accountReadyZipName.textContent = data.zipFilename || `mdy.web.id-${data.username}.zip`;
+        }
+        if (accountReadyZipSize) {
+          accountReadyZipSize.textContent = formatBytes(data.zipSize || 0);
+        }
+        if (accountReadyMediaSummary) {
+          accountReadyMediaSummary.textContent = `${data.downloadedFiles || 0} files (${data.videosDownloaded || 0} videos, ${data.photosDownloaded || 0} photos)`;
+        }
+        if (accountReadyFailedSummary) {
+          accountReadyFailedSummary.textContent = `${data.failedFiles || 0} failed`;
+        }
+        if (downloadAccountZipLink && data.downloadUrl) {
+          downloadAccountZipLink.href = data.downloadUrl;
+          if (data.zipFilename) {
+            downloadAccountZipLink.setAttribute('download', data.zipFilename);
+          }
+        }
+      } else if (stage === 'failed') {
+        stopAccountJobPolling();
+        accountState.activeJobId = null;
+        updateAccountSelectionUI();
+        if (accountJobSpinner) accountJobSpinner.classList.add('hidden');
+        const errMsg = (data.error && data.error.message) || 'Gagal membuat paket ZIP.';
+        showAccountError(errMsg);
+      }
+    } catch (err) {
+      stopAccountJobPolling();
+      accountState.activeJobId = null;
+      updateAccountSelectionUI();
+      showAccountError(err.message || 'Gagal memeriksa status pembuatan ZIP.');
+    }
+  }
+
+  async function startAccountPackJob(useSelectedOnly) {
+    if (accountState.activeJobId) {
+      // Do not start a duplicate job while one is already running
+      return;
+    }
+
+    const username =
+      accountState.analyzedUsername ||
+      (accountUsernameInput && accountUsernameInput.value.trim()) ||
+      '';
+    if (!username) {
+      showAccountError('Masukkan username TikTok terlebih dahulu.');
+      return;
+    }
+
+    const selectedPostIds = useSelectedOnly
+      ? Array.from(accountState.selectedIds)
+      : accountState.posts.map(p => String(p.id));
+
+    if (useSelectedOnly && selectedPostIds.length === 0) {
+      showAccountError('Pilih minimal 1 postingan untuk diunduh.');
+      return;
+    }
+
+    showAccountError('');
+    if (accountPackReadyBanner) accountPackReadyBanner.classList.add('hidden');
+    if (accountJobProgressSection) accountJobProgressSection.classList.remove('hidden');
+    if (accountJobSpinner) accountJobSpinner.classList.remove('hidden');
+    if (accountJobStateBadge) accountJobStateBadge.textContent = 'QUEUED';
+    if (accountJobStageText) accountJobStageText.textContent = STAGE_LABELS.queued;
+    if (accountJobPercentText) accountJobPercentText.textContent = '0%';
+    if (accountJobProgressBar) accountJobProgressBar.style.width = '0%';
+
+    try {
+      const res = await fetch('/api/account-pack/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username,
+          mediaType: accountState.mediaType,
+          limit: accountState.limit,
+          sort: accountState.sort,
+          selectedPostIds,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok || !payload.success || !payload.jobId) {
+        if (accountJobProgressSection) accountJobProgressSection.classList.add('hidden');
+        showAccountError(
+          (payload.error && payload.error.message) || 'Gagal memulai pembuatan paket ZIP.'
+        );
+        return;
+      }
+
+      accountState.activeJobId = payload.jobId;
+      updateAccountSelectionUI();
+
+      await pollAccountJobStatus(payload.jobId);
+      if (accountState.activeJobId === payload.jobId) {
+        accountState.pollTimer = setInterval(() => {
+          pollAccountJobStatus(payload.jobId);
+        }, 1200);
+      }
+    } catch (_) {
+      if (accountJobProgressSection) accountJobProgressSection.classList.add('hidden');
+      showAccountError('Gagal menghubungi server untuk membuat paket ZIP.');
+    }
+  }
+
+  if (downloadSelectedPackBtn) {
+    downloadSelectedPackBtn.addEventListener('click', () => startAccountPackJob(true));
+  }
+  if (downloadAllPackBtn) {
+    downloadAllPackBtn.addEventListener('click', () => startAccountPackJob(false));
+  }
+
   if (accountPackForm) {
     accountPackForm.addEventListener('submit', async e => {
       e.preventDefault();
+      if (accountState.isAnalyzing) return;
+
       const username = (accountUsernameInput && accountUsernameInput.value.trim()) || '';
-      if (!username) return;
+      if (!username) {
+        showAccountError('Masukkan username TikTok (contoh: @carlafayyy atau @odreyyysss).');
+        return;
+      }
+
+      showAccountError('');
+      accountState.isAnalyzing = true;
+      if (analyzeAccountBtn) analyzeAccountBtn.disabled = true;
+      if (analyzeAccountBtnLabel) analyzeAccountBtnLabel.textContent = 'Analyzing...';
+      if (analyzeAccountSpinner) analyzeAccountSpinner.classList.remove('hidden');
       if (accountPackResult) accountPackResult.classList.remove('hidden');
-      if (accountPackStatusText) accountPackStatusText.textContent = 'Analyzing TikTok account...';
+      if (accountPackStatusText) {
+        accountPackStatusText.textContent = `Scanning @${username.replace(/^@/, '')} via tt-dlp...`;
+      }
 
       try {
-        const res = await fetch('/api/account/analyze', {
+        const res = await fetch('/api/account-pack/analyze', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             username,
-            type: selectedPackType,
-            limit: selectedPackLimit,
+            mediaType: accountState.mediaType,
+            limit: accountState.limit,
+            sort: accountState.sort,
           }),
         });
         const payload = await res.json();
         if (!res.ok || !payload.success) {
-          if (accountPackStatusText) {
-            accountPackStatusText.textContent =
-              (payload.error && payload.error.message) || 'Account pack provider is not configured.';
-          }
+          const msg =
+            (payload.error && payload.error.message) ||
+            'Gagal memindai akun TikTok. Silakan coba lagi.';
+          showAccountError(msg);
+          if (accountPackStatusText) accountPackStatusText.textContent = msg;
           return;
         }
-        const count = Array.isArray(payload.posts) ? payload.posts.length : 0;
+
+        renderAccountAnalysis(payload);
         if (accountPackStatusText) {
-          accountPackStatusText.textContent = `@${payload.profile.username}: ${count} posts ready for ZIP pack download.`;
+          accountPackStatusText.textContent = `@${payload.username}: ${payload.summary.total} posts (${payload.summary.videos} videos, ${payload.summary.photos} slideshows) ready for ZIP download.`;
         }
       } catch (_) {
-        if (accountPackStatusText) {
-          accountPackStatusText.textContent = 'Account pack provider is not configured.';
-        }
+        const msg = 'Gagal menghubungi server saat memindai akun TikTok.';
+        showAccountError(msg);
+        if (accountPackStatusText) accountPackStatusText.textContent = msg;
+      } finally {
+        accountState.isAnalyzing = false;
+        if (analyzeAccountBtn) analyzeAccountBtn.disabled = false;
+        if (analyzeAccountBtnLabel) analyzeAccountBtnLabel.textContent = 'Analyze Account';
+        if (analyzeAccountSpinner) analyzeAccountSpinner.classList.add('hidden');
       }
     });
   }

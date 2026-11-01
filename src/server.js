@@ -21,7 +21,7 @@ const path = require('node:path');
 const config = require('./config');
 const logger = require('./logger');
 const { getDb } = require('./db');
-const { AppError, toAppError } = require('./errors');
+const { AppError, ERROR_CATALOG, toAppError } = require('./errors');
 const {
   validateAndNormalizeUrl,
   sanitizeFilename,
@@ -548,6 +548,14 @@ function createAppServer(options = {}) {
     });
   }
 
+  function toAccountPackAppError(err) {
+    if (err instanceof AppError) return err;
+    if (err && err.code && ERROR_CATALOG[err.code]) {
+      return new AppError(err.code, err.message);
+    }
+    return toAppError(err);
+  }
+
   async function handleAccountAnalyze(req, res, clientHash) {
     const rl = rateLimiter.check(`analyze:${clientHash}`, config.rateLimitAnalyze);
     if (!rl.allowed) {
@@ -559,29 +567,18 @@ function createAppServer(options = {}) {
     const username = body.username || '';
 
     try {
-      const profile = await activeAccountProvider.getProfile(username);
-      const posts = await activeAccountProvider.getPosts(username, {
-        limit: body.limit || 25,
-        type: body.type || 'all',
+      const result = await activeAccountProvider.analyzeAccount(username, {
+        mediaType: body.mediaType || body.type || 'all',
+        limit: body.limit !== undefined ? body.limit : 25,
+        sort: body.sort || 'latest',
       });
-      return sendJson(res, 200, {
-        success: true,
-        platform: 'tiktok',
-        profile,
-        posts,
-      });
+      return sendJson(res, 200, result);
     } catch (err) {
-      if (err && err.code === 'ACCOUNT_PROVIDER_UNAVAILABLE') {
-        throw new AppError('ACCOUNT_PROVIDER_UNAVAILABLE', err.message);
-      }
-      if (err && err.code === 'INVALID_URL') {
-        throw new AppError('INVALID_URL', err.message);
-      }
-      throw toAppError(err);
+      throw toAccountPackAppError(err);
     }
   }
 
-  async function handleAccountPack(req, res, clientHash) {
+  async function handleAccountPackCreate(req, res, clientHash) {
     const rl = rateLimiter.check(`jobs:${clientHash}`, config.rateLimitJobs);
     if (!rl.allowed) {
       res.setHeader('Retry-After', String(rl.retryAfterSec));
@@ -589,31 +586,62 @@ function createAppServer(options = {}) {
     }
 
     const body = await readJsonBody(req);
-    const username = body.username || '';
-
     try {
-      const pack = await activeAccountProvider.getPack(username, {
-        limit: body.limit || 25,
-        type: body.type || 'all',
+      const created = await activeAccountProvider.createPackJob({
+        username: body.username || '',
+        mediaType: body.mediaType || body.type || 'all',
+        limit: body.limit !== undefined ? body.limit : 25,
+        sort: body.sort || 'latest',
+        selectedPostIds: Array.isArray(body.selectedPostIds) ? body.selectedPostIds : [],
+        clientHash,
       });
-
-      res.statusCode = 200;
-      res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename="${pack.zipFilename}"`);
-      res.setHeader('X-Display-Filename', pack.zipFilename);
-      res.setHeader('X-Storage-Key', pack.storageKey);
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.setHeader('Content-Length', String(pack.zipBuffer.length));
-      res.end(pack.zipBuffer);
+      return sendJson(res, 202, created);
     } catch (err) {
-      if (err && err.code === 'ACCOUNT_PROVIDER_UNAVAILABLE') {
-        throw new AppError('ACCOUNT_PROVIDER_UNAVAILABLE', err.message);
-      }
-      if (err && err.code === 'INVALID_URL') {
-        throw new AppError('INVALID_URL', err.message);
-      }
-      throw toAppError(err);
+      throw toAccountPackAppError(err);
     }
+  }
+
+  async function handleAccountPackStatus(req, res, jobId, clientHash) {
+    try {
+      const status = activeAccountProvider.getJobStatus(jobId, clientHash);
+      return sendJson(res, 200, status);
+    } catch (err) {
+      throw toAccountPackAppError(err);
+    }
+  }
+
+  async function handleAccountPackDownload(req, res, jobId, clientHash) {
+    let dlInfo;
+    try {
+      dlInfo = activeAccountProvider.getJobForDownload(jobId, clientHash);
+    } catch (err) {
+      throw toAccountPackAppError(err);
+    }
+
+    const stat = fs.statSync(dlInfo.zipPath);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${dlInfo.zipFilename}"`);
+    res.setHeader('X-Display-Filename', dlInfo.zipFilename);
+    res.setHeader('X-Downloaded-Files', String(dlInfo.downloadedFiles || 0));
+    res.setHeader('X-Failed-Files', String(dlInfo.failedFiles || 0));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Length', String(stat.size));
+
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+
+    const stream = fs.createReadStream(dlInfo.zipPath);
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        sendJson(res, 500, new AppError('INTERNAL_ERROR').toJSON());
+      } else {
+        res.destroy();
+      }
+    });
+    stream.pipe(res);
   }
 
   async function handleSavetikStreamToken(req, res, token) {
@@ -1161,14 +1189,30 @@ function createAppServer(options = {}) {
         return await handleSavetikPhotoZipDownload(res, body.url);
       }
 
-      if (pathname === '/api/account/analyze') {
+      if (pathname === '/api/account-pack/analyze' || pathname === '/api/account/analyze') {
         if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
         return await handleAccountAnalyze(req, res, clientHash);
       }
 
-      if (pathname === '/api/pack') {
+      if (pathname === '/api/account-pack/create' || pathname === '/api/pack') {
         if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
-        return await handleAccountPack(req, res, clientHash);
+        return await handleAccountPackCreate(req, res, clientHash);
+      }
+
+      const accountPackStatusMatch = pathname.match(/^\/api\/account-pack\/([^/]+)\/status$/);
+      if (accountPackStatusMatch) {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        const jobId = decodeURIComponent(accountPackStatusMatch[1]);
+        return await handleAccountPackStatus(req, res, jobId, clientHash);
+      }
+
+      const accountPackDownloadMatch = pathname.match(/^\/api\/account-pack\/([^/]+)\/download$/);
+      if (accountPackDownloadMatch) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          throw new AppError('METHOD_NOT_ALLOWED');
+        }
+        const jobId = decodeURIComponent(accountPackDownloadMatch[1]);
+        return await handleAccountPackDownload(req, res, jobId, clientHash);
       }
 
       const savetikStreamMatch = pathname.match(/^\/api\/download\/stream\/([^/]+)$/);
@@ -1202,11 +1246,27 @@ function createAppServer(options = {}) {
           typeof activeSavetikProvider.checkReachability === 'function'
             ? await activeSavetikProvider.checkReachability()
             : true;
+        let accountPackConfigured = false;
+        let accountEngineInfo = null;
+        try {
+          if (activeAccountProvider && typeof activeAccountProvider.checkEngine === 'function') {
+            accountEngineInfo = await activeAccountProvider.checkEngine();
+            accountPackConfigured = true;
+          }
+        } catch (_) {
+          accountPackConfigured = false;
+        }
         return sendJson(res, 200, {
           tiktok: {
             provider: 'savetik',
             configured: true,
             reachable,
+          },
+          tiktokAccountPack: {
+            provider: 'tt-dlp',
+            configured: accountPackConfigured,
+            pythonVersion: accountEngineInfo ? accountEngineInfo.pythonVersion : null,
+            ttDlpVersion: accountEngineInfo ? accountEngineInfo.ttDlpVersion : null,
           },
           youtube: {
             provider: 'ahm7',
@@ -1325,7 +1385,23 @@ function createAppServer(options = {}) {
     }
   });
 
+  let accountCleanupTimer = null;
+  if (startWorkers && activeAccountProvider && typeof activeAccountProvider.cleanupExpiredJobs === 'function') {
+    accountCleanupTimer = setInterval(() => {
+      try {
+        activeAccountProvider.cleanupExpiredJobs();
+      } catch (_) {}
+    }, config.cleanupIntervalMs);
+    if (typeof accountCleanupTimer.unref === 'function') {
+      accountCleanupTimer.unref();
+    }
+  }
+
   async function close() {
+    if (accountCleanupTimer) {
+      clearInterval(accountCleanupTimer);
+      accountCleanupTimer = null;
+    }
     cleanupWorker.stop();
     await mediaWorker.stop();
     await new Promise(resolve => server.close(() => resolve()));
@@ -1337,6 +1413,8 @@ function createAppServer(options = {}) {
     cleanupWorker,
     rateLimiter,
     savetikProvider: activeSavetikProvider,
+    accountProvider: activeAccountProvider,
+    ahm7Provider: activeAhm7Provider,
     close,
   };
 }
@@ -1344,6 +1422,7 @@ function createAppServer(options = {}) {
 if (require.main === module) {
   const app = createAppServer({ startWorkers: true });
   process.stdout.write('TikTok Provider: SaveTik configured\n');
+  process.stdout.write('TikTok Account Pack Provider: TT-DLP configured\n');
   process.stdout.write('YouTube Provider: AHM7 configured\n');
   app.server.listen(config.port, config.host, () => {
     logger.info('tiksavegram_server_listening', {

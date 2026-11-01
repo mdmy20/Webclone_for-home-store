@@ -58,6 +58,61 @@ const ERROR_CATALOG = {
     title: 'Account pack unavailable',
     message: 'Account pack provider is not configured.',
   },
+  TT_DLP_NOT_INSTALLED: {
+    status: 503,
+    title: 'Engine Not Installed',
+    message: 'Engine tt-dlp belum terpasang atau tidak ditemukan di server.',
+  },
+  PYTHON_NOT_FOUND: {
+    status: 503,
+    title: 'Python Not Found',
+    message: 'Runtime Python 3.10+ tidak ditemukan di server.',
+  },
+  INVALID_USERNAME: {
+    status: 400,
+    title: 'Invalid Username',
+    message: 'Masukkan username TikTok yang valid (contoh: @carlafayyy atau https://www.tiktok.com/@carlafayyy).',
+  },
+  ACCOUNT_NOT_FOUND: {
+    status: 404,
+    title: 'Account Not Found',
+    message: 'Akun TikTok tidak ditemukan. Periksa kembali ejaan username.',
+  },
+  ACCOUNT_PRIVATE: {
+    status: 403,
+    title: 'Private Account',
+    message: 'Akun TikTok ini bersifat privat sehingga media tidak dapat diakses secara publik.',
+  },
+  NO_PUBLIC_POSTS: {
+    status: 404,
+    title: 'No Public Posts',
+    message: 'Akun TikTok ini tidak memiliki postingan publik yang dapat diunduh.',
+  },
+  SCRAPER_TIMEOUT: {
+    status: 504,
+    title: 'Account Scan Timeout',
+    message: 'Waktu pemindaian akun TikTok habis. Silakan coba lagi dengan jumlah postingan lebih kecil.',
+  },
+  SCRAPER_FAILED: {
+    status: 502,
+    title: 'Account Scan Failed',
+    message: 'Gagal mengambil data akun dari TikTok. Silakan coba beberapa saat lagi.',
+  },
+  MEDIA_DOWNLOAD_FAILED: {
+    status: 502,
+    title: 'Media Download Failed',
+    message: 'Gagal mengunduh file media dari akun TikTok ini.',
+  },
+  ZIP_CREATION_FAILED: {
+    status: 500,
+    title: 'ZIP Creation Failed',
+    message: 'Gagal membuat arsip ZIP untuk media akun ini.',
+  },
+  STORAGE_LIMIT_EXCEEDED: {
+    status: 413,
+    title: 'Storage Limit Exceeded',
+    message: 'Ukuran total paket media melebihi batas penyimpanan maksimum.',
+  },
   MEDIA_NOT_FOUND: {
     status: 404,
     title: 'Media not found',
@@ -164,6 +219,8 @@ class AppError extends Error {
   toJSON() {
     return {
       success: false,
+      code: this.code,
+      message: this.message,
       error: { code: this.code, title: this.title, message: this.message },
     };
   }
@@ -171,6 +228,9 @@ class AppError extends Error {
 
 function toAppError(err) {
   if (err instanceof AppError) return err;
+  if (err && err.code && ERROR_CATALOG[err.code]) {
+    return new AppError(err.code, err.message);
+  }
   return new AppError('INTERNAL_ERROR');
 }
 

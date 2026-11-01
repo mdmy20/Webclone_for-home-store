@@ -1,0 +1,1303 @@
+#!/usr/bin/env python3
+"""
+MDY TikTok Account Media Pack Bridge powered by tt-dlp (https://github.com/bajaam/tt-dlp).
+
+Executes strictly on the backend via safe subprocess argv (no shell interpolation).
+Supports:
+  - check:         Verify Python >= 3.10 and tt-dlp installation/version.
+  - analyze:       Scan public TikTok profile metadata and posts (videos & photo carousels).
+  - download_pack: Download selected/all posts with real-time progress events and build a verified ZIP.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import secrets
+import shutil
+import string
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from pathlib import Path
+
+# Ensure UTF-8 stdout/stderr on Windows and Linux
+for _stream in (sys.stdout, sys.stderr):
+    _reconf = getattr(_stream, "reconfigure", None)
+    if _reconf:
+        _reconf(encoding="utf-8", errors="replace")
+
+# Ensure vendor/tt-dlp/src is on sys.path as fallback if not installed globally
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_VENDOR_TT_DLP_SRC = _REPO_ROOT / "vendor" / "tt-dlp" / "src"
+if _VENDOR_TT_DLP_SRC.is_dir() and str(_VENDOR_TT_DLP_SRC) not in sys.path:
+    sys.path.insert(0, str(_VENDOR_TT_DLP_SRC))
+
+try:
+    import tt_dlp
+    from tt_dlp.client import ROOT, USER_AGENT, TikTokClient
+    from tt_dlp.downloader import TikTokDownloader
+    from tt_dlp.errors import TikTokError
+    from tt_dlp.models import MediaItem, ProfileIdentity, Settings, TargetKind
+    from tt_dlp.state import ProfileStore
+    from tt_dlp.targets import parse_target, validate_post_id, validate_sec_uid, validate_username
+except Exception as _import_exc:
+    tt_dlp = None
+    _TT_DLP_IMPORT_ERROR = str(_import_exc)
+else:
+    _TT_DLP_IMPORT_ERROR = ""
+
+RANDOM_ALPHABET = string.ascii_letters + string.digits
+
+
+def random_id8() -> str:
+    return "".join(secrets.choice(RANDOM_ALPHABET) for _ in range(8))
+
+
+def emit_progress(payload: dict) -> None:
+    sys.stdout.write("PROGRESS:" + json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def emit_result(payload: dict) -> None:
+    sys.stdout.write("RESULT:" + json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def detect_media_magic(first_bytes: bytes, content_type: str = "") -> tuple[bool, str, str]:
+    """
+    Inspect magic bytes & Content-Type to verify genuine media and determine real extension + MIME.
+    Returns (is_valid, extension, mime_type).
+    Rejects empty files, HTML error pages, JSON payloads, and plain text.
+    """
+    if not first_bytes or len(first_bytes) < 12:
+        return (False, "", "")
+
+    ct = (content_type or "").split(";")[0].strip().lower()
+    stripped = first_bytes.lstrip().lower()
+    if (
+        ct.startswith("text/")
+        or ct in {"application/json", "application/javascript", "application/xml"}
+        or stripped.startswith((b"<!doctype html", b"<html", b"<?xml", b"{", b"["))
+    ):
+        return (False, "", "")
+
+    # MP4 / ISO Base Media File Format: bytes 4..8 == b'ftyp'
+    if len(first_bytes) >= 12 and first_bytes[4:8] == b"ftyp":
+        return (True, "mp4", "video/mp4")
+
+    # WebM / Matroska: 0x1A 0x45 0xDF 0xA3
+    if first_bytes[:4] == b"\x1a\x45\xdf\xa3":
+        return (True, "webm", "video/webm")
+
+    # JPEG: FF D8 FF
+    if first_bytes[:3] == b"\xff\xd8\xff":
+        return (True, "jpg", "image/jpeg")
+
+    # PNG: 89 50 4E 47 0D 0A 1A 0A
+    if first_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+        return (True, "png", "image/png")
+
+    # WebP: RIFF....WEBP
+    if len(first_bytes) >= 12 and first_bytes[:4] == b"RIFF" and first_bytes[8:12] == b"WEBP":
+        return (True, "webp", "image/webp")
+
+    # GIF: GIF87a / GIF89a
+    if first_bytes[:6] in (b"GIF87a", b"GIF89a"):
+        return (True, "gif", "image/gif")
+
+    return (False, "", "")
+
+
+def check_oembed_profile(username: str, timeout: float = 8.0) -> dict:
+    """
+    Fast pre-check using TikTok's public oEmbed endpoint for profiles.
+    Returns:
+      {"exists": True, "author_name": "..."}
+      {"exists": False} on HTTP 400/404
+      {"exists": None} on network/transient error
+    """
+    url = f"https://www.tiktok.com/oembed?url=https://www.tiktok.com/@{urllib.parse.quote(username)}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json, text/plain, */*",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", "replace")
+            data = json.loads(raw)
+            if isinstance(data, dict) and data.get("author_name") is not None:
+                return {
+                    "exists": True,
+                    "author_name": str(data.get("author_name") or username),
+                    "title": str(data.get("title") or ""),
+                }
+            return {"exists": True, "author_name": username}
+    except urllib.error.HTTPError as exc:
+        try:
+            exc.close()
+        except Exception:
+            pass
+        if exc.code in (400, 404):
+            return {"exists": False}
+        return {"exists": None, "http_code": exc.code}
+    except Exception:
+        return {"exists": None}
+
+
+if tt_dlp is not None:
+
+    class FastTikTokClient(TikTokClient):
+        """
+        Subclass of tt_dlp.client.TikTokClient with responsive retry timing for web API requests.
+        """
+
+        def _retry_delay(self, attempt: int) -> float:
+            return min(0.8 * attempt, 3.0) + random.uniform(0.05, 0.35)
+
+
+def extract_best_thumbnail(raw_item: dict, normalized_item: MediaItem) -> str:
+    video = raw_item.get("video")
+    if isinstance(video, dict):
+        for key in ("cover", "originCover", "dynamicCover", " coverUrl", "originCoverUrl"):
+            val = video.get(key)
+            if isinstance(val, str) and val.startswith("http"):
+                return val
+            if isinstance(val, dict):
+                urls = TikTokClient._address_urls(val)
+                if urls:
+                    return urls[0]
+    for key in ("coverUrl", "originCoverUrl", "dynamicCoverUrl"):
+        val = raw_item.get(key)
+        if isinstance(val, str) and val.startswith("http"):
+            return val
+    image_post = (
+        raw_item.get("imagePost")
+        or raw_item.get("imagePostInfo")
+        or raw_item.get("image_post_info")
+    )
+    if isinstance(image_post, dict):
+        cover = image_post.get("cover") or image_post.get("imagePostCover")
+        if isinstance(cover, dict):
+            img_url = cover.get("imageURL") or cover.get("imageUrl") or cover
+            urls = TikTokClient._address_urls(img_url)
+            if urls:
+                return urls[0]
+    if normalized_item.image_urls and normalized_item.image_urls[0]:
+        return normalized_item.image_urls[0][0]
+    return ""
+
+
+def extract_avatar_url(user_info: dict, author_info: dict) -> str:
+    for src in (author_info, user_info):
+        if not isinstance(src, dict):
+            continue
+        for key in (
+            "avatarLarger",
+            "avatarMedium",
+            "avatarThumb",
+            "avatarThumbUrl",
+            "avatar_larger",
+            "avatar_medium",
+            "avatar_thumb",
+        ):
+            val = src.get(key)
+            if isinstance(val, str) and val.startswith("http"):
+                return val
+            if isinstance(val, dict):
+                urls = TikTokClient._address_urls(val)
+                if urls:
+                    return urls[0]
+    return ""
+
+
+def normalize_raw_post_entry(
+    client: TikTokClient,
+    raw_item: dict,
+    *,
+    fallback_author: ProfileIdentity | None = None,
+) -> dict | None:
+    try:
+        item = client.normalize_item(raw_item, author=fallback_author)
+    except TikTokError:
+        return None
+
+    video = raw_item.get("video") if isinstance(raw_item.get("video"), dict) else {}
+    stats = (
+        raw_item.get("stats")
+        if isinstance(raw_item.get("stats"), dict)
+        else (raw_item.get("statsV2") if isinstance(raw_item.get("statsV2"), dict) else {})
+    )
+
+    try:
+        create_time = int(raw_item.get("createTime") or 0)
+    except (TypeError, ValueError):
+        create_time = 0
+
+    try:
+        duration = int(video.get("duration") or 0)
+    except (TypeError, ValueError):
+        duration = 0
+
+    def _stat_int(k1: str, k2: str = "") -> int:
+        val = stats.get(k1) if k1 in stats else (stats.get(k2) if k2 else 0)
+        if val is None and k1 in raw_item:
+            val = raw_item.get(k1)
+        try:
+            return int(val or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    thumb = extract_best_thumbnail(raw_item, item)
+
+    return {
+        "id": item.post_id,
+        "postId": item.post_id,
+        "type": "photo" if item.is_photo else "video",
+        "mediaType": "photo" if item.is_photo else "video",
+        "caption": item.description,
+        "createdAt": create_time,
+        "duration": duration if not item.is_photo else 0,
+        "imageCount": int(item.image_count or len(item.image_urls) or 1) if item.is_photo else 0,
+        "thumbnailUrl": thumb,
+        "videoUrls": list(item.video_urls),
+        "imageUrls": [list(group) for group in item.image_urls],
+        "stats": {
+            "views": _stat_int("playCount"),
+            "likes": _stat_int("diggCount"),
+            "comments": _stat_int("commentCount"),
+            "shares": _stat_int("shareCount"),
+        },
+    }
+
+
+def resolve_profile_and_posts(
+    raw_username: str,
+    *,
+    media_type: str = "all",
+    limit: int = 25,
+    sort: str = "latest",
+    storage_dir: Path,
+    max_posts: int = 100,
+    on_stage=None,
+) -> dict:
+    """
+    Core tt-dlp profile + posts resolution.
+    Returns structured dict with {"ok": True, "profile": ..., "posts": ..., "summary": ...}
+    or {"ok": False, "errorCode": ..., "message": ...}.
+    """
+    if tt_dlp is None:
+        return {
+            "ok": False,
+            "errorCode": "TT_DLP_NOT_INSTALLED",
+            "message": f"tt-dlp is not installed: {_TT_DLP_IMPORT_ERROR}",
+        }
+
+    try:
+        target = parse_target(raw_username)
+        if target.kind is not TargetKind.USERNAME or target.post_id:
+            return {
+                "ok": False,
+                "errorCode": "INVALID_USERNAME",
+                "message": "Please provide a valid TikTok @username or profile URL.",
+            }
+        username = validate_username(target.username)
+    except TikTokError as exc:
+        return {
+            "ok": False,
+            "errorCode": "INVALID_USERNAME",
+            "message": str(exc),
+        }
+
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    profile_store_path = storage_dir / "profiles.json"
+
+    settings = Settings(
+        output=storage_dir,
+        cookies=None,
+        profile_store=profile_store_path,
+        limit=limit if limit > 0 else 0,
+        sleep=0.25,
+        overwrite=True,
+        dry_run=False,
+        stories=False,
+        identify=False,
+    )
+    client = FastTikTokClient(settings)
+    profile_store = ProfileStore(profile_store_path)
+
+    if callable(on_stage):
+        on_stage("scanning_profile")
+
+    # 1. Fast oEmbed check to immediately catch non-existent accounts
+    oembed = check_oembed_profile(username)
+    if oembed.get("exists") is False:
+        return {
+            "ok": False,
+            "errorCode": "ACCOUNT_NOT_FOUND",
+            "message": f"Akun TikTok @{username} tidak ditemukan.",
+        }
+
+    cached_identity = profile_store.find(target)
+    creator = {}
+    creator_error = None
+    if not (cached_identity and cached_identity.sec_uid):
+        for attempt in range(5):
+            try:
+                creator = client.creator_data(username)
+                break
+            except TikTokError as exc:
+                creator_error = exc
+                err_text = str(exc)
+                if "HTTP 404" in err_text:
+                    return {
+                        "ok": False,
+                        "errorCode": "ACCOUNT_NOT_FOUND",
+                        "message": f"Akun TikTok @{username} tidak ditemukan.",
+                    }
+                time.sleep(0.6 * (attempt + 1))
+
+    user_info = creator.get("userInfo") if isinstance(creator, dict) else None
+    if isinstance(user_info, dict):
+        code = user_info.get("code")
+        if code in (10202, 10221, 10222, 404) or (
+            code not in (None, 0, 200) and not user_info.get("uniqueId")
+        ):
+            return {
+                "ok": False,
+                "errorCode": "ACCOUNT_NOT_FOUND",
+                "message": f"Akun TikTok @{username} tidak ditemukan.",
+            }
+        if bool(user_info.get("privateAccount")):
+            return {
+                "ok": False,
+                "errorCode": "ACCOUNT_PRIVATE",
+                "message": f"Akun TikTok @{username} bersifat privat.",
+            }
+    elif not (cached_identity and cached_identity.sec_uid) and oembed.get("exists") is not True:
+        return {
+            "ok": False,
+            "errorCode": "SCRAPER_FAILED",
+            "message": str(creator_error or f"Gagal mengambil profil @{username}."),
+        }
+
+    identity = cached_identity or ProfileIdentity(username=username)
+    if isinstance(user_info, dict):
+        cid = client.identity_from_creator(creator)
+        if cid:
+            identity = ProfileIdentity(
+                username=cid.username or identity.username or username,
+                user_id=cid.user_id or identity.user_id,
+                sec_uid=cid.sec_uid or identity.sec_uid,
+                directory=identity.directory,
+                aliases=identity.aliases,
+            )
+
+    recent_list = creator.get("videoList") if isinstance(creator, dict) else []
+    if not isinstance(recent_list, list):
+        recent_list = []
+
+    # Resolve sec_uid from a recent post embed if not yet known
+    if not identity.sec_uid and recent_list:
+        for recent_raw in recent_list[:4]:
+            if not isinstance(recent_raw, dict):
+                continue
+            seed_id = str(recent_raw.get("id") or "")
+            if not seed_id:
+                continue
+            try:
+                seed_item = client.media_from_embed(seed_id)
+                if seed_item and seed_item.author and seed_item.author.sec_uid:
+                    identity = ProfileIdentity(
+                        username=seed_item.author.username or identity.username or username,
+                        user_id=seed_item.author.user_id or identity.user_id,
+                        sec_uid=seed_item.author.sec_uid,
+                        directory=identity.directory,
+                        aliases=identity.aliases,
+                    )
+                    break
+            except TikTokError:
+                continue
+
+    if (identity.user_id or identity.sec_uid) and identity.username:
+        try:
+            identity = profile_store.update(identity, requested_alias=username)
+        except TikTokError:
+            pass
+
+    if callable(on_stage):
+        on_stage("collecting_posts")
+
+    profile_url = f"{ROOT}/@{identity.username or username}"
+    effective_max = max(1, min(int(max_posts or 100), 200))
+    requested_limit = effective_max if (limit is None or int(limit) <= 0) else min(int(limit), effective_max)
+    media_filter = str(media_type or "all").lower().strip()
+    if media_filter not in ("all", "videos", "photos", "video", "photo"):
+        media_filter = "all"
+    sort_order = str(sort or "latest").lower().strip()
+    if sort_order not in ("latest", "oldest"):
+        sort_order = "latest"
+
+    def _matches_type(entry: dict) -> bool:
+        if media_filter in ("videos", "video"):
+            return entry["type"] == "video"
+        if media_filter in ("photos", "photo"):
+            return entry["type"] == "photo"
+        return True
+
+    raw_posts_by_id: dict[str, dict] = {}
+    ordered_entries: list[dict] = []
+    seen_ids: set[str] = set()
+    author_detail: dict = {}
+    author_stats_detail: dict = {}
+
+    if identity.sec_uid:
+        cursor = int(time.time()) * 1000
+        oldest_cursor = 1_472_706_000_000
+        empty_pages = 0
+        page_num = 0
+        max_pages = max(8, (effective_max // 12) + 4)
+
+        while cursor >= oldest_cursor and page_num < max_pages:
+            page_num += 1
+            params = client._profile_params(identity.sec_uid, cursor)
+            try:
+                data = client._request_json_api(
+                    "/api/creator/item_list/",
+                    params,
+                    profile_url=profile_url,
+                    label="TikTok profile API",
+                    retry_empty=True,
+                )
+            except TikTokError:
+                break
+
+            raw_items = data.get("itemList") or []
+            if not isinstance(raw_items, list):
+                break
+
+            new_count = 0
+            timestamps: list[int] = []
+            for raw_item in raw_items:
+                if not isinstance(raw_item, dict):
+                    continue
+                if not author_detail and isinstance(raw_item.get("author"), dict):
+                    author_detail = raw_item["author"]
+                if not author_stats_detail and isinstance(raw_item.get("authorStats"), dict):
+                    author_stats_detail = raw_item["authorStats"]
+                if bool(raw_item.get("AuthorPrivate") or (raw_item.get("author") or {}).get("privateAccount")):
+                    return {
+                        "ok": False,
+                        "errorCode": "ACCOUNT_PRIVATE",
+                        "message": f"Akun TikTok @{username} bersifat privat.",
+                    }
+
+                entry = normalize_raw_post_entry(client, raw_item, fallback_author=identity)
+                if not entry:
+                    continue
+                pid = entry["id"]
+                if pid not in seen_ids:
+                    seen_ids.add(pid)
+                    raw_posts_by_id[pid] = raw_item
+                    ordered_entries.append(entry)
+                    new_count += 1
+                if entry["createdAt"] > 0:
+                    timestamps.append(entry["createdAt"])
+
+            empty_pages = empty_pages + 1 if new_count == 0 else 0
+
+            # Stop early if sort == "latest" and we already collected enough matching posts
+            matching_so_far = [e for e in ordered_entries if _matches_type(e)]
+            if sort_order == "latest" and len(matching_so_far) >= requested_limit and len(ordered_entries) >= min(15, effective_max):
+                break
+            if len(ordered_entries) >= effective_max:
+                break
+            if not data.get("hasMorePrevious") or empty_pages >= 3:
+                break
+
+            next_cursor = min(timestamps) * 1000 if timestamps else 0
+            if not next_cursor or next_cursor >= cursor:
+                next_cursor = cursor - 7 * 86_400_000
+            cursor = next_cursor
+
+    # Fallback to creator embed videoList if item_list returned nothing
+    if not ordered_entries and recent_list:
+        for raw_item in recent_list:
+            if not isinstance(raw_item, dict):
+                continue
+            pid = str(raw_item.get("id") or "")
+            if not pid or pid in seen_ids:
+                continue
+            try:
+                embed_item = client.media_from_embed(pid)
+                entry = {
+                    "id": embed_item.post_id,
+                    "postId": embed_item.post_id,
+                    "type": "photo" if embed_item.is_photo else "video",
+                    "mediaType": "photo" if embed_item.is_photo else "video",
+                    "caption": embed_item.description,
+                    "createdAt": int(raw_item.get("createTime") or 0),
+                    "duration": 0,
+                    "imageCount": int(embed_item.image_count or len(embed_item.image_urls) or 1) if embed_item.is_photo else 0,
+                    "thumbnailUrl": extract_best_thumbnail(raw_item, embed_item),
+                    "videoUrls": list(embed_item.video_urls),
+                    "imageUrls": [list(g) for g in embed_item.image_urls],
+                    "stats": {
+                        "views": int(raw_item.get("playCount") or 0),
+                        "likes": 0,
+                        "comments": 0,
+                        "shares": 0,
+                    },
+                }
+                seen_ids.add(pid)
+                ordered_entries.append(entry)
+            except TikTokError:
+                continue
+
+    if not ordered_entries:
+        return {
+            "ok": False,
+            "errorCode": "NO_PUBLIC_POSTS",
+            "message": f"Akun TikTok @{username} tidak memiliki postingan publik.",
+        }
+
+    # Sort posts
+    if sort_order == "oldest":
+        ordered_entries.sort(key=lambda e: (e["createdAt"] or 0, e["id"]))
+    else:
+        ordered_entries.sort(key=lambda e: (e["createdAt"] or 0, e["id"]), reverse=True)
+
+    filtered_entries = [e for e in ordered_entries if _matches_type(e)][:requested_limit]
+
+    uinfo = user_info if isinstance(user_info, dict) else {}
+    followers = (
+        author_stats_detail.get("followerCount")
+        if "followerCount" in author_stats_detail
+        else uinfo.get("followerCount")
+    )
+    following = (
+        author_stats_detail.get("followingCount")
+        if "followingCount" in author_stats_detail
+        else uinfo.get("followingCount")
+    )
+    hearts = (
+        author_stats_detail.get("heartCount")
+        if "heartCount" in author_stats_detail
+        else uinfo.get("heartCount")
+    )
+    total_account_videos = (
+        author_stats_detail.get("videoCount")
+        if "videoCount" in author_stats_detail
+        else None
+    )
+
+    display_name = (
+        str(
+            author_detail.get("nickname")
+            or uinfo.get("nickname")
+            or oembed.get("author_name")
+            or identity.username
+            or username
+        ).strip()
+    )
+    avatar_url = extract_avatar_url(uinfo, author_detail)
+
+    profile_data = {
+        "username": identity.username or username,
+        "displayName": display_name,
+        "nickname": display_name,
+        "avatarUrl": avatar_url,
+        "followers": int(followers) if followers is not None else None,
+        "following": int(following) if following is not None else None,
+        "likes": int(hearts) if hearts is not None else None,
+        "accountVideoCount": int(total_account_videos) if total_account_videos is not None else None,
+        "verified": bool(author_detail.get("verified") or uinfo.get("verified")),
+        "privateAccount": False,
+        "signature": str(author_detail.get("signature") or uinfo.get("signature") or ""),
+        "userId": identity.user_id,
+        "secUid": identity.sec_uid,
+        "stableTarget": identity.stable_target,
+    }
+
+    videos_count = sum(1 for e in filtered_entries if e["type"] == "video")
+    photos_count = sum(1 for e in filtered_entries if e["type"] == "photo")
+
+    discovered_videos = sum(1 for e in ordered_entries if e["type"] == "video")
+    discovered_photos = sum(1 for e in ordered_entries if e["type"] == "photo")
+
+    summary = {
+        "total": len(filtered_entries),
+        "videos": videos_count,
+        "photos": photos_count,
+        "discoveredTotal": len(ordered_entries),
+        "discoveredVideos": discovered_videos,
+        "discoveredPhotos": discovered_photos,
+    }
+
+    # Cache post metadata on disk so download_pack can reuse fresh URLs immediately
+    cache_dir = storage_dir / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_file = cache_dir / f"{(identity.username or username).lower()}.json"
+    try:
+        cache_payload = {
+            "cachedAt": int(time.time()),
+            "profile": profile_data,
+            "entries": ordered_entries,
+        }
+        cache_file.write_text(json.dumps(cache_payload, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+    return {
+        "ok": True,
+        "username": identity.username or username,
+        "profile": profile_data,
+        "posts": filtered_entries,
+        "summary": summary,
+    }
+
+
+def download_single_stream(
+    client: TikTokClient,
+    urls: list[str] | tuple[str, ...],
+    destination: Path,
+    *,
+    referer: str,
+    expected_kind: str,
+) -> tuple[bool, Path | None, int, str]:
+    """
+    Download one media stream (video or single carousel photo) from candidate URLs.
+    Verifies magic bytes & non-empty payload, writes atomically via .part file,
+    and renames with the true file extension.
+    Returns (success, final_path, size_bytes, error_msg).
+    """
+    # Prefer JPEG/MP4 URLs over WebP when multiple URLs exist for a photo
+    sorted_urls = list(urls)
+    if expected_kind == "photo":
+        sorted_urls.sort(key=lambda u: 0 if (".jpeg" in u.lower() or ".jpg" in u.lower()) else 1)
+
+    last_err = "No candidate URLs"
+    temp_path = destination.with_name(destination.name + ".part")
+
+    for url in sorted_urls:
+        if not url or not str(url).startswith("http"):
+            continue
+        try:
+            with client.request(url, headers={"Referer": referer}, attempts=2) as response:
+                content_type = response.headers.get_content_type().lower()
+                first_chunk = response.read(16 * 1024)
+                valid, real_ext, _mime = detect_media_magic(first_chunk, content_type)
+                if not valid:
+                    last_err = f"Invalid media content-type or magic bytes ({content_type})"
+                    continue
+                if expected_kind == "video" and real_ext not in ("mp4", "webm"):
+                    last_err = f"Expected video container, got {real_ext}"
+                    continue
+                if expected_kind == "photo" and real_ext not in ("jpg", "png", "webp", "gif"):
+                    last_err = f"Expected image format, got {real_ext}"
+                    continue
+
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                total_written = 0
+                with temp_path.open("wb") as out_f:
+                    out_f.write(first_chunk)
+                    total_written += len(first_chunk)
+                    while True:
+                        chunk = response.read(256 * 1024)
+                        if not chunk:
+                            break
+                        out_f.write(chunk)
+                        total_written += len(chunk)
+
+                if total_written <= 0:
+                    last_err = "Empty file downloaded"
+                    try:
+                        temp_path.unlink()
+                    except FileNotFoundError:
+                        pass
+                    continue
+
+                final_path = destination.with_suffix("." + real_ext)
+                os.replace(temp_path, final_path)
+                return (True, final_path, total_written, "")
+        except Exception as exc:
+            last_err = str(exc)
+            try:
+                temp_path.unlink()
+            except FileNotFoundError:
+                pass
+
+    return (False, None, 0, last_err)
+
+
+def run_download_pack(config_path: Path) -> dict:
+    try:
+        cfg = json.loads(config_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {
+            "ok": False,
+            "errorCode": "SCRAPER_FAILED",
+            "message": f"Invalid job config: {exc}",
+        }
+
+    username = str(cfg.get("username") or "").strip()
+    media_type = str(cfg.get("mediaType") or "all").strip().lower()
+    limit = int(cfg.get("limit") if cfg.get("limit") is not None else 25)
+    sort = str(cfg.get("sort") or "latest").strip().lower()
+    selected_ids = [str(x).strip() for x in (cfg.get("selectedPostIds") or []) if str(x).strip()]
+    storage_dir = Path(cfg.get("storageDir") or "./storage/account-packs").resolve()
+    job_dir = Path(cfg.get("jobDir") or (storage_dir / "jobs" / random_id8())).resolve()
+    max_posts = int(cfg.get("maxPosts") or 100)
+    max_zip_bytes = int(cfg.get("maxZipBytes") or (2 * 1024 * 1024 * 1024))
+
+    emit_progress({
+        "status": "scanning_profile",
+        "totalPosts": 0,
+        "processedPosts": 0,
+        "downloadedFiles": 0,
+        "failedFiles": 0,
+        "progress": 5,
+    })
+
+    # Check if we have a fresh (< 15 min) analysis cache for this username
+    clean_uname = username.lstrip("@").split("/")[-1].strip().lower()
+    cache_file = storage_dir / "cache" / f"{clean_uname}.json"
+    resolved = None
+    if cache_file.is_file():
+        try:
+            cached_data = json.loads(cache_file.read_text(encoding="utf-8"))
+            if time.time() - int(cached_data.get("cachedAt") or 0) < 900:
+                entries = list(cached_data.get("entries") or [])
+                if entries and len(entries) >= (limit if limit > 0 else 1):
+                    if sort == "oldest":
+                        entries.sort(key=lambda e: (e.get("createdAt") or 0, e.get("id") or ""))
+                    else:
+                        entries.sort(key=lambda e: (e.get("createdAt") or 0, e.get("id") or ""), reverse=True)
+
+                    def _mtype(e: dict) -> bool:
+                        if media_type in ("videos", "video"):
+                            return e.get("type") == "video"
+                        if media_type in ("photos", "photo"):
+                            return e.get("type") == "photo"
+                        return True
+
+                    filtered = [e for e in entries if _mtype(e)]
+                    if limit > 0:
+                        filtered = filtered[: min(limit, max_posts)]
+                    else:
+                        filtered = filtered[:max_posts]
+
+                    if not selected_ids or any(e.get("id") in selected_ids for e in entries):
+                        resolved = {
+                            "ok": True,
+                            "username": cached_data["profile"]["username"],
+                            "profile": cached_data["profile"],
+                            "posts": filtered,
+                            "allEntries": entries,
+                        }
+        except Exception:
+            resolved = None
+
+    if resolved is None:
+        def _stage_cb(stage_name: str):
+            emit_progress({
+                "status": stage_name,
+                "totalPosts": 0,
+                "processedPosts": 0,
+                "downloadedFiles": 0,
+                "failedFiles": 0,
+                "progress": 8 if stage_name == "scanning_profile" else 15,
+            })
+
+        res = resolve_profile_and_posts(
+            username,
+            media_type=media_type,
+            limit=limit,
+            sort=sort,
+            storage_dir=storage_dir,
+            max_posts=max_posts,
+            on_stage=_stage_cb,
+        )
+        if not res.get("ok"):
+            return res
+        resolved = {
+            "ok": True,
+            "username": res["username"],
+            "profile": res["profile"],
+            "posts": res["posts"],
+            "allEntries": res["posts"],
+        }
+
+    canonical_username = resolved["username"]
+    profile_data = resolved["profile"]
+    target_posts = list(resolved["posts"])
+
+    if selected_ids:
+        selected_set = set(selected_ids)
+        pool = resolved.get("allEntries") or target_posts
+        target_posts = [p for p in pool if str(p.get("id")) in selected_set]
+        if not target_posts:
+            # If a selected post ID wasn't in the cached pool, fetch it via media_from_embed
+            settings = Settings(
+                output=storage_dir,
+                cookies=None,
+                profile_store=storage_dir / "profiles.json",
+                limit=0,
+                sleep=0.2,
+                overwrite=True,
+                dry_run=False,
+                stories=False,
+                identify=False,
+            )
+            tmp_client = FastTikTokClient(settings)
+            for pid in selected_ids[:max_posts]:
+                try:
+                    m = tmp_client.media_from_embed(validate_post_id(pid))
+                    target_posts.append({
+                        "id": m.post_id,
+                        "postId": m.post_id,
+                        "type": "photo" if m.is_photo else "video",
+                        "mediaType": "photo" if m.is_photo else "video",
+                        "caption": m.description,
+                        "createdAt": int(time.time()),
+                        "duration": 0,
+                        "imageCount": int(m.image_count or len(m.image_urls) or 1) if m.is_photo else 0,
+                        "thumbnailUrl": "",
+                        "videoUrls": list(m.video_urls),
+                        "imageUrls": [list(g) for g in m.image_urls],
+                    })
+                except Exception:
+                    continue
+
+    if not target_posts:
+        return {
+            "ok": False,
+            "errorCode": "NO_PUBLIC_POSTS",
+            "message": "Tidak ada postingan yang cocok untuk diunduh.",
+        }
+
+    total_posts = len(target_posts)
+    emit_progress({
+        "status": "collecting_posts",
+        "totalPosts": total_posts,
+        "processedPosts": 0,
+        "downloadedFiles": 0,
+        "failedFiles": 0,
+        "progress": 18,
+    })
+
+    settings = Settings(
+        output=job_dir,
+        cookies=None,
+        profile_store=storage_dir / "profiles.json",
+        limit=0,
+        sleep=0.15,
+        overwrite=True,
+        dry_run=False,
+        stories=False,
+        identify=False,
+    )
+    client = FastTikTokClient(settings)
+    referer = f"{ROOT}/@{canonical_username}"
+
+    work_root = job_dir / "pack_root"
+    user_root = work_root / canonical_username
+    videos_dir = user_root / "videos"
+    photos_dir = user_root / "photos"
+    user_root.mkdir(parents=True, exist_ok=True)
+
+    # Assign 1-based sequence numbers to every post (post-001, post-002, ...)
+    indexed_posts = list(enumerate(target_posts, start=1))
+    video_posts = [(idx, p) for idx, p in indexed_posts if p.get("type") != "photo"]
+    photo_posts = [(idx, p) for idx, p in indexed_posts if p.get("type") == "photo"]
+
+    processed_posts = 0
+    downloaded_files = 0
+    failed_files = 0
+    videos_downloaded = 0
+    photos_downloaded = 0
+    total_media_bytes = 0
+    manifest_items = []
+
+    def _calc_progress() -> int:
+        if total_posts <= 0:
+            return 20
+        ratio = processed_posts / total_posts
+        return min(88, 20 + int(round(ratio * 68)))
+
+    # Stage 4: downloading_videos
+    emit_progress({
+        "status": "downloading_videos",
+        "totalPosts": total_posts,
+        "processedPosts": processed_posts,
+        "downloadedFiles": downloaded_files,
+        "failedFiles": failed_files,
+        "progress": _calc_progress(),
+    })
+
+    for seq_idx, post in video_posts:
+        post_id = str(post.get("id") or "")
+        video_urls = list(post.get("videoUrls") or [])
+
+        if not video_urls:
+            try:
+                refreshed = client.media_from_embed(post_id)
+                video_urls = list(refreshed.video_urls)
+            except Exception:
+                video_urls = []
+
+        rnd = random_id8()
+        dest_base = videos_dir / f"post-{seq_idx:03d}-{rnd}.mp4"
+        ok, final_path, fsize, err_msg = download_single_stream(
+            client,
+            video_urls,
+            dest_base,
+            referer=referer,
+            expected_kind="video",
+        )
+
+        # If initial CDN URLs expired, refresh once via tt-dlp's media_from_embed
+        if not ok and post_id:
+            try:
+                refreshed = client.media_from_embed(post_id)
+                if refreshed.is_photo and refreshed.image_urls:
+                    # TikTok reclassified as photo post
+                    photo_posts.append((seq_idx, {
+                        **post,
+                        "type": "photo",
+                        "imageCount": refreshed.image_count or len(refreshed.image_urls),
+                        "imageUrls": [list(g) for g in refreshed.image_urls],
+                    }))
+                    continue
+                elif refreshed.video_urls:
+                    ok, final_path, fsize, err_msg = download_single_stream(
+                        client,
+                        list(refreshed.video_urls),
+                        dest_base,
+                        referer=referer,
+                        expected_kind="video",
+                    )
+            except Exception as exc:
+                err_msg = str(exc)
+
+        processed_posts += 1
+        if ok and final_path:
+            downloaded_files += 1
+            videos_downloaded += 1
+            total_media_bytes += fsize
+            manifest_items.append({
+                "postId": post_id,
+                "sequence": f"post-{seq_idx:03d}",
+                "type": "video",
+                "caption": post.get("caption") or "",
+                "createdAt": post.get("createdAt") or 0,
+                "files": [f"{canonical_username}/videos/{final_path.name}"],
+                "sizeBytes": fsize,
+            })
+            if total_media_bytes > max_zip_bytes:
+                return {
+                    "ok": False,
+                    "errorCode": "STORAGE_LIMIT_EXCEEDED",
+                    "message": "Total media size exceeded maximum allowed pack limit.",
+                }
+        else:
+            failed_files += 1
+
+        emit_progress({
+            "status": "downloading_videos",
+            "totalPosts": total_posts,
+            "processedPosts": processed_posts,
+            "downloadedFiles": downloaded_files,
+            "failedFiles": failed_files,
+            "progress": _calc_progress(),
+        })
+
+    # Stage 5: downloading_photos
+    emit_progress({
+        "status": "downloading_photos",
+        "totalPosts": total_posts,
+        "processedPosts": processed_posts,
+        "downloadedFiles": downloaded_files,
+        "failedFiles": failed_files,
+        "progress": _calc_progress(),
+    })
+
+    for seq_idx, post in photo_posts:
+        post_id = str(post.get("id") or "")
+        image_groups = [list(g) for g in (post.get("imageUrls") or []) if g]
+        expected_count = max(len(image_groups), int(post.get("imageCount") or 1), 1)
+
+        if len(image_groups) < expected_count and post_id:
+            try:
+                refreshed = client.media_from_embed(post_id)
+                if refreshed.image_urls:
+                    image_groups = [list(g) for g in refreshed.image_urls if g]
+                    expected_count = max(len(image_groups), refreshed.image_count, 1)
+            except Exception:
+                pass
+
+        post_folder = photos_dir / f"post-{seq_idx:03d}"
+        saved_slide_files = []
+        post_bytes = 0
+
+        for slide_idx in range(1, len(image_groups) + 1):
+            urls = image_groups[slide_idx - 1]
+            rnd = random_id8()
+            slide_dest = post_folder / f"{slide_idx:02d}-{rnd}.jpg"
+            ok, final_path, fsize, _err = download_single_stream(
+                client,
+                urls,
+                slide_dest,
+                referer=referer,
+                expected_kind="photo",
+            )
+            if not ok and post_id:
+                try:
+                    refreshed = client.media_from_embed(post_id)
+                    if slide_idx <= len(refreshed.image_urls):
+                        ok, final_path, fsize, _err = download_single_stream(
+                            client,
+                            list(refreshed.image_urls[slide_idx - 1]),
+                            slide_dest,
+                            referer=referer,
+                            expected_kind="photo",
+                        )
+                except Exception:
+                    pass
+
+            if ok and final_path:
+                downloaded_files += 1
+                photos_downloaded += 1
+                total_media_bytes += fsize
+                post_bytes += fsize
+                saved_slide_files.append(
+                    f"{canonical_username}/photos/post-{seq_idx:03d}/{final_path.name}"
+                )
+                if total_media_bytes > max_zip_bytes:
+                    return {
+                        "ok": False,
+                        "errorCode": "STORAGE_LIMIT_EXCEEDED",
+                        "message": "Total media size exceeded maximum allowed pack limit.",
+                    }
+            else:
+                failed_files += 1
+
+        if not image_groups:
+            failed_files += 1
+
+        processed_posts += 1
+        if saved_slide_files:
+            manifest_items.append({
+                "postId": post_id,
+                "sequence": f"post-{seq_idx:03d}",
+                "type": "photo",
+                "caption": post.get("caption") or "",
+                "createdAt": post.get("createdAt") or 0,
+                "files": saved_slide_files,
+                "sizeBytes": post_bytes,
+            })
+
+        emit_progress({
+            "status": "downloading_photos",
+            "totalPosts": total_posts,
+            "processedPosts": processed_posts,
+            "downloadedFiles": downloaded_files,
+            "failedFiles": failed_files,
+            "progress": _calc_progress(),
+        })
+
+    if downloaded_files <= 0:
+        return {
+            "ok": False,
+            "errorCode": "MEDIA_DOWNLOAD_FAILED",
+            "message": "Gagal mengunduh media dari postingan yang dipilih.",
+        }
+
+    # Write <username>/profile.json
+    profile_json_data = {
+        "generator": "mdy.web.id",
+        "engine": f"tt-dlp {getattr(tt_dlp, '__version__', '1.4.0')}",
+        "exportedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "profile": profile_data,
+        "summary": {
+            "totalPostsRequested": total_posts,
+            "processedPosts": processed_posts,
+            "videosDownloaded": videos_downloaded,
+            "photosDownloaded": photos_downloaded,
+            "downloadedFiles": downloaded_files,
+            "failedFiles": failed_files,
+            "totalMediaBytes": total_media_bytes,
+        },
+        "posts": manifest_items,
+    }
+    profile_json_path = user_root / "profile.json"
+    profile_json_path.write_text(
+        json.dumps(profile_json_data, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+    # Stage 6: creating_zip
+    emit_progress({
+        "status": "creating_zip",
+        "totalPosts": total_posts,
+        "processedPosts": processed_posts,
+        "downloadedFiles": downloaded_files,
+        "failedFiles": failed_files,
+        "progress": 92,
+    })
+
+    zip_random = random_id8()
+    zip_filename = f"mdy.web.id-{canonical_username}-{zip_random}.zip"
+    zip_path = job_dir / zip_filename
+    zip_temp_path = job_dir / (zip_filename + ".part")
+
+    try:
+        with zipfile.ZipFile(
+            zip_temp_path,
+            mode="w",
+            compression=zipfile.ZIP_STORED,
+            allowZip64=True,
+        ) as zf:
+            for file_path in sorted(user_root.rglob("*")):
+                if not file_path.is_file() or file_path.name.endswith(".part"):
+                    continue
+                if file_path.stat().st_size <= 0:
+                    continue
+                rel_arcname = file_path.relative_to(work_root).as_posix()
+                zinfo = zipfile.ZipInfo.from_file(file_path, arcname=rel_arcname)
+                zinfo.compress_type = zipfile.ZIP_STORED
+                with file_path.open("rb") as src_f, zf.open(zinfo, mode="w") as dst_f:
+                    shutil.copyfileobj(src_f, dst_f, length=256 * 1024)
+
+        os.replace(zip_temp_path, zip_path)
+
+        # Verify ZIP integrity before marking completed
+        if not zipfile.is_zipfile(zip_path):
+            raise RuntimeError("Generated file is not a valid ZIP archive.")
+        with zipfile.ZipFile(zip_path, mode="r") as verify_zf:
+            corrupt_member = verify_zf.testzip()
+            if corrupt_member is not None:
+                raise RuntimeError(f"Corrupt ZIP entry detected: {corrupt_member}")
+            names = verify_zf.namelist()
+            if f"{canonical_username}/profile.json" not in names or len(names) < 2:
+                raise RuntimeError("ZIP archive is missing expected media entries.")
+    except Exception as exc:
+        try:
+            zip_temp_path.unlink()
+        except FileNotFoundError:
+            pass
+        return {
+            "ok": False,
+            "errorCode": "ZIP_CREATION_FAILED",
+            "message": f"Gagal membuat atau memverifikasi file ZIP: {exc}",
+        }
+
+    # Remove intermediate work_root to save disk space
+    try:
+        shutil.rmtree(work_root, ignore_errors=True)
+    except Exception:
+        pass
+
+    zip_size = zip_path.stat().st_size
+    emit_progress({
+        "status": "completed",
+        "totalPosts": total_posts,
+        "processedPosts": processed_posts,
+        "downloadedFiles": downloaded_files,
+        "failedFiles": failed_files,
+        "progress": 100,
+    })
+
+    return {
+        "ok": True,
+        "status": "completed",
+        "username": canonical_username,
+        "zipPath": str(zip_path),
+        "zipFilename": zip_filename,
+        "zipSize": zip_size,
+        "totalPosts": total_posts,
+        "processedPosts": processed_posts,
+        "downloadedFiles": downloaded_files,
+        "failedFiles": failed_files,
+        "videosDownloaded": videos_downloaded,
+        "photosDownloaded": photos_downloaded,
+        "totalMediaBytes": total_media_bytes,
+    }
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        emit_result({"ok": False, "errorCode": "SCRAPER_FAILED", "message": "Missing bridge mode"})
+        return 1
+
+    mode = sys.argv[1].strip().lower()
+
+    if mode == "check":
+        if sys.version_info < (3, 10):
+            emit_result({
+                "ok": False,
+                "errorCode": "PYTHON_NOT_FOUND",
+                "message": f"Python 3.10+ required, found {sys.version.split()[0]}",
+            })
+            return 1
+        if tt_dlp is None:
+            emit_result({
+                "ok": False,
+                "errorCode": "TT_DLP_NOT_INSTALLED",
+                "message": f"tt-dlp is not installed: {_TT_DLP_IMPORT_ERROR}",
+            })
+            return 1
+        emit_result({
+            "ok": True,
+            "pythonVersion": sys.version.split()[0],
+            "ttDlpVersion": getattr(tt_dlp, "__version__", "1.4.0"),
+        })
+        return 0
+
+    if mode == "analyze":
+        if len(sys.argv) < 7:
+            emit_result({"ok": False, "errorCode": "SCRAPER_FAILED", "message": "Missing analyze arguments"})
+            return 1
+        username = sys.argv[2]
+        media_type = sys.argv[3]
+        try:
+            limit = int(sys.argv[4])
+        except ValueError:
+            limit = 25
+        sort = sys.argv[5]
+        storage_dir = Path(sys.argv[6]).resolve()
+        max_posts = int(sys.argv[7]) if len(sys.argv) > 7 else 100
+
+        res = resolve_profile_and_posts(
+            username,
+            media_type=media_type,
+            limit=limit,
+            sort=sort,
+            storage_dir=storage_dir,
+            max_posts=max_posts,
+        )
+        emit_result(res)
+        return 0 if res.get("ok") else 1
+
+    if mode == "download_pack":
+        if len(sys.argv) < 3:
+            emit_result({"ok": False, "errorCode": "SCRAPER_FAILED", "message": "Missing job config path"})
+            return 1
+        config_path = Path(sys.argv[2]).resolve()
+        res = run_download_pack(config_path)
+        emit_result(res)
+        return 0 if res.get("ok") else 1
+
+    emit_result({"ok": False, "errorCode": "SCRAPER_FAILED", "message": f"Unknown mode: {mode}"})
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

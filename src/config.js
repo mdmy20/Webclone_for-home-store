@@ -104,6 +104,13 @@ const config = {
   ffprobePath: str('FFPROBE_PATH', ''),
   ytDlpJsRuntime: str('YTDLP_JS_RUNTIME', 'node'),
 
+  // TikTok Account Media Pack (tt-dlp)
+  tiktokAccountEngine: str('TIKTOK_ACCOUNT_ENGINE', 'tt-dlp'),
+  tiktokAccountTimeoutSec: int('TIKTOK_ACCOUNT_TIMEOUT', 1800),
+  tiktokAccountTimeoutMs: int('TIKTOK_ACCOUNT_TIMEOUT', 1800) * 1000,
+  tiktokAccountMaxPosts: int('TIKTOK_ACCOUNT_MAX_POSTS', 100),
+  tiktokAccountStorageDir: resolvePath(str('TIKTOK_ACCOUNT_STORAGE', './storage/account-packs')),
+
   // Security
   // Only for automated tests that serve fixtures from 127.0.0.1. NEVER enable in production.
   allowPrivateNetworkForTests: bool('TSG_TEST_ALLOW_PRIVATE_NETWORK', false),
@@ -115,7 +122,13 @@ if (config.allowPrivateNetworkForTests && config.env === 'production') {
   throw new Error('TSG_TEST_ALLOW_PRIVATE_NETWORK must never be enabled in production.');
 }
 
-for (const dir of [config.storagePath, config.jobsDir, config.thumbsDir, path.dirname(config.databasePath)]) {
+for (const dir of [
+  config.storagePath,
+  config.jobsDir,
+  config.thumbsDir,
+  config.tiktokAccountStorageDir,
+  path.dirname(config.databasePath),
+]) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
