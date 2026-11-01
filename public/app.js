@@ -1264,10 +1264,16 @@
   const accountJobStageText = document.getElementById('accountJobStageText');
   const accountJobPercentText = document.getElementById('accountJobPercentText');
   const accountJobProgressBar = document.getElementById('accountJobProgressBar');
+  const accountStatDiscovered = document.getElementById('accountStatDiscovered');
   const accountStatProcessed = document.getElementById('accountStatProcessed');
-  const accountStatDownloaded = document.getElementById('accountStatDownloaded');
+  const accountStatCompleted = document.getElementById('accountStatCompleted');
   const accountStatFailed = document.getElementById('accountStatFailed');
+  const accountStatRetrying = document.getElementById('accountStatRetrying');
+  const accountStatDownloaded = document.getElementById('accountStatDownloaded');
   const accountStatStage = document.getElementById('accountStatStage');
+  const accountManifestContainer = document.getElementById('accountManifestContainer');
+  const manifestSummaryCards = document.getElementById('manifestSummaryCards');
+  const accountManifestTableBody = document.getElementById('accountManifestTableBody');
 
   const accountPackReadyBanner = document.getElementById('accountPackReadyBanner');
   const accountReadyZipName = document.getElementById('accountReadyZipName');
@@ -1616,14 +1622,26 @@
       if (accountJobProgressBar) {
         accountJobProgressBar.style.width = `${pct}%`;
       }
+      if (accountStatDiscovered) {
+        const discTotal = data.discoveredPosts || data.totalPosts || 0;
+        const discVids = data.discoveredVideos || 0;
+        const discPics = (data.discoveredPhotos || 0) + (data.discoveredCarousels || 0);
+        accountStatDiscovered.textContent = `${discTotal} (${discVids} vid, ${discPics} pic)`;
+      }
       if (accountStatProcessed) {
         accountStatProcessed.textContent = `${data.processedPosts || 0} / ${data.totalPosts || 0}`;
       }
-      if (accountStatDownloaded) {
-        accountStatDownloaded.textContent = String(data.downloadedFiles || 0);
+      if (accountStatCompleted) {
+        accountStatCompleted.textContent = String(data.completedPosts || 0);
       }
       if (accountStatFailed) {
-        accountStatFailed.textContent = String(data.failedFiles || 0);
+        accountStatFailed.textContent = String(data.failedPosts || 0);
+      }
+      if (accountStatRetrying) {
+        accountStatRetrying.textContent = String(data.retryingCount || 0);
+      }
+      if (accountStatDownloaded) {
+        accountStatDownloaded.textContent = String(data.downloadedFiles || 0);
       }
       if (accountStatStage) {
         accountStatStage.textContent = stage;
@@ -1671,6 +1689,57 @@
             dockDownloadBtn.setAttribute('download', data.zipFilename);
           }
           dockDownloadBtn.classList.remove('hidden');
+        }
+
+        if (data.manifest && accountManifestContainer) {
+          accountManifestContainer.classList.remove('hidden');
+          const m = data.manifest;
+          if (manifestSummaryCards) {
+            manifestSummaryCards.innerHTML = `
+              <div class="manifest-card">
+                <span class="manifest-card-num">${m.discoveredTotal || data.totalPosts || 0}</span>
+                <span class="manifest-card-lbl">Discovered</span>
+              </div>
+              <div class="manifest-card">
+                <span class="manifest-card-num">${m.discoveredVideos || data.videosDownloaded || 0}</span>
+                <span class="manifest-card-lbl">Videos</span>
+              </div>
+              <div class="manifest-card">
+                <span class="manifest-card-num">${(m.discoveredPhotos || 0) + (m.discoveredCarousels || 0) || data.photosDownloaded || 0}</span>
+                <span class="manifest-card-lbl">Photos/Carousels</span>
+              </div>
+              <div class="manifest-card success">
+                <span class="manifest-card-num">${m.completed || data.completedPosts || 0}</span>
+                <span class="manifest-card-lbl">Successful</span>
+              </div>
+              <div class="manifest-card ${m.failed > 0 ? 'failed' : ''}">
+                <span class="manifest-card-num">${m.failed || data.failedPosts || 0}</span>
+                <span class="manifest-card-lbl">Failed</span>
+              </div>
+              <div class="manifest-card">
+                <span class="manifest-card-num">${m.totalRetries || data.retryingCount || 0}</span>
+                <span class="manifest-card-lbl">Retries</span>
+              </div>
+              <div class="manifest-card highlight">
+                <span class="manifest-card-num">${m.zipMediaCount || data.downloadedFiles || 0}</span>
+                <span class="manifest-card-lbl">In Flat ZIP</span>
+              </div>
+            `;
+          }
+
+          if (accountManifestTableBody && Array.isArray(m.items)) {
+            accountManifestTableBody.innerHTML = m.items.map(it => `
+              <tr>
+                <td class="mono">${escapeHtml(it.index || '')}</td>
+                <td class="mono"><a href="${escapeHtml(it.postUrl || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.postId || '')}</a></td>
+                <td><span class="type-pill ${(it.postType || 'video').toLowerCase()}">${escapeHtml(it.postType || 'VIDEO')}</span></td>
+                <td>${Number(it.mediaCount || 0)}</td>
+                <td><span class="status-pill ${it.downloadStatus === 'SUCCESS' ? 'success' : 'failed'}">${escapeHtml(it.downloadStatus || 'SUCCESS')}</span></td>
+                <td>${Number(it.retryCount || 0)}</td>
+                <td class="manifest-reason">${escapeHtml(it.errorReason || (it.downloadStatus === 'SUCCESS' ? 'Verified OK' : 'Extraction failed'))}</td>
+              </tr>
+            `).join('');
+          }
         }
       } else if (stage === 'failed') {
         stopAccountJobPolling();
@@ -1778,7 +1847,10 @@
 
       showAccountError('');
       accountState.isAnalyzing = true;
-      if (analyzeAccountBtn) analyzeAccountBtn.disabled = true;
+      if (analyzeAccountBtn) {
+        analyzeAccountBtn.disabled = true;
+        analyzeAccountBtn.classList.add('is-analyzing');
+      }
       if (analyzeAccountBtnLabel) analyzeAccountBtnLabel.textContent = 'Analyzing...';
       if (analyzeAccountSpinner) analyzeAccountSpinner.classList.remove('hidden');
       if (accountPackResult) accountPackResult.classList.remove('hidden');
@@ -1817,7 +1889,10 @@
         if (accountPackStatusText) accountPackStatusText.textContent = msg;
       } finally {
         accountState.isAnalyzing = false;
-        if (analyzeAccountBtn) analyzeAccountBtn.disabled = false;
+        if (analyzeAccountBtn) {
+          analyzeAccountBtn.disabled = false;
+          analyzeAccountBtn.classList.remove('is-analyzing');
+        }
         if (analyzeAccountBtnLabel) analyzeAccountBtnLabel.textContent = 'Analyze Account';
         if (analyzeAccountSpinner) analyzeAccountSpinner.classList.add('hidden');
       }

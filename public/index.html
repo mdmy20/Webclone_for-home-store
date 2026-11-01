@@ -477,22 +477,30 @@
               <div class="progress-fill" id="accountJobProgressBar" style="width: 0%"></div>
             </div>
 
-            <div class="file-details-grid" style="margin-top: 12px; margin-bottom: 0;">
+            <div class="file-details-grid pack-metrics-grid" style="margin-top: 12px; margin-bottom: 0;">
               <div class="file-detail-item">
-                <span class="detail-key">Processed Posts</span>
+                <span class="detail-key">Discovered</span>
+                <span class="detail-val mono" id="accountStatDiscovered">0 posts</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Downloading</span>
                 <span class="detail-val mono" id="accountStatProcessed">0 / 0</span>
               </div>
               <div class="file-detail-item">
-                <span class="detail-key">Downloaded Files</span>
-                <span class="detail-val mono" id="accountStatDownloaded">0</span>
+                <span class="detail-key">Completed</span>
+                <span class="detail-val mono" id="accountStatCompleted">0</span>
               </div>
               <div class="file-detail-item">
-                <span class="detail-key">Failed Files</span>
+                <span class="detail-key">Failed</span>
                 <span class="detail-val mono" id="accountStatFailed">0</span>
               </div>
               <div class="file-detail-item">
-                <span class="detail-key">Stage</span>
-                <span class="detail-val mono" id="accountStatStage">queued</span>
+                <span class="detail-key">Retrying</span>
+                <span class="detail-val mono" id="accountStatRetrying">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Files in ZIP</span>
+                <span class="detail-val mono" id="accountStatDownloaded">0</span>
               </div>
             </div>
           </div>
@@ -521,7 +529,29 @@
                 <span class="detail-val" id="accountReadyFailedSummary">0 failed</span>
               </div>
             </div>
-            <div class="ready-actions">
+
+            <!-- AUDIT & MANIFEST REPORT -->
+            <div class="manifest-report-container" id="accountManifestContainer" style="margin-top: 14px;">
+              <div class="manifest-summary-cards" id="manifestSummaryCards"></div>
+              <div class="manifest-table-wrapper" style="margin-top: 10px; max-height: 240px; overflow-y: auto;">
+                <table class="manifest-table" id="accountManifestTable">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Post ID</th>
+                      <th>Type</th>
+                      <th>Media</th>
+                      <th>Status</th>
+                      <th>Retries</th>
+                      <th>Notes / Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody id="accountManifestTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="ready-actions" style="margin-top: 16px;">
               <a
                 href="#"
                 class="btn-primary download-cta"

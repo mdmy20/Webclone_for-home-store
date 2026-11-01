@@ -751,6 +751,13 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
       stageText: this._resolveStageText(job),
       totalPosts: job.totalPosts,
       processedPosts: job.processedPosts,
+      completedPosts: job.completedPosts || 0,
+      failedPosts: job.failedPosts || 0,
+      retryingCount: job.retryingCount || 0,
+      discoveredPosts: job.discoveredPosts || job.totalPosts || 0,
+      discoveredVideos: job.discoveredVideos || 0,
+      discoveredPhotos: job.discoveredPhotos || 0,
+      discoveredCarousels: job.discoveredCarousels || 0,
       downloadedFiles: job.downloadedFiles,
       failedFiles: job.failedFiles,
       videosDownloaded: job.videosDownloaded,
@@ -765,6 +772,7 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
           : null,
       expiresAt: job.expiresAt,
       error: job.error || null,
+      manifest: job.manifest || null,
     };
   }
 
@@ -833,6 +841,13 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
               }
               if (typeof p.totalPosts === 'number') job.totalPosts = p.totalPosts;
               if (typeof p.processedPosts === 'number') job.processedPosts = p.processedPosts;
+              if (typeof p.completedPosts === 'number') job.completedPosts = p.completedPosts;
+              if (typeof p.failedPosts === 'number') job.failedPosts = p.failedPosts;
+              if (typeof p.retryingCount === 'number') job.retryingCount = p.retryingCount;
+              if (typeof p.discoveredPosts === 'number') job.discoveredPosts = p.discoveredPosts;
+              if (typeof p.discoveredVideos === 'number') job.discoveredVideos = p.discoveredVideos;
+              if (typeof p.discoveredPhotos === 'number') job.discoveredPhotos = p.discoveredPhotos;
+              if (typeof p.discoveredCarousels === 'number') job.discoveredCarousels = p.discoveredCarousels;
               if (typeof p.downloadedFiles === 'number') job.downloadedFiles = p.downloadedFiles;
               if (typeof p.failedFiles === 'number') job.failedFiles = p.failedFiles;
               if (typeof p.progress === 'number') {
@@ -927,6 +942,13 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
       job.stageText = 'Selesai';
       job.totalPosts = Number(result.totalPosts || job.totalPosts);
       job.processedPosts = Number(result.processedPosts || job.totalPosts);
+      job.completedPosts = Number(result.completedPosts || job.completedPosts || 0);
+      job.failedPosts = Number(result.failedPosts || job.failedPosts || 0);
+      job.retryingCount = Number(result.retryingCount || job.retryingCount || 0);
+      job.discoveredVideos = Number(result.discoveredVideos || 0);
+      job.discoveredPhotos = Number(result.discoveredPhotos || 0);
+      job.discoveredCarousels = Number(result.discoveredCarousels || 0);
+      job.manifest = result.manifest || null;
       job.downloadedFiles = Number(result.downloadedFiles || 0);
       job.failedFiles = Number(result.failedFiles || 0);
       job.videosDownloaded = Number(result.videosDownloaded || 0);

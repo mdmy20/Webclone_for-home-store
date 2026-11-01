@@ -120,6 +120,76 @@ def detect_media_magic(first_bytes: bytes, content_type: str = "") -> tuple[bool
     return (False, "", "")
 
 
+def validate_media_file(path: Path, expected_kind: str) -> tuple[bool, str]:
+    """
+    Validate that downloaded media file is genuine, non-corrupted, non-empty, and playable.
+    Returns (is_valid, error_reason).
+    """
+    if not path.is_file():
+        return False, "File not found on disk"
+    sz = path.stat().st_size
+    if sz <= 0:
+        return False, "Downloaded file is empty (0 bytes)"
+
+    if expected_kind == "video":
+        if sz < 8192:
+            return False, f"Video file too small ({sz} bytes, expected > 8KB)"
+        try:
+            with open(path, "rb") as f:
+                head = f.read(65536)
+                valid, ext, _mime = detect_media_magic(head, "video/mp4")
+                if not valid or ext not in ("mp4", "webm"):
+                    return False, f"Invalid video container or magic bytes: {ext}"
+                if ext == "mp4":
+                    if len(head) < 12 or head[4:8] != b"ftyp":
+                        return False, "Invalid MP4 ftyp atom"
+                    f.seek(max(0, sz - 65536))
+                    tail = f.read(65536)
+                    if b"mdat" not in head and b"mdat" not in tail and b"moov" not in head and b"moov" not in tail:
+                        f.seek(0)
+                        whole_sample = f.read(min(sz, 524288))
+                        if b"mdat" not in whole_sample and b"moov" not in whole_sample:
+                            return False, "Corrupt MP4 container (missing mdat/moov atoms)"
+        except Exception as exc:
+            return False, f"File read error during video validation: {exc}"
+        return True, ""
+
+    elif expected_kind in ("photo", "carousel", "image"):
+        if sz < 400:
+            return False, f"Image file too small ({sz} bytes, expected > 400B)"
+        try:
+            with open(path, "rb") as f:
+                head = f.read(4096)
+                valid, ext, _mime = detect_media_magic(head, "image/jpeg")
+                if not valid or ext not in ("jpg", "png", "webp", "gif"):
+                    return False, f"Invalid image signature: {ext}"
+                if ext == "jpg" and head[:3] != b"\xff\xd8\xff":
+                    return False, "Invalid JPEG SOI marker"
+                if ext == "png" and head[:8] != b"\x89PNG\r\n\x1a\n":
+                    return False, "Invalid PNG magic header"
+        except Exception as exc:
+            return False, f"File read error during image validation: {exc}"
+        return True, ""
+
+    return False, f"Unknown expected_kind: {expected_kind}"
+
+
+def classify_post(entry: dict) -> str:
+    """
+    Classify post into VIDEO, PHOTO, CAROUSEL, or MIXED.
+    """
+    media_type = str(entry.get("type") or entry.get("mediaType") or "").lower()
+    image_count = int(entry.get("imageCount") or len(entry.get("imageUrls") or []) or 0)
+    has_videos = bool(entry.get("videoUrls") or media_type == "video")
+    has_images = bool(image_count > 0 or entry.get("imageUrls") or media_type == "photo")
+
+    if has_videos and has_images and media_type not in ("video", "photo"):
+        return "MIXED"
+    if media_type == "photo" or (has_images and not has_videos):
+        return "CAROUSEL" if image_count > 1 else "PHOTO"
+    return "VIDEO"
+
+
 def check_oembed_profile(username: str, timeout: float = 8.0) -> dict:
     """
     Fast pre-check using TikTok's public oEmbed endpoint for profiles.
@@ -856,14 +926,17 @@ def download_video_stream_with_fallbacks(
     post_id: str,
     username: str,
     referer: str,
-) -> tuple[bool, Path | None, int, str]:
+) -> tuple[bool, Path | None, int, str, int]:
     """
     Download a TikTok video using multi-engine fallbacks:
       1. Direct tt-dlp stream candidates.
       2. TikWM API stream (hdplay/play).
-      3. yt-dlp native extraction.
-    Returns (success, final_path, size_bytes, error_msg).
+      3. Refresh embed via client.
+      4. yt-dlp native extraction.
+    Validates integrity with validate_media_file().
+    Returns (success, final_path, size_bytes, error_msg, retries).
     """
+    retries = 0
     # 1. Try candidate URLs from tt-dlp
     if video_urls:
         ok, final_path, fsize, _ = download_single_stream(
@@ -873,16 +946,24 @@ def download_video_stream_with_fallbacks(
             referer=referer,
             expected_kind="video",
         )
-        if ok and final_path and final_path.is_file() and fsize > 1024:
-            return True, final_path, fsize, ""
+        if ok and final_path and final_path.is_file():
+            is_valid, _ = validate_media_file(final_path, "video")
+            if is_valid:
+                return True, final_path, fsize, "", retries
+            try:
+                final_path.unlink()
+            except OSError:
+                pass
+            retries += 1
+        elif not ok:
+            retries += 1
 
     # 2. Multi-engine Fallback A: TikWM
     if post_id:
         tikwm_data = fetch_tikwm_post_metadata(post_id, username)
         if tikwm_data:
-            # Check if this post is actually a photo carousel
             if not tikwm_data.get("play") and tikwm_data.get("images"):
-                return False, None, 0, "PHOTO_DISCOVERED"
+                return False, None, 0, "PHOTO_DISCOVERED", retries
 
             play_candidates = [
                 tikwm_data.get("hdplay"),
@@ -922,8 +1003,16 @@ def download_video_stream_with_fallbacks(
                                 except OSError:
                                     pass
                             os.replace(temp_path, final_target)
-                            return True, final_target, total_bytes, ""
+                            is_valid, _ = validate_media_file(final_target, "video")
+                            if is_valid:
+                                return True, final_target, total_bytes, "", retries
+                            try:
+                                final_target.unlink()
+                            except OSError:
+                                pass
+                            retries += 1
                 except Exception:
+                    retries += 1
                     try:
                         temp_path.unlink()
                     except FileNotFoundError:
@@ -934,7 +1023,7 @@ def download_video_stream_with_fallbacks(
         try:
             embed_item = client.media_from_embed(post_id)
             if embed_item.is_photo:
-                return False, None, 0, "PHOTO_DISCOVERED"
+                return False, None, 0, "PHOTO_DISCOVERED", retries
             if embed_item.video_urls:
                 ok, final_path, fsize, _ = download_single_stream(
                     client,
@@ -943,10 +1032,19 @@ def download_video_stream_with_fallbacks(
                     referer=referer,
                     expected_kind="video",
                 )
-                if ok and final_path and final_path.is_file() and fsize > 1024:
-                    return True, final_path, fsize, ""
+                if ok and final_path and final_path.is_file():
+                    is_valid, _ = validate_media_file(final_path, "video")
+                    if is_valid:
+                        return True, final_path, fsize, "", retries
+                    try:
+                        final_path.unlink()
+                    except OSError:
+                        pass
+                    retries += 1
+                elif not ok:
+                    retries += 1
         except Exception:
-            pass
+            retries += 1
 
     # 4. Multi-engine Fallback C: yt-dlp
     if post_id:
@@ -967,18 +1065,20 @@ def download_video_stream_with_fallbacks(
                 "--", target_url,
             ]
             proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=25, env=env)
-            # Find produced media file
             for cand in destination.parent.glob(f"{destination.stem}.*"):
                 if cand.suffix.lower() in (".mp4", ".webm", ".mkv") and cand.stat().st_size > 1024:
-                    with open(cand, "rb") as cf:
-                        head = cf.read(16 * 1024)
-                    valid, real_ext, _ = detect_media_magic(head, "video/mp4")
-                    if valid:
-                        return True, cand, cand.stat().st_size, ""
+                    is_valid, _ = validate_media_file(cand, "video")
+                    if is_valid:
+                        return True, cand, cand.stat().st_size, "", retries
+                    try:
+                        cand.unlink()
+                    except OSError:
+                        pass
+                    retries += 1
         except Exception:
-            pass
+            retries += 1
 
-    return False, None, 0, "All video download engines exhausted"
+    return False, None, 0, "All video download engines exhausted", retries
 
 
 def download_photo_slide_with_fallbacks(
@@ -990,10 +1090,13 @@ def download_photo_slide_with_fallbacks(
     username: str,
     slide_idx: int,
     referer: str,
-) -> tuple[bool, Path | None, int, str]:
+) -> tuple[bool, Path | None, int, str, int]:
     """
     Download a single photo slide with candidate URLs, falling back to TikWM.
+    Validates integrity with validate_media_file().
+    Returns (success, final_path, size_bytes, error_msg, retries).
     """
+    retries = 0
     if candidate_urls:
         ok, final_path, fsize, _ = download_single_stream(
             client,
@@ -1002,8 +1105,17 @@ def download_photo_slide_with_fallbacks(
             referer=referer,
             expected_kind="photo",
         )
-        if ok and final_path and final_path.is_file() and fsize > 100:
-            return True, final_path, fsize, ""
+        if ok and final_path and final_path.is_file():
+            is_valid, _ = validate_media_file(final_path, "photo")
+            if is_valid:
+                return True, final_path, fsize, "", retries
+            try:
+                final_path.unlink()
+            except OSError:
+                pass
+            retries += 1
+        elif not ok:
+            retries += 1
 
     # Fallback to TikWM images
     if post_id:
@@ -1042,14 +1154,23 @@ def download_photo_slide_with_fallbacks(
                                 except OSError:
                                     pass
                             os.replace(temp_path, final_target)
-                            return True, final_target, total_bytes, ""
+                            is_valid, _ = validate_media_file(final_target, "photo")
+                            if is_valid:
+                                return True, final_target, total_bytes, "", retries
+                            try:
+                                final_target.unlink()
+                            except OSError:
+                                pass
+                            retries += 1
                 except Exception:
+                    retries += 1
                     try:
                         temp_path.unlink()
                     except FileNotFoundError:
                         pass
 
-    return False, None, 0, "Photo slide download failed"
+    return False, None, 0, "Photo slide download failed", retries
+
 
 def run_download_pack(config_path: Path) -> dict:
     t_start = time.perf_counter()
@@ -1077,10 +1198,17 @@ def run_download_pack(config_path: Path) -> dict:
         "status": "scanning_profile",
         "totalPosts": 0,
         "processedPosts": 0,
+        "completedPosts": 0,
+        "failedPosts": 0,
+        "retryingCount": 0,
+        "discoveredPosts": 0,
+        "discoveredVideos": 0,
+        "discoveredPhotos": 0,
+        "discoveredCarousels": 0,
         "downloadedFiles": 0,
         "failedFiles": 0,
         "progress": 5,
-        "stageText": "Mengambil postingan...",
+        "stageText": "Scanning profile...",
     })
 
     t_scan_start = time.perf_counter()
@@ -1101,7 +1229,6 @@ def run_download_pack(config_path: Path) -> dict:
     cached_by_id = {str(p.get("id")): p for p in cached_entries if p.get("id")}
 
     resolved = None
-    # 1. If selected_ids are provided and found in cache, reuse immediately!
     if selected_ids and all(pid in cached_by_id for pid in selected_ids):
         canonical_username = (cached_profile.get("username") or username).lstrip("@")
         target_posts = [cached_by_id[pid] for pid in selected_ids[:max_posts]]
@@ -1138,10 +1265,17 @@ def run_download_pack(config_path: Path) -> dict:
                 "status": stage_name,
                 "totalPosts": 0,
                 "processedPosts": 0,
+                "completedPosts": 0,
+                "failedPosts": 0,
+                "retryingCount": 0,
+                "discoveredPosts": 0,
+                "discoveredVideos": 0,
+                "discoveredPhotos": 0,
+                "discoveredCarousels": 0,
                 "downloadedFiles": 0,
                 "failedFiles": 0,
                 "progress": 8 if stage_name == "scanning_profile" else 12,
-                "stageText": "Mengambil postingan...",
+                "stageText": "Scanning profile...",
             })
 
         res = resolve_profile_and_posts(
@@ -1228,17 +1362,27 @@ def run_download_pack(config_path: Path) -> dict:
         }
 
     total_posts = len(target_posts)
+    discovered_videos = sum(1 for p in target_posts if classify_post(p) == "VIDEO")
+    discovered_photos = sum(1 for p in target_posts if classify_post(p) == "PHOTO")
+    discovered_carousels = sum(1 for p in target_posts if classify_post(p) in ("CAROUSEL", "MIXED"))
+
     emit_progress({
         "status": "downloading",
         "totalPosts": total_posts,
         "processedPosts": 0,
+        "completedPosts": 0,
+        "failedPosts": 0,
+        "retryingCount": 0,
+        "discoveredPosts": total_posts,
+        "discoveredVideos": discovered_videos,
+        "discoveredPhotos": discovered_photos,
+        "discoveredCarousels": discovered_carousels,
         "downloadedFiles": 0,
         "failedFiles": 0,
         "progress": 15,
-        "stageText": f"Mengunduh media 0 / {total_posts}...",
+        "stageText": f"Downloading: 0/{total_posts} | Completed: 0 | Failed: 0 | Retrying: 0",
     })
 
-    # Raw downloads go to OS temp folder and are deleted immediately upon entering the ZIP
     temp_raw_root = Path(tempfile.mkdtemp(prefix=f"mdy_raw_{canonical_username}_"))
     job_dir.mkdir(parents=True, exist_ok=True)
     referer = f"{ROOT}/@{canonical_username}"
@@ -1257,14 +1401,16 @@ def run_download_pack(config_path: Path) -> dict:
         )
         worker_client = FastTikTokClient(worker_settings)
         post_id = str(post.get("id") or "")
-        post_type = str(post.get("type") or "video")
+        post_url = post.get("url") or f"https://www.tiktok.com/@{canonical_username}/video/{post_id}"
+        classified_type = classify_post(post)
         prefix = f"{seq_idx:03d}"
+        total_retries = 0
 
-        if post_type != "photo":
+        if classified_type == "VIDEO":
             video_urls = list(post.get("videoUrls") or [])
             dest_base = temp_raw_root / f"{prefix}.mp4"
 
-            ok, final_path, fsize, err_msg = download_video_stream_with_fallbacks(
+            ok, final_path, fsize, err_msg, retries = download_video_stream_with_fallbacks(
                 worker_client,
                 video_urls,
                 dest_base,
@@ -1272,6 +1418,7 @@ def run_download_pack(config_path: Path) -> dict:
                 username=canonical_username,
                 referer=referer,
             )
+            total_retries += retries
 
             if not ok and err_msg == "PHOTO_DISCOVERED":
                 return _download_post_worker(seq_idx, {
@@ -1284,7 +1431,12 @@ def run_download_pack(config_path: Path) -> dict:
                 return {
                     "idx": seq_idx,
                     "postId": post_id,
-                    "type": "video",
+                    "postUrl": post_url,
+                    "postType": classified_type,
+                    "mediaCount": 1,
+                    "downloadStatus": "SUCCESS",
+                    "retryCount": total_retries,
+                    "errorReason": "",
                     "caption": post.get("caption") or "",
                     "createdAt": post.get("createdAt") or 0,
                     "files": [(arcname, final_path, fsize)],
@@ -1293,14 +1445,19 @@ def run_download_pack(config_path: Path) -> dict:
             return {
                 "idx": seq_idx,
                 "postId": post_id,
-                "type": "video",
+                "postUrl": post_url,
+                "postType": classified_type,
+                "mediaCount": 0,
+                "downloadStatus": "FAILED_AFTER_RETRIES",
+                "retryCount": total_retries,
+                "errorReason": err_msg or "Video download failed after retries",
                 "caption": post.get("caption") or "",
                 "createdAt": post.get("createdAt") or 0,
                 "files": [],
                 "failed": 1,
             }
 
-        # Photo / slideshow post -> Flat root naming: 002-01.jpg, 002-02.jpg
+        # Photo / Slideshow / Carousel post -> Flat root naming: 002-01.jpg, 002-02.jpg
         image_groups = [list(g) for g in (post.get("imageUrls") or []) if g]
         expected_count = max(len(image_groups), int(post.get("imageCount") or 1), 1)
         if len(image_groups) < expected_count and post_id:
@@ -1319,10 +1476,11 @@ def run_download_pack(config_path: Path) -> dict:
         saved_files = []
         failed_slides = 0
         total_slides = max(len(image_groups), 1)
+        slide_err = ""
         for slide_idx in range(1, total_slides + 1):
             urls = image_groups[slide_idx - 1] if slide_idx <= len(image_groups) else []
             slide_dest = temp_raw_root / f"{prefix}-{slide_idx:02d}.jpg"
-            ok, final_path, fsize, _err = download_photo_slide_with_fallbacks(
+            ok, final_path, fsize, s_err, retries = download_photo_slide_with_fallbacks(
                 worker_client,
                 urls,
                 slide_dest,
@@ -1331,16 +1489,27 @@ def run_download_pack(config_path: Path) -> dict:
                 slide_idx=slide_idx - 1,
                 referer=referer,
             )
+            total_retries += retries
             if ok and final_path:
                 arcname = f"{prefix}-{slide_idx:02d}{final_path.suffix}"
                 saved_files.append((arcname, final_path, fsize))
             else:
                 failed_slides += 1
+                if not slide_err:
+                    slide_err = s_err
+
+        status = "SUCCESS" if len(saved_files) > 0 else "FAILED_AFTER_RETRIES"
+        err_reason = "" if status == "SUCCESS" and failed_slides == 0 else (slide_err or f"{failed_slides} slide(s) failed")
 
         return {
             "idx": seq_idx,
             "postId": post_id,
-            "type": "photo",
+            "postUrl": post_url,
+            "postType": classified_type,
+            "mediaCount": len(saved_files),
+            "downloadStatus": status,
+            "retryCount": total_retries,
+            "errorReason": err_reason,
             "caption": post.get("caption") or "",
             "createdAt": post.get("createdAt") or 0,
             "files": saved_files,
@@ -1349,6 +1518,9 @@ def run_download_pack(config_path: Path) -> dict:
 
     t_dl_start = time.perf_counter()
     processed_posts = 0
+    completed_posts = 0
+    failed_posts = 0
+    retrying_count = 0
     downloaded_files = 0
     failed_files = 0
     videos_downloaded = 0
@@ -1366,11 +1538,17 @@ def run_download_pack(config_path: Path) -> dict:
                 seq_idx = future_map[fut]
                 try:
                     res_item = fut.result()
-                except Exception:
+                except Exception as exc:
+                    target_p = target_posts[seq_idx - 1]
                     res_item = {
                         "idx": seq_idx,
-                        "postId": str(target_posts[seq_idx - 1].get("id") or ""),
-                        "type": target_posts[seq_idx - 1].get("type") or "video",
+                        "postId": str(target_p.get("id") or ""),
+                        "postUrl": target_p.get("url") or f"https://www.tiktok.com/@{canonical_username}/video/{target_p.get('id')}",
+                        "postType": classify_post(target_p),
+                        "mediaCount": 0,
+                        "downloadStatus": "FAILED_AFTER_RETRIES",
+                        "retryCount": 1,
+                        "errorReason": str(exc),
                         "caption": "",
                         "createdAt": 0,
                         "files": [],
@@ -1379,27 +1557,40 @@ def run_download_pack(config_path: Path) -> dict:
 
                 results_by_idx[seq_idx] = res_item
                 processed_posts += 1
+                if res_item["downloadStatus"] == "SUCCESS":
+                    completed_posts += 1
+                else:
+                    failed_posts += 1
+                retrying_count += res_item.get("retryCount", 0)
+
                 files_list = res_item["files"]
                 downloaded_files += len(files_list)
                 failed_files += res_item["failed"]
-                if res_item["type"] == "video" and files_list:
+                if res_item["postType"] == "VIDEO" and files_list:
                     videos_downloaded += 1
-                elif res_item["type"] == "photo":
+                else:
                     photos_downloaded += len(files_list)
 
                 for _arc, _fpath, fsz in files_list:
                     total_media_bytes += fsz
 
                 pct = min(88, 15 + int(round((processed_posts / max(1, total_posts)) * 73)))
-                status_key = "downloading_photos" if res_item["type"] == "photo" else "downloading_videos"
+                status_key = "downloading_photos" if res_item["postType"] != "VIDEO" else "downloading_videos"
                 emit_progress({
                     "status": status_key,
                     "totalPosts": total_posts,
                     "processedPosts": processed_posts,
+                    "completedPosts": completed_posts,
+                    "failedPosts": failed_posts,
+                    "retryingCount": retrying_count,
+                    "discoveredPosts": total_posts,
+                    "discoveredVideos": discovered_videos,
+                    "discoveredPhotos": discovered_photos,
+                    "discoveredCarousels": discovered_carousels,
                     "downloadedFiles": downloaded_files,
                     "failedFiles": failed_files,
                     "progress": pct,
-                    "stageText": f"Mengunduh media {processed_posts} / {total_posts}...",
+                    "stageText": f"Downloading: {processed_posts}/{total_posts} | Completed: {completed_posts} | Failed: {failed_posts} | Retrying: {retrying_count}",
                 })
 
                 if total_media_bytes > max_zip_bytes:
@@ -1423,6 +1614,13 @@ def run_download_pack(config_path: Path) -> dict:
             "status": "creating_zip",
             "totalPosts": total_posts,
             "processedPosts": processed_posts,
+            "completedPosts": completed_posts,
+            "failedPosts": failed_posts,
+            "retryingCount": retrying_count,
+            "discoveredPosts": total_posts,
+            "discoveredVideos": discovered_videos,
+            "discoveredPhotos": discovered_photos,
+            "discoveredCarousels": discovered_carousels,
             "downloadedFiles": downloaded_files,
             "failedFiles": failed_files,
             "progress": 92,
@@ -1446,8 +1644,6 @@ def run_download_pack(config_path: Path) -> dict:
         ) as zf:
             for seq_idx in sorted(results_by_idx.keys()):
                 r_item = results_by_idx[seq_idx]
-                if not r_item["files"]:
-                    continue
                 arc_names = []
                 post_bytes = 0
                 for arcname, fpath, fsz in r_item["files"]:
@@ -1459,22 +1655,23 @@ def run_download_pack(config_path: Path) -> dict:
                         arc_names.append(arcname)
                         zip_entries.append(arcname)
                         post_bytes += fsz
-                    # Delete raw media file immediately after adding to ZIP
                     try:
                         fpath.unlink()
                     except OSError:
                         pass
 
-                if arc_names:
-                    manifest_items.append({
-                        "index": f"{seq_idx:03d}",
-                        "postId": r_item["postId"],
-                        "type": r_item["type"],
-                        "caption": r_item["caption"],
-                        "createdAt": r_item["createdAt"],
-                        "files": arc_names,
-                        "sizeBytes": post_bytes,
-                    })
+                manifest_items.append({
+                    "index": f"{seq_idx:03d}",
+                    "postId": r_item["postId"],
+                    "postUrl": r_item["postUrl"],
+                    "postType": r_item["postType"],
+                    "mediaCount": len(arc_names),
+                    "downloadStatus": r_item["downloadStatus"],
+                    "retryCount": r_item["retryCount"],
+                    "errorReason": r_item["errorReason"],
+                    "files": arc_names,
+                    "sizeBytes": post_bytes,
+                })
 
         os.replace(zip_temp_path, zip_path)
 
@@ -1502,17 +1699,35 @@ def run_download_pack(config_path: Path) -> dict:
             "message": f"Gagal membuat atau memverifikasi file ZIP: {exc}",
         }
     finally:
-        # Guarantee raw media folder is 100% wiped
         shutil.rmtree(temp_raw_root, ignore_errors=True)
 
     t_zip = round(time.perf_counter() - t_zip_start, 2)
     t_total = round(time.perf_counter() - t_start, 2)
     zip_size = zip_path.stat().st_size
 
+    manifest_summary = {
+        "discoveredTotal": total_posts,
+        "discoveredVideos": discovered_videos,
+        "discoveredPhotos": discovered_photos,
+        "discoveredCarousels": discovered_carousels,
+        "completed": completed_posts,
+        "failed": failed_posts,
+        "totalRetries": retrying_count,
+        "zipMediaCount": len(zip_entries),
+        "items": manifest_items,
+    }
+
     emit_progress({
         "status": "uploading_artifact",
         "totalPosts": total_posts,
         "processedPosts": processed_posts,
+        "completedPosts": completed_posts,
+        "failedPosts": failed_posts,
+        "retryingCount": retrying_count,
+        "discoveredPosts": total_posts,
+        "discoveredVideos": discovered_videos,
+        "discoveredPhotos": discovered_photos,
+        "discoveredCarousels": discovered_carousels,
         "downloadedFiles": downloaded_files,
         "failedFiles": failed_files,
         "progress": 97,
@@ -1529,11 +1744,18 @@ def run_download_pack(config_path: Path) -> dict:
         "zipEntries": zip_entries,
         "totalPosts": total_posts,
         "processedPosts": processed_posts,
+        "completedPosts": completed_posts,
+        "failedPosts": failed_posts,
+        "retryingCount": retrying_count,
+        "discoveredVideos": discovered_videos,
+        "discoveredPhotos": discovered_photos,
+        "discoveredCarousels": discovered_carousels,
         "downloadedFiles": downloaded_files,
         "failedFiles": failed_files,
         "videosDownloaded": videos_downloaded,
         "photosDownloaded": photos_downloaded,
         "totalMediaBytes": total_media_bytes,
+        "manifest": manifest_summary,
         "timing": {
             "scan": t_scan,
             "download": t_download,

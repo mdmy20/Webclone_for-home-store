@@ -54,11 +54,13 @@ html[data-theme="obsidian"] {
 html,
 body {
   min-height: 100%;
-  background-color: var(--bg-primary);
+  background: #060914 url('/assets/liquid-glass-bg.png') no-repeat center center fixed;
+  background-size: cover;
   color: var(--text-primary);
-  font-family: var(--font-sans);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Pro", "Helvetica Neue", Helvetica, Arial, sans-serif;
   font-size: 16px;
   line-height: 1.5;
+  letter-spacing: -0.012em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
@@ -2353,4 +2355,241 @@ html[data-theme="light"] .glass-main-card .platform-btn.active {
   background: #0b1020;
   color: #ffffff;
   border-color: #0b1020;
+}
+
+/* ==========================================================================
+   Apple Liquid Glass Button & Neon Pulse Glass Sweep Effects
+   ========================================================================== */
+
+.btn-glass {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(14px) saturate(190%);
+  -webkit-backdrop-filter: blur(14px) saturate(190%);
+  color: #ffffff;
+  padding: 12px 32px;
+  border-radius: 50px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.btn-glass:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 8px 30px rgba(0, 220, 255, 0.25), 0 2px 10px rgba(255, 255, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  transform: translateY(-1px);
+}
+
+/* Animasi Denyut (Pulse) saat tombol aktif/menganalisis */
+.btn-glass.is-analyzing,
+.btn-primary.is-analyzing,
+.analyze-btn.is-analyzing,
+button[disabled].is-analyzing {
+  pointer-events: none; /* Cegah klik ganda */
+  animation: neon-pulse 1.5s infinite;
+}
+
+/* Efek Sapuan Cahaya Kaca (Glass Sweep) */
+.btn-glass.is-analyzing::after,
+.btn-primary.is-analyzing::after,
+.analyze-btn.is-analyzing::after,
+button[disabled].is-analyzing::after {
+  content: "";
+  position: absolute;
+  top: 0; 
+  left: -100%;
+  width: 50%; 
+  height: 100%;
+  background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: skewX(-25deg);
+  animation: glass-sweep 1.2s infinite;
+}
+
+@keyframes glass-sweep {
+  0% { left: -100%; }
+  100% { left: 200%; }
+}
+
+@keyframes neon-pulse {
+  0% {
+    box-shadow: 0 0 10px rgba(0, 255, 255, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 26px rgba(0, 255, 255, 0.75), 0 0 16px rgba(255, 0, 255, 0.5);
+    border-color: rgba(0, 255, 255, 0.6);
+  }
+  100% {
+    box-shadow: 0 0 10px rgba(0, 255, 255, 0.35);
+  }
+}
+
+/* Pack Metrics Grid */
+.pack-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+/* Manifest & Audit Report Styles */
+.manifest-report-container {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 16px;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.manifest-summary-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.manifest-card {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.manifest-card-num {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.manifest-card-lbl {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(235, 240, 255, 0.65);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-top: 2px;
+}
+
+.manifest-card.success .manifest-card-num {
+  color: #34d399;
+}
+
+.manifest-card.failed .manifest-card-num {
+  color: #fb7185;
+}
+
+.manifest-card.highlight {
+  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.manifest-card.highlight .manifest-card-num {
+  color: #38bdf8;
+}
+
+.manifest-table-wrapper {
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.manifest-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: left;
+}
+
+.manifest-table th {
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(235, 240, 255, 0.7);
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  position: sticky;
+  top: 0;
+  backdrop-filter: blur(10px);
+}
+
+.manifest-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.manifest-table tr:hover td {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.manifest-table a {
+  color: #38bdf8;
+  text-decoration: none;
+}
+
+.manifest-table a:hover {
+  text-decoration: underline;
+}
+
+.type-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.type-pill.video {
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.3);
+  background: rgba(96, 165, 250, 0.1);
+}
+
+.type-pill.photo,
+.type-pill.carousel {
+  color: #f472b6;
+  border-color: rgba(244, 114, 182, 0.3);
+  background: rgba(244, 114, 182, 0.1);
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.status-pill.success {
+  color: #34d399;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.3);
+}
+
+.status-pill.failed {
+  color: #fb7185;
+  background: rgba(251, 113, 133, 0.12);
+  border: 1px solid rgba(251, 113, 133, 0.3);
+}
+
+.manifest-reason {
+  color: rgba(235, 240, 255, 0.6);
+  font-size: 12px;
 }
