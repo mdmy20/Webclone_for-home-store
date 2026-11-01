@@ -106,9 +106,9 @@ const config = {
 
   // TikTok Account Media Pack (tt-dlp)
   tiktokAccountEngine: str('TIKTOK_ACCOUNT_ENGINE', 'tt-dlp'),
-  tiktokAccountTimeoutSec: int('TIKTOK_ACCOUNT_TIMEOUT', 1800),
-  tiktokAccountTimeoutMs: int('TIKTOK_ACCOUNT_TIMEOUT', 1800) * 1000,
-  tiktokAccountMaxPosts: int('TIKTOK_ACCOUNT_MAX_POSTS', 5000),
+  tiktokAccountTimeoutSec: int('TIKTOK_ACCOUNT_TIMEOUT', 7200),
+  tiktokAccountTimeoutMs: int('TIKTOK_ACCOUNT_TIMEOUT', 7200) * 1000,
+  tiktokAccountMaxPosts: int('TIKTOK_ACCOUNT_MAX_POSTS', 10000),
   tiktokAccountStorageDir: resolvePath(str('TIKTOK_ACCOUNT_STORAGE', './storage/account-packs')),
 
   // Security

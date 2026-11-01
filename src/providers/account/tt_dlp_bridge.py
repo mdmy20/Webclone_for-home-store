@@ -19,6 +19,7 @@ import random
 import secrets
 import shutil
 import string
+import subprocess
 import sys
 import tempfile
 import threading
@@ -374,6 +375,33 @@ def normalize_raw_post_entry(
 
     thumb = extract_best_thumbnail(raw_item, item)
 
+    image_post = (
+        raw_item.get("imagePost")
+        or raw_item.get("imagePostInfo")
+        or raw_item.get("image_post_info")
+    )
+    live_photo_urls: list[list[str]] = []
+    if isinstance(image_post, dict):
+        images_list = image_post.get("images") or []
+        for img_entry in images_list:
+            m_urls: list[str] = []
+            if isinstance(img_entry, dict):
+                m_vid = (
+                    img_entry.get("video")
+                    or img_entry.get("livePhoto")
+                    or img_entry.get("motionVideo")
+                    or img_entry.get("companionVideo")
+                    or img_entry.get("motion_video")
+                )
+                if isinstance(m_vid, dict):
+                    m_urls = list(
+                        TikTokClient._address_urls(m_vid)
+                        or TikTokClient._address_urls(m_vid.get("playAddr") or m_vid.get("play_addr") or {})
+                    )
+                elif isinstance(m_vid, str) and m_vid.startswith("http"):
+                    m_urls = [m_vid]
+            live_photo_urls.append(m_urls)
+
     return {
         "id": item.post_id,
         "postId": item.post_id,
@@ -386,6 +414,7 @@ def normalize_raw_post_entry(
         "thumbnailUrl": thumb,
         "videoUrls": list(item.video_urls),
         "imageUrls": [list(group) for group in item.image_urls],
+        "livePhotoUrls": live_photo_urls,
         "stats": {
             "views": _stat_int("playCount"),
             "likes": _stat_int("diggCount"),
@@ -1333,6 +1362,45 @@ def download_photo_slide_with_fallbacks(
     return False, None, 0, "Photo slide download failed", retries
 
 
+def download_live_motion_with_fallbacks(
+    client: TikTokClient,
+    candidate_urls: list[str],
+    destination: Path,
+    *,
+    post_id: str,
+    username: str,
+    slide_idx: int,
+    referer: str,
+) -> tuple[bool, Path | None, int, str, int]:
+    """
+    Download companion Live Photo motion video (.mp4) for a given slide.
+    Validates integrity with validate_media_file(..., "video").
+    Returns (success, final_path, size_bytes, error_msg, retries).
+    """
+    retries = 0
+    if candidate_urls:
+        ok, final_path, fsize, _ = download_single_stream(
+            client,
+            candidate_urls,
+            destination,
+            referer=referer,
+            expected_kind="video",
+        )
+        if ok and final_path and final_path.is_file():
+            is_valid, _ = validate_media_file(final_path, "video")
+            if is_valid:
+                return True, final_path, fsize, "", retries
+            try:
+                final_path.unlink()
+            except OSError:
+                pass
+            retries += 1
+        elif not ok:
+            retries += 1
+
+    return False, None, 0, "No motion video available for this slide", retries
+
+
 def run_download_pack(config_path: Path) -> dict:
     t_start = time.perf_counter()
     try:
@@ -1351,9 +1419,9 @@ def run_download_pack(config_path: Path) -> dict:
     selected_ids = [str(x).strip() for x in (cfg.get("selectedPostIds") or []) if str(x).strip()]
     storage_dir = Path(cfg.get("storageDir") or (Path(tempfile.gettempdir()) / "mdy-account-packs")).resolve()
     job_dir = Path(cfg.get("jobDir") or (storage_dir / "jobs" / random_id8())).resolve()
-    max_posts = int(cfg.get("maxPosts") or 5000)
-    max_zip_bytes = int(cfg.get("maxZipBytes") or (2 * 1024 * 1024 * 1024))
-    concurrency = max(1, min(5, int(cfg.get("concurrency") or 4)))
+    max_posts = int(cfg.get("maxPosts") or 10000)
+    max_zip_bytes = int(cfg.get("maxZipBytes") or (20 * 1024 * 1024 * 1024))
+    concurrency = max(1, min(6, int(cfg.get("concurrency") or 4)))
 
     emit_progress({
         "status": "scanning_profile",
@@ -1553,13 +1621,101 @@ def run_download_pack(config_path: Path) -> dict:
         "stageText": f"Downloading: 0/{total_posts} | Completed: 0 | Failed: 0 | Retrying: 0",
     })
 
-    temp_raw_root = Path(tempfile.mkdtemp(prefix=f"mdy_raw_{canonical_username}_"))
+    media_dir = job_dir / "media"
+    downloads_dir = job_dir / "downloads"
+    manifest_file = job_dir / "manifest.json"
+    media_dir.mkdir(parents=True, exist_ok=True)
+    downloads_dir.mkdir(parents=True, exist_ok=True)
     job_dir.mkdir(parents=True, exist_ok=True)
     referer = f"{ROOT}/@{canonical_username}"
 
+    # Load existing checkpoint if present (failure recovery)
+    checkpoint_results_by_id: dict[str, dict] = {}
+    if manifest_file.is_file():
+        try:
+            prev_mf_data = json.loads(manifest_file.read_text(encoding="utf-8"))
+            for itm in prev_mf_data.get("items", []):
+                pid = str(itm.get("postId") or "")
+                if pid and itm.get("downloadStatus") == "SUCCESS":
+                    verified_files = []
+                    all_files_ok = True
+                    for fname in itm.get("files", []):
+                        fpath = media_dir / fname
+                        if fpath.is_file() and fpath.stat().st_size > 0:
+                            kind = "video" if fname.endswith((".mp4", ".webm")) else "photo"
+                            ok_v, _ = validate_media_file(fpath, kind)
+                            if ok_v:
+                                verified_files.append((fname, fpath, fpath.stat().st_size))
+                            else:
+                                all_files_ok = False
+                                break
+                        else:
+                            all_files_ok = False
+                            break
+                    if all_files_ok and verified_files:
+                        checkpoint_results_by_id[pid] = {
+                            "postId": pid,
+                            "postUrl": itm.get("postUrl") or "",
+                            "postType": itm.get("postType") or "VIDEO",
+                            "mediaCount": len(verified_files),
+                            "downloadStatus": "SUCCESS",
+                            "retryCount": int(itm.get("retryCount") or 0),
+                            "errorReason": "",
+                            "caption": itm.get("caption") or "",
+                            "createdAt": itm.get("createdAt") or 0,
+                            "files": verified_files,
+                            "failed": 0,
+                        }
+        except Exception:
+            checkpoint_results_by_id = {}
+
+    manifest_save_lock = threading.Lock()
+
+    def _persist_manifest_checkpoint(current_results: dict[int, dict], total_target: int):
+        with manifest_save_lock:
+            manifest_items_list = []
+            for s_idx in sorted(current_results.keys()):
+                r = current_results[s_idx]
+                manifest_items_list.append({
+                    "index": f"{s_idx:03d}",
+                    "postId": r["postId"],
+                    "postUrl": r["postUrl"],
+                    "postType": r["postType"],
+                    "mediaCount": len(r["files"]),
+                    "downloadStatus": r["downloadStatus"],
+                    "retryCount": r.get("retryCount", 0),
+                    "errorReason": r.get("errorReason", ""),
+                    "files": [arc for arc, _, _ in r["files"]],
+                    "sizeBytes": sum(fsz for _, _, fsz in r["files"]),
+                })
+            payload = {
+                "jobId": str(cfg.get("jobId") or job_dir.name),
+                "username": canonical_username,
+                "totalPosts": total_target,
+                "completed": sum(1 for r in current_results.values() if r["downloadStatus"] == "SUCCESS"),
+                "failed": sum(1 for r in current_results.values() if r["downloadStatus"] != "SUCCESS"),
+                "items": manifest_items_list,
+                "updatedAt": int(time.time()),
+            }
+            tmp_manifest = manifest_file.with_suffix(".tmp")
+            try:
+                tmp_manifest.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp_manifest, manifest_file)
+            except Exception:
+                pass
+
     def _download_post_worker(seq_idx: int, post: dict) -> dict:
+        post_id = str(post.get("id") or "")
+        prefix = f"{seq_idx:03d}"
+
+        # Resume from checkpoint if already completed and files exist
+        if post_id in checkpoint_results_by_id:
+            cached_res = dict(checkpoint_results_by_id[post_id])
+            cached_res["idx"] = seq_idx
+            return cached_res
+
         worker_settings = Settings(
-            output=temp_raw_root,
+            output=media_dir,
             cookies=None,
             profile_store=storage_dir / "profiles.json",
             limit=0,
@@ -1570,15 +1726,13 @@ def run_download_pack(config_path: Path) -> dict:
             identify=False,
         )
         worker_client = FastTikTokClient(worker_settings)
-        post_id = str(post.get("id") or "")
         post_url = post.get("url") or f"https://www.tiktok.com/@{canonical_username}/video/{post_id}"
         classified_type = classify_post(post)
-        prefix = f"{seq_idx:03d}"
         total_retries = 0
 
         if classified_type == "VIDEO":
             video_urls = list(post.get("videoUrls") or [])
-            dest_base = temp_raw_root / f"{prefix}.mp4"
+            dest_base = media_dir / f"{prefix}.mp4"
 
             ok, final_path, fsize, err_msg, retries = download_video_stream_with_fallbacks(
                 worker_client,
@@ -1628,7 +1782,9 @@ def run_download_pack(config_path: Path) -> dict:
             }
 
         # Photo / Slideshow / Carousel post -> Flat root naming: 002-01.jpg, 002-02.jpg
+        # Live Photo companion motion video -> 002-01-live.mp4
         image_groups = [list(g) for g in (post.get("imageUrls") or []) if g]
+        live_groups = [list(g) for g in (post.get("livePhotoUrls") or []) if g]
         expected_count = max(len(image_groups), int(post.get("imageCount") or 1), 1)
         if len(image_groups) < expected_count and post_id:
             try:
@@ -1649,7 +1805,7 @@ def run_download_pack(config_path: Path) -> dict:
         slide_err = ""
         for slide_idx in range(1, total_slides + 1):
             urls = image_groups[slide_idx - 1] if slide_idx <= len(image_groups) else []
-            slide_dest = temp_raw_root / f"{prefix}-{slide_idx:02d}.jpg"
+            slide_dest = media_dir / f"{prefix}-{slide_idx:02d}.jpg"
             ok, final_path, fsize, s_err, retries = download_photo_slide_with_fallbacks(
                 worker_client,
                 urls,
@@ -1667,6 +1823,24 @@ def run_download_pack(config_path: Path) -> dict:
                 failed_slides += 1
                 if not slide_err:
                     slide_err = s_err
+
+            # Companion Live Photo motion video if available
+            live_urls = live_groups[slide_idx - 1] if slide_idx <= len(live_groups) else []
+            if live_urls:
+                live_dest = media_dir / f"{prefix}-{slide_idx:02d}-live.mp4"
+                ok_l, final_l, fsize_l, _, retries_l = download_live_motion_with_fallbacks(
+                    worker_client,
+                    live_urls,
+                    live_dest,
+                    post_id=post_id,
+                    username=canonical_username,
+                    slide_idx=slide_idx - 1,
+                    referer=referer,
+                )
+                total_retries += retries_l
+                if ok_l and final_l:
+                    arcname_l = f"{prefix}-{slide_idx:02d}-live{final_l.suffix}"
+                    saved_files.append((arcname_l, final_l, fsize_l))
 
         status = "SUCCESS" if len(saved_files) > 0 else "FAILED_AFTER_RETRIES"
         err_reason = "" if status == "SUCCESS" and failed_slides == 0 else (slide_err or f"{failed_slides} slide(s) failed")
@@ -1726,6 +1900,8 @@ def run_download_pack(config_path: Path) -> dict:
                     }
 
                 results_by_idx[seq_idx] = res_item
+                _persist_manifest_checkpoint(results_by_idx, total_posts)
+
                 processed_posts += 1
                 if res_item["downloadStatus"] == "SUCCESS":
                     completed_posts += 1
@@ -1764,7 +1940,8 @@ def run_download_pack(config_path: Path) -> dict:
                 })
 
                 if total_media_bytes > max_zip_bytes:
-                    shutil.rmtree(temp_raw_root, ignore_errors=True)
+                    shutil.rmtree(media_dir, ignore_errors=True)
+                    shutil.rmtree(downloads_dir, ignore_errors=True)
                     return {
                         "ok": False,
                         "errorCode": "STORAGE_LIMIT_EXCEEDED",
@@ -1802,6 +1979,7 @@ def run_download_pack(config_path: Path) -> dict:
         zip_filename = f"mdy.web.id-{canonical_username}-{zip_random}.zip"
         zip_path = job_dir / zip_filename
         zip_temp_path = job_dir / (zip_filename + ".part")
+        output_zip_alias = job_dir / "output.zip"
 
         manifest_items = []
         zip_entries = []
@@ -1845,6 +2023,20 @@ def run_download_pack(config_path: Path) -> dict:
 
         os.replace(zip_temp_path, zip_path)
 
+        # Create output.zip alias in job_dir as well
+        try:
+            if output_zip_alias.exists() or output_zip_alias.is_symlink():
+                output_zip_alias.unlink()
+            if hasattr(os, "link"):
+                try:
+                    os.link(zip_path, output_zip_alias)
+                except OSError:
+                    shutil.copy2(zip_path, output_zip_alias)
+            else:
+                shutil.copy2(zip_path, output_zip_alias)
+        except Exception:
+            pass
+
         # Verify Flat ZIP integrity before marking completed (NO profile.json allowed)
         if not zipfile.is_zipfile(zip_path):
             raise RuntimeError("Generated file is not a valid ZIP archive.")
@@ -1857,6 +2049,10 @@ def run_download_pack(config_path: Path) -> dict:
                 raise RuntimeError("profile.json must not be present in ZIP archive.")
             if len(names) < 1:
                 raise RuntimeError("ZIP archive is missing expected media entries.")
+
+        # Complete cleanup of temporary media and downloads directories
+        shutil.rmtree(media_dir, ignore_errors=True)
+        shutil.rmtree(downloads_dir, ignore_errors=True)
     except Exception as exc:
         try:
             if "zip_temp_path" in locals() and zip_temp_path.exists():
@@ -1869,7 +2065,8 @@ def run_download_pack(config_path: Path) -> dict:
             "message": f"Gagal membuat atau memverifikasi file ZIP: {exc}",
         }
     finally:
-        shutil.rmtree(temp_raw_root, ignore_errors=True)
+        shutil.rmtree(media_dir, ignore_errors=True)
+        shutil.rmtree(downloads_dir, ignore_errors=True)
 
     t_zip = round(time.perf_counter() - t_zip_start, 2)
     t_total = round(time.perf_counter() - t_start, 2)

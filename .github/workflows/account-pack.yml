@@ -17,9 +17,9 @@ on:
         default: "all"
         type: string
       limit:
-        description: "Post Limit (10, 25, 50, 100, all = every post)"
+        description: "Post Limit (0/all = every post, or specific number)"
         required: false
-        default: "25"
+        default: "0"
         type: string
       sort:
         description: "Sort Order (latest, oldest)"
@@ -41,7 +41,7 @@ permissions:
 jobs:
   pack-worker:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 120
     steps:
       - name: Cleanup expired MDY artifacts (fallback)
         env:
@@ -114,12 +114,12 @@ jobs:
           job_id = os.environ["INPUT_JOB_ID"].strip()
           username = os.environ["INPUT_USERNAME"].strip()
           media_type = os.environ.get("INPUT_MEDIA_TYPE", "all").strip() or "all"
-          limit_val = os.environ.get("INPUT_LIMIT", "25").strip() or "25"
+          limit_val = os.environ.get("INPUT_LIMIT", "0").strip() or "0"
           sort_val = os.environ.get("INPUT_SORT", "latest").strip() or "latest"
           raw_ids = os.environ.get("INPUT_SELECTED_IDS", "").strip()
           selected_ids = [x.strip() for x in raw_ids.split(",") if x.strip()]
 
-          tmp_base = pathlib.Path(f"/tmp/mdy-runner-{job_id}")
+          tmp_base = pathlib.Path(f"/tmp/account-pack/{job_id}")
           out_dir = tmp_base / "out"
           storage_dir = tmp_base / "state"
           out_dir.mkdir(parents=True, exist_ok=True)
@@ -135,7 +135,8 @@ jobs:
               "selectedPostIds": selected_ids,
               "storageDir": str(storage_dir),
               "jobDir": str(out_dir),
-              "maxPosts": 5000,
+              "maxPosts": 10000,
+              "maxZipBytes": 20 * 1024 * 1024 * 1024,
               "concurrency": 4
           }), encoding="utf-8")
 
@@ -162,7 +163,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mdy-pack-${{ inputs.job_id }}
-          path: /tmp/mdy-runner-${{ inputs.job_id }}/out/*.zip
+          path: /tmp/account-pack/${{ inputs.job_id }}/out/*.zip
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
@@ -170,4 +171,4 @@ jobs:
       - name: Destroy Temporary Runner Files
         if: ${{ always() && github.event_name == 'workflow_dispatch' }}
         run: |
-          rm -rf "/tmp/mdy-runner-${{ inputs.job_id }}"
+          rm -rf "/tmp/account-pack/${{ inputs.job_id }}"

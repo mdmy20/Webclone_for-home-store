@@ -168,7 +168,7 @@ function normalizeMediaType(rawType) {
   return 'all';
 }
 
-function normalizeLimit(rawLimit, maxPosts = config.tiktokAccountMaxPosts || 5000) {
+function normalizeLimit(rawLimit, maxPosts = config.tiktokAccountMaxPosts || 10000) {
   if (rawLimit === 'all' || rawLimit === '0' || rawLimit === 0 || rawLimit === undefined || rawLimit === null || rawLimit === '') {
     return 0; // 0 means all available up to maxPosts
   }
@@ -223,15 +223,15 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
     this.timeoutMs =
       options.timeoutMs ||
       config.tiktokAccountTimeoutMs ||
-      1800 * 1000;
+      7200 * 1000;
     this.maxPosts =
       options.maxPosts ||
       config.tiktokAccountMaxPosts ||
-      5000;
+      10000;
     this.maxZipBytes =
       options.maxZipBytes ||
       config.maxFileSize ||
-      2 * 1024 * 1024 * 1024;
+      20 * 1024 * 1024 * 1024;
     this.pythonBinOverride = options.pythonBin !== undefined ? options.pythonBin : null;
     this.bridgeScriptPath = options.bridgeScriptPath || BRIDGE_SCRIPT_PATH;
     this.thumbRegistry = options.thumbRegistry || savetikProvider.registry;
