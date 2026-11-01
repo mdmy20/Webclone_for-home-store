@@ -1512,7 +1512,7 @@
 
   const accountState = {
     mediaType: 'all',
-    limit: 25,
+    limit: 0,
     sort: 'latest',
     analyzedUsername: '',
     profile: null,

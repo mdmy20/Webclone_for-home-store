@@ -169,11 +169,11 @@ function normalizeMediaType(rawType) {
 }
 
 function normalizeLimit(rawLimit, maxPosts = config.tiktokAccountMaxPosts || 5000) {
-  if (rawLimit === 'all' || rawLimit === '0' || rawLimit === 0) {
+  if (rawLimit === 'all' || rawLimit === '0' || rawLimit === 0 || rawLimit === undefined || rawLimit === null || rawLimit === '') {
     return 0; // 0 means all available up to maxPosts
   }
-  const num = Number.parseInt(String(rawLimit || '25'), 10);
-  if (!Number.isFinite(num) || num <= 0) return 25;
+  const num = Number.parseInt(String(rawLimit || '0'), 10);
+  if (!Number.isFinite(num) || num <= 0) return 0;
   if (ALLOWED_LIMITS.has(num)) return Math.min(num, maxPosts);
   return Math.min(Math.max(1, num), maxPosts);
 }
@@ -472,7 +472,7 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
 
     const mediaType = normalizeMediaType(options.mediaType || options.type || 'all');
     const limit = normalizeLimit(
-      options.limit !== undefined ? options.limit : 25,
+      options.limit !== undefined ? options.limit : 0,
       this.maxPosts
     );
     const sort = normalizeSort(options.sort || 'latest');
@@ -620,7 +620,7 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
 
     const mediaType = normalizeMediaType(params.mediaType || params.type || 'all');
     const limit = normalizeLimit(
-      params.limit !== undefined ? params.limit : 25,
+      params.limit !== undefined ? params.limit : 0,
       this.maxPosts
     );
     const sort = normalizeSort(params.sort || 'latest');

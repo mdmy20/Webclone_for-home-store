@@ -698,7 +698,7 @@ function createAppServer(options = {}) {
     try {
       const result = await activeAccountProvider.analyzeAccount(username, {
         mediaType: body.mediaType || body.type || 'all',
-        limit: body.limit !== undefined ? body.limit : 25,
+        limit: body.limit !== undefined ? body.limit : 0,
         sort: body.sort || 'latest',
       });
       return sendJson(res, 200, result);
@@ -719,7 +719,7 @@ function createAppServer(options = {}) {
       const created = await activeAccountProvider.createPackJob({
         username: body.username || '',
         mediaType: body.mediaType || body.type || 'all',
-        limit: body.limit !== undefined ? body.limit : 25,
+        limit: body.limit !== undefined ? body.limit : 0,
         sort: body.sort || 'latest',
         selectedPostIds: Array.isArray(body.selectedPostIds) ? body.selectedPostIds : [],
         clientHash,

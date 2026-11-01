@@ -395,14 +395,124 @@ def normalize_raw_post_entry(
     }
 
 
+def normalize_ytdlp_post_entry(item: dict, canonical_username: str) -> dict:
+    pid = str(item.get("id") or "")
+    url = item.get("webpage_url") or item.get("url") or f"https://www.tiktok.com/@{canonical_username}/video/{pid}"
+    title = str(item.get("title") or item.get("description") or "").strip()
+    create_time = int(item.get("timestamp") or 0)
+    duration = int(item.get("duration") or 0)
+    thumbnails = item.get("thumbnails") or []
+    is_photo = False
+    thumb_url = ""
+    for th in thumbnails:
+        u = th.get("url") or ""
+        if "photomode" in u.lower() or "photomode" in str(th.get("id") or "").lower():
+            is_photo = True
+        if not thumb_url and u:
+            thumb_url = u
+    if duration == 0:
+        is_photo = True
+
+    return {
+        "id": pid,
+        "postId": pid,
+        "url": url,
+        "type": "photo" if is_photo else "video",
+        "mediaType": "photo" if is_photo else "video",
+        "caption": title,
+        "createdAt": create_time,
+        "duration": duration if not is_photo else 0,
+        "imageCount": 1 if is_photo else 0,
+        "thumbnailUrl": thumb_url,
+        "videoUrls": [],
+        "imageUrls": [],
+        "stats": {
+            "views": int(item.get("view_count") or 0),
+            "likes": int(item.get("like_count") or 0),
+            "comments": int(item.get("comment_count") or 0),
+            "shares": int(item.get("repost_count") or 0),
+        },
+    }
+
+
+def resolve_sec_uid_via_ytdlp(username: str) -> tuple[str, str, str]:
+    """
+    Fast probe to resolve sec_uid (channel_id), uploader, and channel name via yt-dlp.
+    Bypasses TikTok embed 503 overload-protect block.
+    Returns (sec_uid, uploader, channel_name).
+    """
+    env = dict(os.environ)
+    env.pop("PYTHONHOME", None)
+    cmd = [
+        sys.executable, "-m", "yt_dlp",
+        "--flat-playlist",
+        "--playlist-items", "1",
+        "--dump-json",
+        "--no-warnings",
+        f"https://www.tiktok.com/@{username}",
+    ]
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15, env=env)
+        for line in (proc.stdout or "").splitlines():
+            line = line.strip()
+            if line.startswith("{") and line.endswith("}"):
+                data = json.loads(line)
+                sec_uid = str(data.get("channel_id") or "")
+                uploader = str(data.get("uploader") or username)
+                channel_name = str(data.get("channel") or "")
+                if sec_uid:
+                    return sec_uid, uploader, channel_name
+    except Exception:
+        pass
+    return "", username, ""
+
+
+def discover_posts_via_ytdlp(target: str, canonical_username: str, seen_ids: set[str]) -> list[dict]:
+    """
+    Exhaustive profile post discovery using yt-dlp flat-playlist streaming.
+    Target can be 'tiktokuser:<sec_uid>' or 'https://www.tiktok.com/@username'.
+    Traverses TikTok feed until exhausted, completely bypassing embed/item_list blocks.
+    """
+    env = dict(os.environ)
+    env.pop("PYTHONHOME", None)
+    cmd = [
+        sys.executable, "-m", "yt_dlp",
+        "--flat-playlist",
+        "--dump-json",
+        "--no-warnings",
+        target,
+    ]
+    new_entries = []
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
+        for line in proc.stdout:
+            line = line.strip()
+            if not line or not line.startswith("{") or not line.endswith("}"):
+                continue
+            try:
+                item = json.loads(line)
+            except Exception:
+                continue
+            pid = str(item.get("id") or "")
+            if not pid or pid in seen_ids:
+                continue
+            seen_ids.add(pid)
+            entry = normalize_ytdlp_post_entry(item, canonical_username)
+            new_entries.append(entry)
+        proc.wait()
+    except Exception as exc:
+        sys.stderr.write(f"yt-dlp discovery error: {exc}\n")
+    return new_entries
+
+
 def resolve_profile_and_posts(
     raw_username: str,
     *,
     media_type: str = "all",
-    limit: int = 25,
+    limit: int = 0,
     sort: str = "latest",
     storage_dir: Path,
-    max_posts: int = 100,
+    max_posts: int = 10000,
     on_stage=None,
 ) -> dict:
     """
@@ -498,12 +608,23 @@ def resolve_profile_and_posts(
                 "errorCode": "ACCOUNT_PRIVATE",
                 "message": f"Akun TikTok @{username} bersifat privat.",
             }
-    elif not (cached_identity and cached_identity.sec_uid) and oembed.get("exists") is not True:
-        return {
-            "ok": False,
-            "errorCode": "SCRAPER_FAILED",
-            "message": str(creator_error or f"Gagal mengambil profil @{username}."),
-        }
+    elif not (cached_identity and cached_identity.sec_uid):
+        sec_probe, uploader_probe, ch_probe = resolve_sec_uid_via_ytdlp(username)
+        if sec_probe:
+            cached_identity = ProfileIdentity(
+                username=uploader_probe or username,
+                sec_uid=sec_probe,
+            )
+            try:
+                profile_store.update(cached_identity, requested_alias=username)
+            except Exception:
+                pass
+        elif oembed.get("exists") is not True:
+            return {
+                "ok": False,
+                "errorCode": "SCRAPER_FAILED",
+                "message": str(creator_error or f"Gagal mengambil profil @{username}."),
+            }
 
     identity = cached_identity or ProfileIdentity(username=username)
     if isinstance(user_info, dict):
@@ -521,7 +642,22 @@ def resolve_profile_and_posts(
     if not isinstance(recent_list, list):
         recent_list = []
 
-    # Resolve sec_uid from a recent post embed if not yet known
+    # Resolve sec_uid from yt-dlp probe or recent post embed if not yet known
+    if not identity.sec_uid:
+        sec_probe, uploader_probe, ch_probe = resolve_sec_uid_via_ytdlp(username)
+        if sec_probe:
+            identity = ProfileIdentity(
+                username=uploader_probe or identity.username or username,
+                user_id=identity.user_id,
+                sec_uid=sec_probe,
+                directory=identity.directory,
+                aliases=identity.aliases,
+            )
+            try:
+                profile_store.update(identity, requested_alias=username)
+            except Exception:
+                pass
+
     if not identity.sec_uid and recent_list:
         for recent_raw in recent_list[:4]:
             if not isinstance(recent_raw, dict):
@@ -553,7 +689,7 @@ def resolve_profile_and_posts(
         on_stage("collecting_posts")
 
     profile_url = f"{ROOT}/@{identity.username or username}"
-    effective_max = max(1, min(int(max_posts or 100), 5000))
+    effective_max = max(1, min(int(max_posts or 10000), 20000))
     requested_limit = effective_max if (limit is None or int(limit) <= 0) else min(int(limit), effective_max)
     media_filter = str(media_type or "all").lower().strip()
     if media_filter not in ("all", "videos", "photos", "video", "photo"):
@@ -574,15 +710,21 @@ def resolve_profile_and_posts(
     seen_ids: set[str] = set()
     author_detail: dict = {}
     author_stats_detail: dict = {}
+    pagination_exhausted = False
+
+    print(f"Scanning profile: @{identity.username or username}")
+    sys.stdout.flush()
 
     if identity.sec_uid:
         cursor = int(time.time()) * 1000
         oldest_cursor = 1_472_706_000_000
         empty_pages = 0
         page_num = 0
-        max_pages = max(8, (effective_max // 12) + 6)
+        max_pages = 500  # Up to 15,000 posts
+        seen_cursors = set()
 
-        while cursor >= oldest_cursor and page_num < max_pages:
+        while cursor >= oldest_cursor and cursor not in seen_cursors and page_num < max_pages:
+            seen_cursors.add(cursor)
             page_num += 1
             params = client._profile_params(identity.sec_uid, cursor)
             try:
@@ -593,7 +735,8 @@ def resolve_profile_and_posts(
                     label="TikTok profile API",
                     retry_empty=True,
                 )
-            except TikTokError:
+            except TikTokError as exc:
+                sys.stderr.write(f"Page {page_num} API error: {exc}\n")
                 break
 
             raw_items = data.get("itemList") or []
@@ -628,15 +771,21 @@ def resolve_profile_and_posts(
                 if entry["createdAt"] > 0:
                     timestamps.append(entry["createdAt"])
 
+            print(f"Page {page_num}: {len(raw_items)} posts")
+            sys.stdout.flush()
+
             empty_pages = empty_pages + 1 if new_count == 0 else 0
 
-            # Stop early if sort == "latest" and limit > 0 and we already collected enough matching posts
+            # Stop early only if user explicitly requested a finite limit > 0 AND sort == "latest"
             matching_so_far = [e for e in ordered_entries if _matches_type(e)]
             if sort_order == "latest" and limit > 0 and len(matching_so_far) >= requested_limit:
                 break
             if len(ordered_entries) >= effective_max:
                 break
-            if not data.get("hasMorePrevious") or empty_pages >= 3:
+
+            has_more = bool(data.get("hasMorePrevious") or data.get("hasMore"))
+            if not has_more or empty_pages >= 3:
+                pagination_exhausted = True
                 break
 
             next_cursor = min(timestamps) * 1000 if timestamps else 0
@@ -644,7 +793,15 @@ def resolve_profile_and_posts(
                 next_cursor = cursor - 7 * 86_400_000
             cursor = next_cursor
 
-    # Fallback to creator embed videoList if item_list returned nothing
+    # Fallback to yt-dlp flat-playlist if item_list returned nothing or pagination wasn't exhausted
+    if not ordered_entries or not pagination_exhausted:
+        yt_target = f"tiktokuser:{identity.sec_uid}" if identity.sec_uid else f"https://www.tiktok.com/@{identity.username or username}"
+        extra_entries = discover_posts_via_ytdlp(yt_target, canonical_username=identity.username or username, seen_ids=seen_ids)
+        if extra_entries:
+            ordered_entries.extend(extra_entries)
+            pagination_exhausted = True
+
+    # Fallback to creator embed videoList if still nothing
     if not ordered_entries and recent_list:
         for raw_item in recent_list:
             if not isinstance(raw_item, dict):
@@ -678,6 +835,11 @@ def resolve_profile_and_posts(
             except TikTokError:
                 continue
 
+    yes_no = "YES" if pagination_exhausted else "NO"
+    print(f"Unique posts discovered: {len(seen_ids)}")
+    print(f"Pagination exhausted: {yes_no}")
+    sys.stdout.flush()
+
     if not ordered_entries:
         return {
             "ok": False,
@@ -691,7 +853,10 @@ def resolve_profile_and_posts(
     else:
         ordered_entries.sort(key=lambda e: (e["createdAt"] or 0, e["id"]), reverse=True)
 
-    filtered_entries = [e for e in ordered_entries if _matches_type(e)][:requested_limit]
+    if limit > 0:
+        filtered_entries = [e for e in ordered_entries if _matches_type(e)][:limit]
+    else:
+        filtered_entries = [e for e in ordered_entries if _matches_type(e)]
 
     uinfo = user_info if isinstance(user_info, dict) else {}
     followers = (
@@ -763,14 +928,10 @@ def resolve_profile_and_posts(
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{(identity.username or username).lower()}.json"
     try:
-        is_all_fetched = False
-        if limit <= 0:
-            is_all_fetched = True
-        elif 'data' in locals() and isinstance(data, dict):
-            is_all_fetched = not bool(data.get("hasMorePrevious"))
         cache_payload = {
             "cachedAt": int(time.time()),
-            "allFetched": is_all_fetched,
+            "allFetched": pagination_exhausted,
+            "paginationExhausted": pagination_exhausted,
             "profile": profile_data,
             "entries": ordered_entries,
         }
@@ -1248,14 +1409,23 @@ def run_download_pack(config_path: Path) -> dict:
             return True
 
         filtered = [e for e in cached_entries if _mtype(e)]
-        if limit <= 0 or len(filtered) >= limit:
+        if limit > 0 and len(filtered) >= limit:
             canonical_username = (cached_profile.get("username") or username).lstrip("@")
-            target_posts = filtered if limit <= 0 else filtered[:min(limit, max_posts)]
+            target_posts = filtered[:min(limit, max_posts)]
             resolved = {
                 "ok": True,
                 "username": canonical_username,
                 "profile": cached_profile,
                 "posts": target_posts,
+                "allEntries": cached_entries,
+            }
+        elif limit <= 0 and cached_data.get("allFetched") and cached_data.get("paginationExhausted") and len(filtered) > 50:
+            canonical_username = (cached_profile.get("username") or username).lstrip("@")
+            resolved = {
+                "ok": True,
+                "username": canonical_username,
+                "profile": cached_profile,
+                "posts": filtered[:max_posts],
                 "allEntries": cached_entries,
             }
 
@@ -1804,10 +1974,10 @@ def main() -> int:
         try:
             limit = int(sys.argv[4])
         except ValueError:
-            limit = 25
+            limit = 0
         sort = sys.argv[5]
         storage_dir = Path(sys.argv[6]).resolve()
-        max_posts = int(sys.argv[7]) if len(sys.argv) > 7 else 100
+        max_posts = int(sys.argv[7]) if len(sys.argv) > 7 else 10000
 
         res = resolve_profile_and_posts(
             username,
