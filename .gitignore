@@ -8,5 +8,8 @@ storage/
 *.db-shm
 *.db-wal
 *.log
+__pycache__/
+*.pyc
 .DS_Store
 Thumbs.db
+

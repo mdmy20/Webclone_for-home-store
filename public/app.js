@@ -1674,7 +1674,7 @@
 
     const selectedPostIds = useSelectedOnly
       ? Array.from(accountState.selectedIds)
-      : accountState.posts.map(p => String(p.id));
+      : [];
 
     if (useSelectedOnly && selectedPostIds.length === 0) {
       showAccountError('Pilih minimal 1 postingan untuk diunduh.');

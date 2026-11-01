@@ -520,9 +520,9 @@ def resolve_profile_and_posts(
 
             empty_pages = empty_pages + 1 if new_count == 0 else 0
 
-            # Stop early if sort == "latest" and we already collected enough matching posts
+            # Stop early if sort == "latest" and limit > 0 and we already collected enough matching posts
             matching_so_far = [e for e in ordered_entries if _matches_type(e)]
-            if sort_order == "latest" and len(matching_so_far) >= requested_limit and len(ordered_entries) >= min(15, effective_max):
+            if sort_order == "latest" and limit > 0 and len(matching_so_far) >= requested_limit:
                 break
             if len(ordered_entries) >= effective_max:
                 break
@@ -655,6 +655,7 @@ def resolve_profile_and_posts(
     try:
         cache_payload = {
             "cachedAt": int(time.time()),
+            "allFetched": bool(not data.get("hasMorePrevious")),
             "profile": profile_data,
             "entries": ordered_entries,
         }
@@ -743,6 +744,232 @@ def download_single_stream(
     return (False, None, 0, last_err)
 
 
+
+_TIKWM_CACHE: dict[str, dict] = {}
+_TIKWM_LOCK = threading.Lock()
+
+
+def fetch_tikwm_post_metadata(post_id: str, username: str) -> dict:
+    """
+    Fetch TikTok post metadata and direct stream URLs from TikWM API.
+    Caches results per post_id so multiple slide requests do not re-query.
+    """
+    with _TIKWM_LOCK:
+        if post_id in _TIKWM_CACHE:
+            return _TIKWM_CACHE[post_id]
+
+    target_url = f"https://www.tiktok.com/@{username}/video/{post_id}" if username else post_id
+    try:
+        data_bytes = urllib.parse.urlencode({
+            "url": target_url,
+            "count": 12,
+            "cursor": 0,
+            "web": 1,
+            "hd": 1,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://www.tikwm.com/api/",
+            data=data_bytes,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+                "Referer": "https://www.tikwm.com/",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            raw_body = resp.read().decode("utf-8")
+            payload = json.loads(raw_body)
+            if payload.get("code") == 0 and isinstance(payload.get("data"), dict):
+                data = payload["data"]
+                with _TIKWM_LOCK:
+                    _TIKWM_CACHE[post_id] = data
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def download_video_stream_with_fallbacks(
+    client: TikTokClient,
+    video_urls: list[str] | tuple[str, ...],
+    destination: Path,
+    *,
+    post_id: str,
+    username: str,
+    referer: str,
+) -> tuple[bool, Path | None, int, str]:
+    """
+    Download a TikTok video using multi-engine fallbacks:
+      1. Direct tt-dlp stream candidates.
+      2. TikWM API stream (hdplay/play).
+      3. yt-dlp native extraction.
+    Returns (success, final_path, size_bytes, error_msg).
+    """
+    # 1. Try candidate URLs from tt-dlp
+    if video_urls:
+        ok, final_path, fsize, _ = download_single_stream(
+            client,
+            video_urls,
+            destination,
+            referer=referer,
+            expected_kind="video",
+        )
+        if ok and final_path and final_path.is_file() and fsize > 1024:
+            return True, final_path, fsize, ""
+
+    # 2. Multi-engine Fallback A: TikWM
+    if post_id:
+        tikwm_data = fetch_tikwm_post_metadata(post_id, username)
+        if tikwm_data:
+            # Check if this post is actually a photo carousel
+            if not tikwm_data.get("play") and tikwm_data.get("images"):
+                return False, None, 0, "PHOTO_DISCOVERED"
+
+            play_path = (
+                tikwm_data.get("hdplay")
+                or tikwm_data.get("play")
+                or tikwm_data.get("wmplay")
+            )
+            if play_path:
+                full_url = f"https://www.tikwm.com{play_path}" if play_path.startswith("/") else play_path
+                temp_path = destination.with_name(destination.name + ".part")
+                try:
+                    dl_req = urllib.request.Request(
+                        full_url,
+                        headers={
+                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+                            "Referer": "https://www.tikwm.com/",
+                        },
+                    )
+                    with urllib.request.urlopen(dl_req, timeout=25) as resp:
+                        head = resp.read(16 * 1024)
+                        valid, real_ext, _ = detect_media_magic(head, resp.headers.get_content_type() or "")
+                        if valid and real_ext in ("mp4", "webm"):
+                            destination.parent.mkdir(parents=True, exist_ok=True)
+                            with temp_path.open("wb") as out_f:
+                                out_f.write(head)
+                                total_bytes = len(head)
+                                while True:
+                                    chunk = resp.read(256 * 1024)
+                                    if not chunk:
+                                        break
+                                    out_f.write(chunk)
+                                    total_bytes += len(chunk)
+                            final_target = destination.with_suffix(f".{real_ext}")
+                            if final_target.exists():
+                                try:
+                                    final_target.unlink()
+                                except OSError:
+                                    pass
+                            os.replace(temp_path, final_target)
+                            return True, final_target, total_bytes, ""
+                except Exception:
+                    try:
+                        temp_path.unlink()
+                    except FileNotFoundError:
+                        pass
+
+    # 3. Multi-engine Fallback B: yt-dlp
+    if post_id:
+        target_url = f"https://www.tiktok.com/@{username}/video/{post_id}" if username else f"https://www.tiktok.com/video/{post_id}"
+        out_tmpl = str(destination.with_suffix(".%(ext)s"))
+        env = dict(os.environ)
+        env.pop("PYTHONHOME", None)
+        try:
+            cmd = [
+                sys.executable, "-m", "yt_dlp",
+                "-f", "b/best",
+                "--no-playlist",
+                "--no-warnings",
+                "--retries", "2",
+                "--socket-timeout", "25",
+                "-o", out_tmpl,
+                "--", target_url,
+            ]
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45, env=env)
+            # Find produced media file
+            for cand in destination.parent.glob(f"{destination.stem}.*"):
+                if cand.suffix.lower() in (".mp4", ".webm", ".mkv") and cand.stat().st_size > 1024:
+                    with open(cand, "rb") as cf:
+                        head = cf.read(16 * 1024)
+                    valid, real_ext, _ = detect_media_magic(head, "video/mp4")
+                    if valid:
+                        return True, cand, cand.stat().st_size, ""
+        except Exception:
+            pass
+
+    return False, None, 0, "All video download engines exhausted"
+
+
+def download_photo_slide_with_fallbacks(
+    client: TikTokClient,
+    candidate_urls: list[str],
+    destination: Path,
+    *,
+    post_id: str,
+    username: str,
+    slide_idx: int,
+    referer: str,
+) -> tuple[bool, Path | None, int, str]:
+    """
+    Download a single photo slide with candidate URLs, falling back to TikWM.
+    """
+    if candidate_urls:
+        ok, final_path, fsize, _ = download_single_stream(
+            client,
+            candidate_urls,
+            destination,
+            referer=referer,
+            expected_kind="photo",
+        )
+        if ok and final_path and final_path.is_file() and fsize > 100:
+            return True, final_path, fsize, ""
+
+    # Fallback to TikWM images
+    if post_id:
+        tikwm_data = fetch_tikwm_post_metadata(post_id, username)
+        images = tikwm_data.get("images") or []
+        if isinstance(images, list) and slide_idx < len(images):
+            img_url = images[slide_idx]
+            if img_url and str(img_url).startswith("http"):
+                temp_path = destination.with_name(destination.name + ".part")
+                try:
+                    dl_req = urllib.request.Request(
+                        img_url,
+                        headers={
+                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+                            "Referer": "https://www.tiktok.com/",
+                        },
+                    )
+                    with urllib.request.urlopen(dl_req, timeout=20) as resp:
+                        head = resp.read(16 * 1024)
+                        valid, real_ext, _ = detect_media_magic(head, resp.headers.get_content_type() or "")
+                        if valid and real_ext in ("jpg", "png", "webp", "gif"):
+                            destination.parent.mkdir(parents=True, exist_ok=True)
+                            with temp_path.open("wb") as out_f:
+                                out_f.write(head)
+                                total_bytes = len(head)
+                                while True:
+                                    chunk = resp.read(256 * 1024)
+                                    if not chunk:
+                                        break
+                                    out_f.write(chunk)
+                                    total_bytes += len(chunk)
+                            final_target = destination.with_suffix(f".{real_ext}")
+                            if final_target.exists():
+                                try:
+                                    final_target.unlink()
+                                except OSError:
+                                    pass
+                            os.replace(temp_path, final_target)
+                            return True, final_target, total_bytes, ""
+                except Exception:
+                    try:
+                        temp_path.unlink()
+                    except FileNotFoundError:
+                        pass
+
+    return False, None, 0, "Photo slide download failed"
+
 def run_download_pack(config_path: Path) -> dict:
     t_start = time.perf_counter()
     try:
@@ -785,7 +1012,10 @@ def run_download_pack(config_path: Path) -> dict:
             cached_data = json.loads(cache_file.read_text(encoding="utf-8"))
             if time.time() - int(cached_data.get("cachedAt") or 0) < 1800:
                 entries = list(cached_data.get("entries") or [])
-                if entries and len(entries) >= (limit if limit > 0 else 1):
+                is_all_requested = (limit <= 0)
+                cache_has_all = bool(cached_data.get("allFetched"))
+                cache_sufficient = (not is_all_requested and len(entries) >= limit) or (is_all_requested and cache_has_all)
+                if entries and cache_sufficient:
                     if sort == "oldest":
                         entries.sort(key=lambda e: (e.get("createdAt") or 0, e.get("id") or ""))
                     else:
@@ -929,42 +1159,21 @@ def run_download_pack(config_path: Path) -> dict:
 
         if post_type != "photo":
             video_urls = list(post.get("videoUrls") or [])
-            if not video_urls and post_id:
-                try:
-                    refreshed = worker_client.media_from_embed(post_id)
-                    video_urls = list(refreshed.video_urls)
-                except Exception:
-                    video_urls = []
-
             dest_base = temp_raw_root / f"{prefix}.mp4"
-            ok, final_path, fsize, _err = download_single_stream(
+            ok, final_path, fsize, err_msg = download_video_stream_with_fallbacks(
                 worker_client,
                 video_urls,
                 dest_base,
+                post_id=post_id,
+                username=canonical_username,
                 referer=referer,
-                expected_kind="video",
             )
-            if not ok and post_id:
-                try:
-                    refreshed = worker_client.media_from_embed(post_id)
-                    if refreshed.is_photo and refreshed.image_urls:
-                        # Reclassified as photo carousel
-                        return _download_post_worker(seq_idx, {
-                            **post,
-                            "type": "photo",
-                            "imageCount": refreshed.image_count or len(refreshed.image_urls),
-                            "imageUrls": [list(g) for g in refreshed.image_urls],
-                        })
-                    elif refreshed.video_urls:
-                        ok, final_path, fsize, _err = download_single_stream(
-                            worker_client,
-                            list(refreshed.video_urls),
-                            dest_base,
-                            referer=referer,
-                            expected_kind="video",
-                        )
-                except Exception:
-                    pass
+
+            if not ok and err_msg == "PHOTO_DISCOVERED":
+                return _download_post_worker(seq_idx, {
+                    **post,
+                    "type": "photo",
+                })
 
             if ok and final_path:
                 arcname = f"{prefix}{final_path.suffix}"
@@ -998,40 +1207,31 @@ def run_download_pack(config_path: Path) -> dict:
             except Exception:
                 pass
 
+        if not image_groups and post_id:
+            tikwm_data = fetch_tikwm_post_metadata(post_id, canonical_username)
+            if tikwm_data.get("images"):
+                image_groups = [[u] for u in tikwm_data["images"] if u]
+
         saved_files = []
         failed_slides = 0
-        for slide_idx in range(1, len(image_groups) + 1):
-            urls = image_groups[slide_idx - 1]
+        total_slides = max(len(image_groups), 1)
+        for slide_idx in range(1, total_slides + 1):
+            urls = image_groups[slide_idx - 1] if slide_idx <= len(image_groups) else []
             slide_dest = temp_raw_root / f"{prefix}-{slide_idx:02d}.jpg"
-            ok, final_path, fsize, _err = download_single_stream(
+            ok, final_path, fsize, _err = download_photo_slide_with_fallbacks(
                 worker_client,
                 urls,
                 slide_dest,
+                post_id=post_id,
+                username=canonical_username,
+                slide_idx=slide_idx - 1,
                 referer=referer,
-                expected_kind="photo",
             )
-            if not ok and post_id:
-                try:
-                    refreshed = worker_client.media_from_embed(post_id)
-                    if slide_idx <= len(refreshed.image_urls):
-                        ok, final_path, fsize, _err = download_single_stream(
-                            worker_client,
-                            list(refreshed.image_urls[slide_idx - 1]),
-                            slide_dest,
-                            referer=referer,
-                            expected_kind="photo",
-                        )
-                except Exception:
-                    pass
-
             if ok and final_path:
                 arcname = f"{prefix}-{slide_idx:02d}{final_path.suffix}"
                 saved_files.append((arcname, final_path, fsize))
             else:
                 failed_slides += 1
-
-        if not image_groups:
-            failed_slides += 1
 
         return {
             "idx": seq_idx,
