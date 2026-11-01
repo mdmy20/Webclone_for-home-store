@@ -534,6 +534,289 @@ def discover_posts_via_ytdlp(target: str, canonical_username: str, seen_ids: set
     return new_entries
 
 
+def atomic_write_manifest(manifest_path: Path, manifest_data: dict) -> None:
+    """
+    Atomically write manifest.json via temporary file + fsync + os.replace.
+    Ensures crash-resilience with zero chance of partially written or corrupted JSON.
+    """
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_file = manifest_path.with_name(f"{manifest_path.name}.tmp.{secrets.token_hex(4)}")
+    try:
+        content = json.dumps(manifest_data, indent=2, ensure_ascii=False)
+        with open(temp_file, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except (OSError, AttributeError):
+                pass
+        os.replace(temp_file, manifest_path)
+    except Exception:
+        try:
+            if temp_file.exists():
+                temp_file.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def merge_post_entries(base_entries: list[dict], incoming_entries: list[dict]) -> list[dict]:
+    """
+    Merge incoming entries into base entries without losing any discovered posts.
+    Primary identity: postId / id.
+    When a post is discovered by multiple providers, fields are enriched and merged:
+      - Preserve non-empty caption
+      - Union videoUrls
+      - Union imageUrls
+      - Union livePhotoUrls
+      - Take highest views/likes/comments/shares
+      - Keep earliest valid createdAt and longest duration
+    New items are appended, preserving chronological/discovery order.
+    """
+    by_id: dict[str, dict] = {}
+    ordered_ids: list[str] = []
+
+    for entry in base_entries:
+        pid = str(entry.get("id") or entry.get("postId") or "").strip()
+        if not pid:
+            continue
+        if pid not in by_id:
+            by_id[pid] = dict(entry)
+            ordered_ids.append(pid)
+
+    for incoming in incoming_entries:
+        pid = str(incoming.get("id") or incoming.get("postId") or "").strip()
+        if not pid:
+            continue
+        if pid not in by_id:
+            by_id[pid] = dict(incoming)
+            ordered_ids.append(pid)
+        else:
+            existing = by_id[pid]
+            if not existing.get("caption") and incoming.get("caption"):
+                existing["caption"] = incoming["caption"]
+            if not existing.get("thumbnailUrl") and incoming.get("thumbnailUrl"):
+                existing["thumbnailUrl"] = incoming["thumbnailUrl"]
+            if not existing.get("createdAt") and incoming.get("createdAt"):
+                existing["createdAt"] = incoming["createdAt"]
+            if not existing.get("duration") and incoming.get("duration"):
+                existing["duration"] = incoming["duration"]
+
+            # Merge videoUrls
+            e_vids = list(existing.get("videoUrls") or [])
+            for u in incoming.get("videoUrls") or []:
+                if u and u not in e_vids:
+                    e_vids.append(u)
+            existing["videoUrls"] = e_vids
+
+            # Merge imageUrls
+            e_imgs = [list(g) for g in (existing.get("imageUrls") or [])]
+            i_imgs = [list(g) for g in (incoming.get("imageUrls") or [])]
+            if len(i_imgs) > len(e_imgs):
+                existing["imageUrls"] = i_imgs
+                existing["imageCount"] = max(existing.get("imageCount", 0), len(i_imgs))
+            elif i_imgs:
+                for idx_g, group in enumerate(i_imgs):
+                    if idx_g < len(e_imgs):
+                        for u in group:
+                            if u and u not in e_imgs[idx_g]:
+                                e_imgs[idx_g].append(u)
+                existing["imageUrls"] = e_imgs
+
+            # Merge livePhotoUrls
+            e_live = [list(g) for g in (existing.get("livePhotoUrls") or [])]
+            i_live = [list(g) for g in (incoming.get("livePhotoUrls") or [])]
+            if len(i_live) > len(e_live):
+                existing["livePhotoUrls"] = i_live
+            elif i_live:
+                for idx_g, group in enumerate(i_live):
+                    if idx_g < len(e_live):
+                        for u in group:
+                            if u and u not in e_live[idx_g]:
+                                e_live[idx_g].append(u)
+                existing["livePhotoUrls"] = e_live
+
+            # Merge stats
+            e_stats = dict(existing.get("stats") or {})
+            i_stats = dict(incoming.get("stats") or {})
+            for k in ("views", "likes", "comments", "shares"):
+                e_stats[k] = max(int(e_stats.get(k) or 0), int(i_stats.get(k) or 0))
+            existing["stats"] = e_stats
+
+    return [by_id[pid] for pid in ordered_ids]
+
+
+class TiktokApiDiscoveryProvider:
+    """
+    Adapter for sangzun-han/Tiktok-Api (https://github.com/sangzun-han/Tiktok-Api).
+    Functions as a dedicated discovery fallback:
+      username -> /tiktok/user/detail -> secUid -> /tiktok/user/posts -> cursor -> hasMore -> next cursor
+    Strictly distinguishes hasMore=False (actual feed end) from transient upstream errors
+    (HTTP 429, 403, 500, 502, 503, timeout, network failure), which trigger backoff retries.
+    """
+
+    def __init__(self, base_url: str | None = None, timeout: float = 15.0):
+        self.base_url = (base_url or os.environ.get("TIKTOK_API_BASE_URL", "")).rstrip("/")
+        self.timeout = timeout
+
+    def resolve_sec_uid(self, username: str) -> str:
+        if not self.base_url:
+            return ""
+        url = f"{self.base_url}/tiktok/user/detail?username={urllib.parse.quote(username)}"
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                user_info = data.get("userInfo") or data.get("user") or data.get("data") or {}
+                if isinstance(user_info, dict):
+                    user_obj = user_info.get("user") if isinstance(user_info.get("user"), dict) else user_info
+                    sec_uid = str(user_obj.get("secUid") or user_obj.get("sec_uid") or "")
+                    if sec_uid:
+                        return sec_uid
+        except Exception:
+            pass
+        return ""
+
+    def fetch_user_posts_page(self, sec_uid: str, cursor: int | str = 0, count: int = 35) -> dict:
+        if not self.base_url:
+            return {"ok": False, "itemList": [], "hasMore": False, "isTransientError": False, "error": "No base_url"}
+
+        url = f"{self.base_url}/tiktok/user/posts?secUid={urllib.parse.quote(str(sec_uid))}&cursor={cursor}&count={count}"
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+
+        last_error = ""
+        for attempt in range(1, 4):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+                    item_list = data.get("itemList") or data.get("items") or data.get("list") or []
+                    next_cursor = data.get("cursor") or data.get("nextCursor") or data.get("maxCursor") or 0
+                    has_more = bool(data.get("hasMore") or data.get("has_more"))
+                    return {
+                        "ok": True,
+                        "itemList": item_list if isinstance(item_list, list) else [],
+                        "cursor": next_cursor,
+                        "hasMore": has_more,
+                        "isTransientError": False,
+                        "error": "",
+                    }
+            except urllib.error.HTTPError as exc:
+                code = exc.code
+                last_error = f"HTTP {code}"
+                if code in (429, 403, 500, 502, 503, 504):
+                    time.sleep(1.0 * attempt)
+                    continue
+                return {"ok": False, "itemList": [], "hasMore": False, "isTransientError": False, "error": last_error}
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                last_error = str(exc)
+                time.sleep(1.0 * attempt)
+                continue
+
+        return {
+            "ok": False,
+            "itemList": [],
+            "hasMore": False,
+            "isTransientError": True,
+            "error": last_error or "Network/timeout failure",
+        }
+
+    def discover_posts(self, username: str, sec_uid: str = "", max_posts: int = 10000) -> tuple[list[dict], bool]:
+        if not sec_uid:
+            sec_uid = self.resolve_sec_uid(username)
+        if not sec_uid:
+            return [], False
+
+        entries: list[dict] = []
+        seen_ids: set[str] = set()
+        cursor = 0
+        page = 0
+        pagination_exhausted = False
+
+        while page < 500 and len(entries) < max_posts:
+            page += 1
+            res = self.fetch_user_posts_page(sec_uid, cursor=cursor, count=35)
+            if not res["ok"]:
+                break
+
+            items = res.get("itemList") or []
+            new_in_page = 0
+            for itm in items:
+                if not isinstance(itm, dict):
+                    continue
+                pid = str(itm.get("id") or itm.get("item_id") or itm.get("aweme_id") or "")
+                if not pid or pid in seen_ids:
+                    continue
+                seen_ids.add(pid)
+                new_in_page += 1
+
+                desc = str(itm.get("desc") or itm.get("title") or "")
+                create_time = int(itm.get("createTime") or itm.get("create_time") or 0)
+                video_obj = itm.get("video") if isinstance(itm.get("video"), dict) else {}
+                duration = int(video_obj.get("duration") or 0)
+
+                img_post = itm.get("imagePostInfo") or itm.get("image_post_info")
+                is_photo = bool(img_post or not duration)
+                img_urls = []
+                live_urls = []
+                if isinstance(img_post, dict):
+                    for img in img_post.get("images") or []:
+                        if isinstance(img, dict):
+                            u_list = (img.get("displayImage") or {}).get("urlList") or img.get("imageURL", {}).get("urlList") or []
+                            if u_list:
+                                img_urls.append(list(u_list))
+                            m_vid = img.get("video") or img.get("livePhoto")
+                            m_urls = (m_vid.get("playAddr") or {}).get("urlList") if isinstance(m_vid, dict) else []
+                            live_urls.append(list(m_urls) if m_urls else [])
+
+                v_urls = []
+                if not is_photo and video_obj:
+                    v_play = video_obj.get("playAddr") or video_obj.get("downloadAddr") or {}
+                    if isinstance(v_play, dict):
+                        v_urls = list(v_play.get("urlList") or [])
+                    elif isinstance(v_play, str):
+                        v_urls = [v_play]
+
+                thumb = ""
+                if video_obj:
+                    cov = video_obj.get("cover") or video_obj.get("originCover") or {}
+                    if isinstance(cov, dict):
+                        thumb = (cov.get("urlList") or [""])[0]
+                    elif isinstance(cov, str):
+                        thumb = cov
+
+                stats = itm.get("stats") or itm.get("statsV2") or {}
+                entries.append({
+                    "id": pid,
+                    "postId": pid,
+                    "type": "photo" if is_photo else "video",
+                    "mediaType": "photo" if is_photo else "video",
+                    "url": f"https://www.tiktok.com/@{username}/video/{pid}",
+                    "caption": desc,
+                    "createdAt": create_time,
+                    "duration": duration,
+                    "imageCount": len(img_urls) if is_photo else 0,
+                    "thumbnailUrl": thumb,
+                    "videoUrls": v_urls,
+                    "imageUrls": img_urls,
+                    "livePhotoUrls": live_urls,
+                    "stats": {
+                        "views": int(stats.get("playCount") or 0),
+                        "likes": int(stats.get("diggCount") or 0),
+                        "comments": int(stats.get("commentCount") or 0),
+                        "shares": int(stats.get("shareCount") or 0),
+                    },
+                })
+
+            if not res.get("hasMore") or new_in_page == 0:
+                pagination_exhausted = True
+                break
+
+            cursor = res.get("cursor") or (cursor + 35)
+
+        return entries, pagination_exhausted
+
+
 def resolve_profile_and_posts(
     raw_username: str,
     *,
@@ -822,25 +1105,40 @@ def resolve_profile_and_posts(
                 next_cursor = cursor - 7 * 86_400_000
             cursor = next_cursor
 
-    # Fallback to yt-dlp flat-playlist if item_list returned nothing or pagination wasn't exhausted
+    # Fallback 1: TiktokApiDiscoveryProvider (sangzun-han/Tiktok-Api)
+    if not ordered_entries or not pagination_exhausted:
+        api_provider = TiktokApiDiscoveryProvider()
+        if api_provider.base_url:
+            api_posts, api_exhausted = api_provider.discover_posts(
+                identity.username or username,
+                sec_uid=identity.sec_uid,
+                max_posts=requested_limit,
+            )
+            if api_posts:
+                ordered_entries = merge_post_entries(ordered_entries, api_posts)
+                if api_exhausted:
+                    pagination_exhausted = True
+
+    # Fallback 2: yt-dlp flat-playlist streaming
     if not ordered_entries or not pagination_exhausted:
         yt_target = f"tiktokuser:{identity.sec_uid}" if identity.sec_uid else f"https://www.tiktok.com/@{identity.username or username}"
-        extra_entries = discover_posts_via_ytdlp(yt_target, canonical_username=identity.username or username, seen_ids=seen_ids)
+        extra_entries = discover_posts_via_ytdlp(yt_target, canonical_username=identity.username or username, seen_ids=set())
         if extra_entries:
-            ordered_entries.extend(extra_entries)
+            ordered_entries = merge_post_entries(ordered_entries, extra_entries)
             pagination_exhausted = True
 
-    # Fallback to creator embed videoList if still nothing
+    # Fallback 3: Creator embed videoList if still nothing
     if not ordered_entries and recent_list:
+        embed_entries = []
         for raw_item in recent_list:
             if not isinstance(raw_item, dict):
                 continue
             pid = str(raw_item.get("id") or "")
-            if not pid or pid in seen_ids:
+            if not pid:
                 continue
             try:
                 embed_item = client.media_from_embed(pid)
-                entry = {
+                embed_entries.append({
                     "id": embed_item.post_id,
                     "postId": embed_item.post_id,
                     "type": "photo" if embed_item.is_photo else "video",
@@ -858,11 +1156,11 @@ def resolve_profile_and_posts(
                         "comments": 0,
                         "shares": 0,
                     },
-                }
-                seen_ids.add(pid)
-                ordered_entries.append(entry)
+                })
             except TikTokError:
                 continue
+        if embed_entries:
+            ordered_entries = merge_post_entries(ordered_entries, embed_entries)
 
     yes_no = "YES" if pagination_exhausted else "NO"
     print(f"Unique posts discovered: {len(seen_ids)}")
@@ -1674,35 +1972,65 @@ def run_download_pack(config_path: Path) -> dict:
     def _persist_manifest_checkpoint(current_results: dict[int, dict], total_target: int):
         with manifest_save_lock:
             manifest_items_list = []
-            for s_idx in sorted(current_results.keys()):
-                r = current_results[s_idx]
-                manifest_items_list.append({
-                    "index": f"{s_idx:03d}",
-                    "postId": r["postId"],
-                    "postUrl": r["postUrl"],
-                    "postType": r["postType"],
-                    "mediaCount": len(r["files"]),
-                    "downloadStatus": r["downloadStatus"],
-                    "retryCount": r.get("retryCount", 0),
-                    "errorReason": r.get("errorReason", ""),
-                    "files": [arc for arc, _, _ in r["files"]],
-                    "sizeBytes": sum(fsz for _, _, fsz in r["files"]),
-                })
+            for seq_idx, post in enumerate(target_posts, start=1):
+                pid = str(post.get("id") or post.get("postId") or "")
+                post_url = post.get("url") or f"https://www.tiktok.com/@{canonical_username}/video/{pid}"
+                classified_type = classify_post(post)
+                if seq_idx in current_results:
+                    r = current_results[seq_idx]
+                    manifest_items_list.append({
+                        "index": f"{seq_idx:03d}",
+                        "postId": r["postId"],
+                        "postUrl": r["postUrl"],
+                        "postType": r["postType"],
+                        "mediaCount": len(r["files"]),
+                        "downloadStatus": r["downloadStatus"],
+                        "retryCount": r.get("retryCount", 0),
+                        "errorReason": r.get("errorReason", ""),
+                        "files": [arc for arc, _, _ in r["files"]],
+                        "sizeBytes": sum(fsz for _, _, fsz in r["files"]),
+                    })
+                elif pid in checkpoint_results_by_id:
+                    cp = checkpoint_results_by_id[pid]
+                    manifest_items_list.append({
+                        "index": f"{seq_idx:03d}",
+                        "postId": pid,
+                        "postUrl": post_url,
+                        "postType": classified_type,
+                        "mediaCount": len(cp["files"]),
+                        "downloadStatus": "SUCCESS",
+                        "retryCount": cp.get("retryCount", 0),
+                        "errorReason": "",
+                        "files": [arc for arc, _, _ in cp["files"]],
+                        "sizeBytes": sum(fsz for _, _, fsz in cp["files"]),
+                    })
+                else:
+                    manifest_items_list.append({
+                        "index": f"{seq_idx:03d}",
+                        "postId": pid,
+                        "postUrl": post_url,
+                        "postType": classified_type,
+                        "mediaCount": 0,
+                        "downloadStatus": "QUEUED",
+                        "retryCount": 0,
+                        "errorReason": "",
+                        "files": [],
+                        "sizeBytes": 0,
+                    })
+
             payload = {
                 "jobId": str(cfg.get("jobId") or job_dir.name),
                 "username": canonical_username,
                 "totalPosts": total_target,
-                "completed": sum(1 for r in current_results.values() if r["downloadStatus"] == "SUCCESS"),
-                "failed": sum(1 for r in current_results.values() if r["downloadStatus"] != "SUCCESS"),
+                "completed": sum(1 for itm in manifest_items_list if itm["downloadStatus"] == "SUCCESS"),
+                "failed": sum(1 for itm in manifest_items_list if itm["downloadStatus"] == "FAILED_AFTER_RETRIES"),
                 "items": manifest_items_list,
                 "updatedAt": int(time.time()),
             }
-            tmp_manifest = manifest_file.with_suffix(".tmp")
-            try:
-                tmp_manifest.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-                os.replace(tmp_manifest, manifest_file)
-            except Exception:
-                pass
+            atomic_write_manifest(manifest_file, payload)
+
+    # Establish complete manifest as source of truth BEFORE downloading begins
+    _persist_manifest_checkpoint({}, total_posts)
 
     def _download_post_worker(seq_idx: int, post: dict) -> dict:
         post_id = str(post.get("id") or "")

@@ -1117,10 +1117,13 @@ class TikTokAccountProvider extends AccountDownloaderProvider {
   }
 }
 
+const { TiktokApiDiscoveryProvider } = require('./tiktok_api_provider');
+
 const accountProvider = new TikTokAccountProvider();
 
 module.exports = {
   TikTokAccountProvider,
+  TiktokApiDiscoveryProvider,
   accountProvider,
   normalizeAccountUsername,
   normalizeMediaType,
