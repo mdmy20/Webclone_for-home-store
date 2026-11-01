@@ -302,6 +302,100 @@ async function handleYouTubeAnalyze(rawUrl) {
   });
 }
 
+function pickImageExt(contentType = '', fallback = 'jpg') {
+  const ct = String(contentType).toLowerCase();
+  if (ct.includes('png')) return 'png';
+  if (ct.includes('webp')) return 'webp';
+  if (ct.includes('heic')) return 'heic';
+  if (ct.includes('jpeg') || ct.includes('jpg')) return 'jpg';
+  return fallback;
+}
+
+function buildTikTokPublicResponse(parsed, rawUrl) {
+  const streamFor = (u, k, q) =>
+    `/api/download/stream/${encodeStreamToken({ u, usr: parsed.username, k, q })}`;
+
+  const mp3Url = parsed.mp3Url ? streamFor(parsed.mp3Url, 'audio', 'mp3') : null;
+
+  if (parsed.type === 'photo' && parsed.photos.length > 0) {
+    const images = parsed.photos.map((u, idx) => streamFor(u, 'photo', `photo_${idx + 1}`));
+    // Prefer the first (JPEG) photo as thumbnail because the SaveTik cover is usually HEIC
+    const thumbnail = `/api/download/thumb/${encodeStreamToken({ u: parsed.photos[0] })}`;
+    return {
+      success: true,
+      provider: 'tiktok',
+      platform: 'tiktok',
+      username: parsed.username,
+      type: 'photo',
+      title: parsed.title || 'TikTok Photo',
+      thumbnail,
+      media: images,
+      images,
+      qualities: [],
+      audio: { available: Boolean(mp3Url), url: mp3Url },
+      downloadAllZip: '/api/download/zip',
+      downloads: {
+        images,
+        zip: '/api/download/zip',
+        ...(mp3Url ? { mp3: mp3Url } : {}),
+      },
+    };
+  }
+
+  const qualities = [];
+  const downloads = {};
+  if (parsed.hdUrl) {
+    const hdStream = streamFor(parsed.hdUrl, 'video', 'hd');
+    downloads.hd = hdStream;
+    qualities.push({
+      quality: 'hd',
+      label: 'HD',
+      resolution: 'No Watermark',
+      url: hdStream,
+      mimeType: 'video/mp4',
+      available: true,
+    });
+  }
+  if (parsed.normalUrl && parsed.normalUrl !== parsed.hdUrl) {
+    const sdStream = streamFor(parsed.normalUrl, 'video', 'sd');
+    downloads.normal = sdStream;
+    qualities.push({
+      quality: 'sd',
+      label: 'SD',
+      resolution: 'MP4',
+      url: sdStream,
+      mimeType: 'video/mp4',
+      available: true,
+    });
+  }
+  if (mp3Url) downloads.mp3 = mp3Url;
+
+  const proxiedThumb = parsed.thumbnail
+    ? `/api/download/thumb/${encodeStreamToken({ u: parsed.thumbnail })}`
+    : null;
+
+  return {
+    success: true,
+    provider: 'tiktok',
+    platform: 'tiktok',
+    username: parsed.username,
+    type: 'video',
+    title: parsed.title || 'TikTok Video',
+    thumbnail: proxiedThumb,
+    defaultQuality: qualities[0] ? qualities[0].quality : 'hd',
+    qualities,
+    media: qualities.map((q) => ({
+      label: q.label,
+      quality: q.quality,
+      resolution: q.resolution,
+      url: q.url,
+      mimeType: q.mimeType,
+    })),
+    audio: { available: Boolean(mp3Url), url: mp3Url },
+    downloads,
+  };
+}
+
 async function handleTikTokIndividualAnalyze(rawUrl) {
   const html = await fetchSaveTikWithRetry(rawUrl);
   const parsed = parseSaveTikHtml(html, rawUrl);
@@ -309,95 +403,73 @@ async function handleTikTokIndividualAnalyze(rawUrl) {
   if (!parsed.hdUrl && !parsed.normalUrl && parsed.photos.length === 0) {
     return errorResponse(404, 'TIKTOK_NO_MEDIA', 'Media Tidak Ditemukan', 'Media TikTok tidak ditemukan atau akun bersifat privat.');
   }
+  return jsonResponse(200, buildTikTokPublicResponse(parsed, rawUrl));
+}
 
-  const proxiedThumb = parsed.thumbnail
-    ? `/api/download/thumb/${encodeStreamToken({ u: parsed.thumbnail })}`
-    : '';
+// Stateless download for individual TikTok URLs: { url, quality, index }
+async function handleTikTokIndividualDownload(rawUrl, quality = 'hd', index = 0) {
+  const html = await fetchSaveTikWithRetry(rawUrl);
+  const parsed = parseSaveTikHtml(html, rawUrl);
+  const q = String(quality || 'hd').toLowerCase();
 
-  const downloads = {};
-  const formats = [];
-
-  if (parsed.type === 'photo' && parsed.photos.length > 0) {
-    downloads.photos = parsed.photos.map((u, idx) =>
-      `/api/download/stream/${encodeStreamToken({ u, usr: parsed.username, k: 'photo', q: `photo_${idx + 1}` })}`
-    );
-    formats.push({
-      id: 'photo_zip',
-      label: `All Photos (.ZIP) — ${parsed.photos.length} slides`,
-      quality: 'HD',
-      container: 'zip',
-      type: 'photo',
-      url: '/api/download/zip',
-    });
-  }
-
-  if (parsed.hdUrl) {
-    const hdStream = `/api/download/stream/${encodeStreamToken({ u: parsed.hdUrl, usr: parsed.username, k: 'video', q: 'hd' })}`;
-    downloads.hd = hdStream;
-    formats.push({
-      id: 'hd',
-      label: 'MP4 HD (No Watermark)',
-      quality: '1080p',
-      container: 'mp4',
-      type: 'video',
-      url: hdStream,
-    });
-  }
-
-  if (parsed.normalUrl) {
-    const normalStream = `/api/download/stream/${encodeStreamToken({ u: parsed.normalUrl, usr: parsed.username, k: 'video', q: 'normal' })}`;
-    downloads.normal = normalStream;
-    if (parsed.normalUrl !== parsed.hdUrl) {
-      formats.push({
-        id: 'normal',
-        label: 'MP4 Standard',
-        quality: '720p',
-        container: 'mp4',
-        type: 'video',
-        url: normalStream,
-      });
+  if (q === 'zip') {
+    if (!parsed.photos.length) {
+      return errorResponse(404, 'TIKTOK_NO_MEDIA', 'No Photos', 'Tidak ada foto ditemukan pada URL ini.');
     }
-  }
-
-  if (parsed.mp3Url) {
-    const mp3Stream = `/api/download/stream/${encodeStreamToken({ u: parsed.mp3Url, usr: parsed.username, k: 'audio', q: 'mp3' })}`;
-    downloads.mp3 = mp3Stream;
-    formats.push({
-      id: 'mp3',
-      label: 'Audio MP3',
-      quality: '128kbps',
-      container: 'mp3',
-      type: 'audio',
-      url: mp3Stream,
+    const files = await Promise.all(
+      parsed.photos.map(async (u, i) => {
+        const r = await fetch(u, { headers: { 'User-Agent': BROWSER_UA } });
+        const ext = pickImageExt(r.headers.get('content-type'));
+        return { name: `${String(i + 1).padStart(2, '0')}.${ext}`, data: new Uint8Array(await r.arrayBuffer()) };
+      })
+    );
+    const zipBytes = buildFlatZipBuffer(files);
+    const rnd = randomToken(8);
+    return new Response(zipBytes, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="mdy.web.id-${parsed.username}-${rnd}.zip"`,
+        'X-Display-Filename': `mdy.web.id/${parsed.username}/${rnd}.zip`,
+        'Cache-Control': 'private, no-store',
+      },
     });
   }
 
-  return jsonResponse(200, {
-    success: true,
-    platform: 'tiktok',
-    provider: 'savetik',
-    username: parsed.username,
-    type: parsed.type,
-    title: parsed.title,
-    thumbnail: proxiedThumb,
-    downloads,
-    photos: downloads.photos || [],
-    formats,
-    media: {
-      id: `tt_${randomToken(8)}`,
-      url: rawUrl,
-      title: parsed.title,
-      author: `@${parsed.username}`,
-      thumbnailUrl: proxiedThumb,
-      source: { id: 'tiktok', name: 'TikTok' },
-      type: parsed.type,
-      downloads,
-      photos: downloads.photos || [],
-      qualities: [
-        ...(downloads.hd ? [{ id: '1080', label: '1080p HD', height: 1080, available: true, directUrl: downloads.hd }] : []),
-        ...(downloads.normal ? [{ id: '720', label: '720p MP4', height: 720, available: true, directUrl: downloads.normal }] : []),
-        ...(downloads.mp3 ? [{ id: 'audio', label: 'MP3 Audio', height: 0, available: true, directUrl: downloads.mp3 }] : []),
-      ],
+  let target = '';
+  let kind = 'video';
+  let ext = 'mp4';
+  if (q === 'photo') {
+    target = parsed.photos[Math.max(0, Number(index) || 0)] || '';
+    kind = 'photo';
+    ext = 'jpg';
+  } else if (q === 'mp3' || q === 'audio') {
+    target = parsed.mp3Url;
+    kind = 'audio';
+    ext = 'mp3';
+  } else if (q === 'sd' || q === 'normal') {
+    target = parsed.normalUrl || parsed.hdUrl;
+  } else {
+    target = parsed.hdUrl || parsed.normalUrl;
+  }
+
+  if (!target) {
+    return errorResponse(404, 'QUALITY_UNAVAILABLE', 'Quality unavailable', 'Kualitas yang dipilih tidak tersedia untuk URL ini.');
+  }
+
+  const up = await fetch(target, { headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.tiktok.com/' } });
+  if (!up.ok) {
+    return errorResponse(502, 'PROVIDER_ERROR', 'Provider error', 'Unable to stream media right now.');
+  }
+  if (kind === 'photo') ext = pickImageExt(up.headers.get('content-type'));
+  const rnd = randomToken(8);
+  return new Response(up.body, {
+    status: 200,
+    headers: {
+      'Content-Type': up.headers.get('content-type') || 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="mdy.web.id-${parsed.username}-${rnd}.${ext}"`,
+      'X-Display-Filename': `mdy.web.id/${parsed.username}/${rnd}.${ext}`,
+      'Cache-Control': 'private, no-store',
     },
   });
 }
@@ -526,6 +598,17 @@ function normalizeEdgeUsername(rawInput) {
   return clean.toLowerCase();
 }
 
+const EDGE_MAX_POSTS = 5000;
+const EDGE_PAGE_SIZE = 35;
+const EDGE_MAX_PAGES = 40;
+
+// 0 / 'all' => every available post
+function parseEdgeLimit(raw) {
+  if (raw === 'all' || raw === 0 || raw === '0') return 0;
+  const n = Number.parseInt(String(raw ?? 25), 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, EDGE_MAX_POSTS) : 25;
+}
+
 async function resolveEdgeCreatorPosts(username, neededCount = 25, mediaType = 'all', sort = 'latest') {
   let secUid = KNOWN_SEC_UIDS[username] ? KNOWN_SEC_UIDS[username].secUid : null;
   let profileMeta = null;
@@ -581,9 +664,14 @@ async function resolveEdgeCreatorPosts(username, neededCount = 25, mediaType = '
   let cursor = Date.now();
   const seenIds = new Set();
   const allPosts = [];
-  const cap = Math.min(Math.max(Number(neededCount) || 25, 10), 100);
+  const wantAll = !(Number(neededCount) > 0);
+  const cap = wantAll ? EDGE_MAX_POSTS : Math.min(Number(neededCount), EDGE_MAX_POSTS);
+  // Oldest-first needs the complete timeline, so scan everything in that case
+  const scanAll = wantAll || sort === 'oldest';
+  const typeMatches = (p) =>
+    mediaType === 'videos' ? p.type === 'video' : mediaType === 'photos' ? p.type === 'photo' : true;
 
-  for (let page = 0; page < 8; page += 1) {
+  for (let page = 0; page < EDGE_MAX_PAGES; page += 1) {
     const qs = new URLSearchParams({
       aid: '1988',
       app_language: 'en',
@@ -595,7 +683,7 @@ async function resolveEdgeCreatorPosts(username, neededCount = 25, mediaType = '
       browser_version: '5.0 (Windows)',
       channel: 'tiktok_web',
       cookie_enabled: 'true',
-      count: '15',
+      count: String(EDGE_PAGE_SIZE),
       cursor: String(cursor),
       device_id: '7481029384710293847',
       device_platform: 'web_pc',
@@ -703,7 +791,8 @@ async function resolveEdgeCreatorPosts(username, neededCount = 25, mediaType = '
       });
     }
 
-    if (allPosts.length >= cap) break;
+    if (!scanAll && allPosts.filter(typeMatches).length >= cap) break;
+    if (allPosts.length >= EDGE_MAX_POSTS) break;
     const hasMore = Boolean(payload.hasMorePrevious || payload.hasMore);
     const nextCursor = Number(payload.cursor || 0);
     if (!hasMore || !nextCursor || nextCursor === cursor) break;
@@ -722,7 +811,7 @@ async function resolveEdgeCreatorPosts(username, neededCount = 25, mediaType = '
     return true;
   });
 
-  const limited = filtered.slice(0, cap);
+  const limited = wantAll ? filtered : filtered.slice(0, cap);
   const profile = profileMeta || {
     username,
     displayName: username,
@@ -834,7 +923,13 @@ export default {
           if (host.includes('youtube.com') || host === 'youtu.be') {
             return await handleYouTubeAnalyze(rawUrl);
           }
+          if (!/(^|\.)tiktok\.com$/.test(host)) {
+            return errorResponse(422, 'UNSUPPORTED_SOURCE', 'Sumber belum didukung', 'Saat ini baru TikTok dan YouTube yang didukung. Sumber lain segera hadir.');
+          }
         } catch (_) {}
+        if (pathname === '/api/download' && body.quality) {
+          return await handleTikTokIndividualDownload(rawUrl, body.quality, body.index);
+        }
         return await handleTikTokIndividualAnalyze(rawUrl);
       }
 
@@ -919,7 +1014,7 @@ export default {
           );
         }
         const mediaType = String(body.mediaType || body.type || 'all').toLowerCase();
-        const limit = body.limit === 'all' ? 100 : Number(body.limit || 25);
+        const limit = parseEdgeLimit(body.limit);
         const sort = String(body.sort || 'latest').toLowerCase();
 
         const res = await resolveEdgeCreatorPosts(uname, limit, mediaType, sort);
@@ -949,7 +1044,7 @@ export default {
           return errorResponse(400, 'INVALID_USERNAME', 'Invalid Username', 'Username TikTok tidak valid.');
         }
         const mediaType = String(body.mediaType || 'all').toLowerCase();
-        const limit = body.limit === 'all' ? 100 : Number(body.limit || 25);
+        const limit = parseEdgeLimit(body.limit);
         const sort = String(body.sort || 'latest').toLowerCase();
         const selectedPostIds = Array.isArray(body.selectedPostIds) ? body.selectedPostIds.map(String) : [];
 
@@ -1027,7 +1122,7 @@ export default {
         const uname = spec.u || 'tiktok';
         let cached = edgeProfileCache.get(uname);
         if (!cached || Date.now() - cached.timestamp > 600000) {
-          const fresh = await resolveEdgeCreatorPosts(uname, spec.l || 25, 'all', spec.s || 'latest');
+          const fresh = await resolveEdgeCreatorPosts(uname, spec.l > 0 ? spec.l : 0, 'all', spec.s || 'latest');
           if (!fresh.ok) {
             return errorResponse(fresh.status || 502, fresh.code, fresh.code, fresh.message);
           }
@@ -1041,7 +1136,7 @@ export default {
         } else {
           if (spec.m === 'videos') targetPosts = targetPosts.filter((p) => p.type === 'video');
           else if (spec.m === 'photos') targetPosts = targetPosts.filter((p) => p.type === 'photo');
-          targetPosts = targetPosts.slice(0, spec.l || 25);
+          if (spec.l > 0) targetPosts = targetPosts.slice(0, spec.l);
         }
 
         const zipEntries = [];

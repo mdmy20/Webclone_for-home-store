@@ -1,4 +1,4 @@
-/* MDY / Tiksavegram — Apple Liquid Glass Design System (iOS / iPadOS / macOS 26–27) */
+/* Tiksavegram — glass design system (light & dark) */
 
 :root {
   --bg-primary: #060811;
@@ -1694,4 +1694,223 @@ body::after {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ===== Tiksavegram: platform picker, theme toggle, light theme ===== */
+.platform-picker {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.platform-btn {
+  width: 46px;
+  height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: transform 0.35s cubic-bezier(0.22, 1.28, 0.36, 1), background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.platform-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+.platform-btn:hover {
+  transform: translateY(-2px) scale(1.06);
+  color: var(--text-primary);
+}
+
+.platform-btn.active {
+  color: var(--accent-primary-fg);
+  background: var(--accent-primary);
+  border-color: transparent;
+  box-shadow: 0 6px 20px rgba(99, 102, 241, 0.35);
+}
+
+.platform-btn:focus-visible,
+.theme-toggle:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.theme-toggle {
+  width: 38px;
+  height: 38px;
+  margin-left: 8px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: transform 0.35s cubic-bezier(0.22, 1.28, 0.36, 1), background 0.2s ease;
+}
+
+.theme-toggle:hover {
+  transform: rotate(18deg) scale(1.06);
+}
+
+.theme-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.theme-toggle .icon-sun {
+  display: none;
+}
+
+html[data-theme="light"] .theme-toggle .icon-sun {
+  display: block;
+}
+
+html[data-theme="light"] .theme-toggle .icon-moon {
+  display: none;
+}
+
+.account-more-wrap {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 4px;
+}
+
+/* Light theme */
+html[data-theme="light"] {
+  --bg-primary: #eef2fb;
+  --bg-surface: rgba(255, 255, 255, 0.72);
+  --bg-elevated: rgba(255, 255, 255, 0.9);
+  --bg-interactive: rgba(15, 23, 42, 0.08);
+  --border-subtle: rgba(15, 23, 42, 0.14);
+  --border-strong: rgba(15, 23, 42, 0.3);
+  --specular-top: rgba(255, 255, 255, 0.95);
+  --specular-inner: rgba(255, 255, 255, 0.6);
+  --text-primary: #0b1020;
+  --text-secondary: rgba(15, 23, 42, 0.74);
+  --text-muted: rgba(15, 23, 42, 0.52);
+  --accent-primary: #0b1020;
+  --accent-primary-fg: #ffffff;
+  --glass-shadow:
+    0 18px 44px rgba(30, 41, 90, 0.16),
+    0 3px 10px rgba(30, 41, 90, 0.1),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0.5px rgba(15, 23, 42, 0.05);
+}
+
+html[data-theme="light"] body::before {
+  background:
+    radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.28) 0%, transparent 38%),
+    radial-gradient(circle at 78% 16%, rgba(129, 140, 248, 0.26) 0%, transparent 42%),
+    radial-gradient(circle at 52% 82%, rgba(196, 181, 253, 0.28) 0%, transparent 46%);
+}
+
+html[data-theme="light"] body::after {
+  background: none;
+}
+
+html[data-theme="light"] .topbar-inner,
+html[data-theme="light"] .url-input-group,
+html[data-theme="light"] .footer {
+  background: rgba(255, 255, 255, 0.66);
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .surface-card,
+html[data-theme="light"] .account-profile-header,
+html[data-theme="light"] .account-post-card,
+html[data-theme="light"] .history-item,
+html[data-theme="light"] .error-panel {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 12px 34px rgba(30, 41, 90, 0.1), 0 2px 6px rgba(30, 41, 90, 0.06);
+}
+
+html[data-theme="light"] .hero-title {
+  background: linear-gradient(180deg, #0b1020 0%, #334155 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+html[data-theme="light"] .brand-name {
+  background: linear-gradient(135deg, #0b1020 0%, #4338ca 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+html[data-theme="light"] .url-input {
+  color: var(--text-primary);
+}
+
+html[data-theme="light"] .url-input::placeholder {
+  color: var(--text-muted);
+}
+
+html[data-theme="light"] .nav-link,
+html[data-theme="light"] .btn-secondary,
+html[data-theme="light"] .btn-ghost,
+html[data-theme="light"] .option-btn,
+html[data-theme="light"] .icon-btn,
+html[data-theme="light"] .setting-select,
+html[data-theme="light"] .account-stat-pill,
+html[data-theme="light"] .account-selection-toolbar,
+html[data-theme="light"] .ready-banner,
+html[data-theme="light"] .file-details-grid,
+html[data-theme="light"] .option-badge,
+html[data-theme="light"] .media-thumb-wrap,
+html[data-theme="light"] .theme-toggle,
+html[data-theme="light"] .platform-btn {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+
+html[data-theme="light"] .nav-link.active,
+html[data-theme="light"] .option-btn.selected,
+html[data-theme="light"] .platform-btn.active {
+  background: #0b1020;
+  border-color: #0b1020;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .option-btn.selected .option-badge {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+html[data-theme="light"] .btn-primary {
+  background: #0b1020;
+  border-color: #0b1020;
+  color: #ffffff;
+  box-shadow: 0 8px 22px rgba(11, 16, 32, 0.28);
+}
+
+html[data-theme="light"] .btn-primary:hover:not(:disabled) {
+  box-shadow: 0 12px 28px rgba(11, 16, 32, 0.36);
+}
+
+html[data-theme="light"] .progress-track,
+html[data-theme="light"] .divider {
+  background: rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .progress-fill {
+  background: linear-gradient(90deg, #6366f1 0%, #0ea5e9 100%);
+}
+
+html[data-theme="light"] #floatingDownloadDock {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: var(--text-primary);
 }

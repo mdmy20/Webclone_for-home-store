@@ -443,7 +443,7 @@ def resolve_profile_and_posts(
         on_stage("collecting_posts")
 
     profile_url = f"{ROOT}/@{identity.username or username}"
-    effective_max = max(1, min(int(max_posts or 100), 200))
+    effective_max = max(1, min(int(max_posts or 100), 5000))
     requested_limit = effective_max if (limit is None or int(limit) <= 0) else min(int(limit), effective_max)
     media_filter = str(media_type or "all").lower().strip()
     if media_filter not in ("all", "videos", "photos", "video", "photo"):
@@ -470,7 +470,7 @@ def resolve_profile_and_posts(
         oldest_cursor = 1_472_706_000_000
         empty_pages = 0
         page_num = 0
-        max_pages = max(8, (effective_max // 12) + 4)
+        max_pages = max(8, (effective_max // 12) + 6)
 
         while cursor >= oldest_cursor and page_num < max_pages:
             page_num += 1

@@ -17,7 +17,7 @@ on:
         default: "all"
         type: string
       limit:
-        description: "Post Limit (10, 25, 50, 100, all)"
+        description: "Post Limit (10, 25, 50, 100, all = every post)"
         required: false
         default: "25"
         type: string
@@ -135,7 +135,7 @@ jobs:
               "selectedPostIds": selected_ids,
               "storageDir": str(storage_dir),
               "jobDir": str(out_dir),
-              "maxPosts": 100,
+              "maxPosts": 5000,
               "concurrency": 4
           }), encoding="utf-8")
 

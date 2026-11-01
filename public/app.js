@@ -236,11 +236,14 @@
   }
 
   function applySettingsToDocument() {
-    document.documentElement.setAttribute('data-theme', state.settings.theme || 'dark');
+    if (state.settings.theme !== 'light') state.settings.theme = 'dark';
+    document.documentElement.setAttribute('data-theme', state.settings.theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', state.settings.theme === 'light' ? '#eef2fb' : '#080a0f');
     const dict = I18N[state.settings.language] || I18N.en;
     els.heroHeadline.textContent = dict.heroHeadline;
     els.heroSubheadline.textContent = dict.heroSubheadline;
-    els.urlInput.placeholder = dict.inputPlaceholder;
+    if (!state.platform) els.urlInput.placeholder = dict.inputPlaceholder;
     els.analyzeBtnText.textContent = dict.analyze;
     els.startJobBtn.textContent = dict.prepareDownload;
     els.downloadFileLink.textContent = dict.downloadFile;
@@ -1061,9 +1064,67 @@
   els.navHistory.addEventListener('click', () => switchView('history'));
   els.navSettings.addEventListener('click', () => switchView('settings'));
 
+  // Platform picker (logo-only). Auto-detects the platform from a pasted URL.
+  const PLATFORM_NAMES = {
+    tiktok: 'TikTok',
+    instagram: 'Instagram',
+    youtube: 'YouTube',
+    x: 'X',
+    reddit: 'Reddit',
+    other: 'media',
+  };
+  const platformPicker = document.getElementById('platformPicker');
+
+  function detectPlatformFromUrl(rawUrl) {
+    try {
+      const h = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+      if (/(^|\.)tiktok\.com$/.test(h)) return 'tiktok';
+      if (/(^|\.)(youtube\.com|youtu\.be)$/.test(h)) return 'youtube';
+      if (/(^|\.)(instagram\.com|instagr\.am)$/.test(h)) return 'instagram';
+      if (/(^|\.)(x\.com|twitter\.com)$/.test(h)) return 'x';
+      if (/(^|\.)(reddit\.com|redd\.it)$/.test(h)) return 'reddit';
+      return 'other';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function selectPlatform(platform) {
+    if (!platformPicker || !PLATFORM_NAMES[platform]) return;
+    state.platform = platform;
+    for (const btn of platformPicker.querySelectorAll('[data-platform]')) {
+      const active = btn.dataset.platform === platform;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    }
+    els.urlInput.placeholder =
+      platform === 'other' ? 'Paste a video or media URL' : `Paste a ${PLATFORM_NAMES[platform]} link`;
+  }
+
+  if (platformPicker) {
+    platformPicker.addEventListener('click', e => {
+      const btn = e.target.closest('[data-platform]');
+      if (!btn) return;
+      selectPlatform(btn.dataset.platform);
+      els.urlInput.focus();
+    });
+    selectPlatform('tiktok');
+  }
+
   els.urlInput.addEventListener('input', () => {
     els.clearUrlBtn.classList.toggle('hidden', !els.urlInput.value);
+    const detected = detectPlatformFromUrl(els.urlInput.value.trim());
+    if (detected) selectPlatform(detected);
   });
+
+  const themeToggleBtn = document.getElementById('themeToggleBtn');
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener('click', () => {
+      state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light';
+      saveSettings();
+      applySettingsToDocument();
+    });
+  }
 
   els.clearUrlBtn.addEventListener('click', () => {
     els.urlInput.value = '';
@@ -1309,7 +1370,7 @@
 
     if (accountPostsGrid) {
       accountPostsGrid.innerHTML = '';
-      for (const post of accountState.posts) {
+      const buildPostCard = post => {
         const pid = String(post.id);
         const card = document.createElement('div');
         card.className = 'account-post-card selected';
@@ -1384,8 +1445,39 @@
           toggleSelection(!cb.checked);
         });
 
-        accountPostsGrid.appendChild(card);
-      }
+        return card;
+      };
+
+      // Render every post (even 500+) in batches so the page stays fast
+      const POST_BATCH = 60;
+      let renderedCount = 0;
+      const moreWrap = document.createElement('div');
+      moreWrap.className = 'account-more-wrap';
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'btn-secondary';
+      moreWrap.appendChild(moreBtn);
+      const renderNextBatch = () => {
+        const frag = document.createDocumentFragment();
+        const end = Math.min(renderedCount + POST_BATCH, accountState.posts.length);
+        for (; renderedCount < end; renderedCount += 1) {
+          const card = buildPostCard(accountState.posts[renderedCount]);
+          card.classList.toggle('selected', accountState.selectedIds.has(String(accountState.posts[renderedCount].id)));
+          const cbx = card.querySelector('input[type="checkbox"]');
+          if (cbx) cbx.checked = card.classList.contains('selected');
+          frag.appendChild(card);
+        }
+        accountPostsGrid.insertBefore(frag, moreWrap.parentNode ? moreWrap : null);
+        const remaining = accountState.posts.length - renderedCount;
+        if (remaining > 0) {
+          moreBtn.textContent = `Show more (${remaining} remaining)`;
+          if (!moreWrap.parentNode) accountPostsGrid.appendChild(moreWrap);
+        } else if (moreWrap.parentNode) {
+          moreWrap.remove();
+        }
+      };
+      moreBtn.addEventListener('click', renderNextBatch);
+      renderNextBatch();
     }
 
     if (accountAnalysisWorkspace) {
