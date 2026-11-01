@@ -794,6 +794,41 @@ class YouTubeAdapter extends SourceAdapterInterface {
       domains: ['youtube.com', 'youtu.be', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com'],
     });
   }
+
+  async analyze(normalizedUrl) {
+    try {
+      return await super.analyze(normalizedUrl);
+    } catch (err) {
+      try {
+        const { youtubeProvider } = require('../providers/youtube');
+        const ytData = await youtubeProvider.extract(normalizedUrl);
+        if (ytData && (ytData.qualities?.length > 0 || ytData.audio?.available)) {
+          const streams = (ytData.qualities || []).map(q => ({
+            formatId: q.id,
+            ext: 'mp4',
+            width: null,
+            height: Number.parseInt(q.id, 10) || q.height || 720,
+            vcodec: 'h264',
+            acodec: 'aac',
+            filesize: q.filesize || null,
+            directUrl: q.url || null,
+          }));
+          const plan = buildFormatPlan(streams, streams.some(s => s.directUrl) ? 'direct' : 'ytdlp');
+          return {
+            source: this.id,
+            extractor: 'youtube-multisource',
+            title: ytData.title || 'YouTube Video',
+            author: ytData.channel || 'YouTube',
+            thumbnailUrl: ytData.thumbnail || null,
+            duration: ytData.duration || null,
+            mediaType: 'video',
+            plan,
+          };
+        }
+      } catch (_) {}
+      throw err;
+    }
+  }
 }
 
 class InstagramAdapter extends SourceAdapterInterface {
@@ -803,6 +838,38 @@ class InstagramAdapter extends SourceAdapterInterface {
       name: 'Instagram',
       domains: ['instagram.com', 'instagr.am', 'ddinstagram.com'],
     });
+  }
+
+  async analyze(normalizedUrl) {
+    try {
+      const { instagramProvider } = require('../providers/instagram');
+      const igData = await instagramProvider.extract(normalizedUrl);
+      const items = Array.isArray(igData.items) ? igData.items : [];
+      if (items.length > 0) {
+        const streams = items.map((it, idx) => ({
+          formatId: it.id || `item_${idx + 1}`,
+          ext: it.type === 'photo' ? 'jpg' : 'mp4',
+          width: it.width || (it.type === 'video' ? 720 : 1080),
+          height: it.height || (it.type === 'video' ? 960 : 1080),
+          vcodec: it.type === 'photo' ? 'none' : 'h264',
+          acodec: it.type === 'photo' ? 'none' : 'aac',
+          filesize: null,
+          directUrl: it.downloadUrl,
+        }));
+        const plan = buildFormatPlan(streams, 'direct');
+        return {
+          source: this.id,
+          extractor: 'instagram-multiengine',
+          title: igData.title || 'Instagram Post',
+          author: igData.username || 'Instagram',
+          thumbnailUrl: igData.thumbnail || null,
+          duration: null,
+          mediaType: items.some(it => it.type === 'video') ? 'video' : 'photo',
+          plan,
+        };
+      }
+    } catch (_) {}
+    return await super.analyze(normalizedUrl);
   }
 }
 

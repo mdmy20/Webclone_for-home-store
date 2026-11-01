@@ -40,6 +40,8 @@ const {
   buildCustomFilename,
 } = require('./providers/savetik');
 const { accountProvider: defaultAccountProvider } = require('./providers/account');
+const { instagramProvider: defaultInstagramProvider } = require('./providers/instagram');
+const { youtubeProvider: defaultYoutubeProvider } = require('./providers/youtube');
 const { AHM7Provider } = require('./providers/ahm7');
 const { Readable } = require('node:stream');
 
@@ -227,6 +229,10 @@ function createAppServer(options = {}) {
   const cleanupWorker = new CleanupWorker(options.cleanupOptions || {});
   const activeSavetikProvider = options.savetikProvider || defaultSavetikProvider;
   const activeAccountProvider = options.accountProvider || defaultAccountProvider;
+  const activeInstagramProvider = options.instagramProvider || defaultInstagramProvider;
+  activeInstagramProvider.registry = activeSavetikProvider.registry;
+  const activeYoutubeProvider = options.youtubeProvider || defaultYoutubeProvider;
+  activeYoutubeProvider.registry = activeSavetikProvider.registry;
   const activeAhm7Provider =
     options.ahm7Provider || new AHM7Provider({ registry: activeSavetikProvider.registry });
 
@@ -339,6 +345,8 @@ function createAppServer(options = {}) {
         const h = u.hostname.toLowerCase();
         if (h.includes('tiktok') || h.includes('byteoversea') || h.includes('ibytedtos')) {
           upstreamHeaders.Referer = 'https://www.tiktok.com/';
+        } else if (h.includes('instagram') || h.includes('cdninstagram') || h.includes('fbcdn')) {
+          upstreamHeaders.Referer = 'https://www.instagram.com/';
         }
       } catch (_) {}
 
@@ -467,6 +475,56 @@ function createAppServer(options = {}) {
 
     const body = await readJsonBody(req);
     const rawUrl = body.url;
+
+    const isInstagram =
+      (typeof activeInstagramProvider.canHandle === 'function' &&
+        activeInstagramProvider.canHandle(rawUrl)) ||
+      /https?:\/\/(?:[a-z0-9-]+\.)?instagr(?:am\.com|\.am)\b/i.test(rawUrl);
+
+    if (isInstagram) {
+      let extracted;
+      try {
+        extracted = await activeInstagramProvider.extract(rawUrl);
+      } catch (err) {
+        throw toAppError(err);
+      }
+
+      const requestedQuality =
+        body.quality !== undefined && body.quality !== null ? String(body.quality).trim() : '';
+
+      if (!requestedQuality) {
+        return sendJson(res, 200, extracted);
+      }
+
+      if (requestedQuality.toLowerCase() === 'zip') {
+        const zipResult = await activeInstagramProvider.downloadAllMediaZip(rawUrl);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Content-Disposition', `attachment; filename="${zipResult.displayFilename}"`);
+        res.setHeader('X-Display-Filename', zipResult.displayFilename);
+        res.setHeader('X-Storage-Key', zipResult.storageKey);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('Content-Length', String(zipResult.zipBuffer.length));
+        return res.end(zipResult.zipBuffer);
+      }
+
+      const streamToken = activeInstagramProvider.resolveStreamTokenForRequest(
+        extracted,
+        requestedQuality,
+        body.index
+      );
+
+      if (!streamToken) {
+        throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
+      }
+
+      const streamEntry = activeInstagramProvider.registry.getStream(streamToken);
+      if (!streamEntry) {
+        throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
+      }
+
+      return await streamSavetikProxyMedia(req, res, streamEntry);
+    }
 
     let extracted;
     try {
@@ -658,7 +716,10 @@ function createAppServer(options = {}) {
   }
 
   async function handleSavetikStreamToken(req, res, token) {
-    const streamEntry = activeSavetikProvider.registry.getStream(token);
+    const streamEntry =
+      activeSavetikProvider.registry.getStream(token) ||
+      (activeInstagramProvider && activeInstagramProvider.registry.getStream(token)) ||
+      (activeYoutubeProvider && activeYoutubeProvider.registry.getStream(token));
     if (!streamEntry) {
       throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
     }
@@ -1325,6 +1386,20 @@ function createAppServer(options = {}) {
               status: 'error',
             });
             throw toSavetikAppError(err);
+          }
+        }
+
+        const isInstagramTarget =
+          (typeof activeInstagramProvider.canHandle === 'function' &&
+            activeInstagramProvider.canHandle(rawUrl)) ||
+          /https?:\/\/(?:[a-z0-9-]+\.)?instagr(?:am\.com|\.am)/i.test(rawUrl);
+
+        if (isInstagramTarget) {
+          try {
+            const extracted = await activeInstagramProvider.extract(rawUrl);
+            return sendJson(res, 200, extracted);
+          } catch (err) {
+            throw toAppError(err);
           }
         }
 

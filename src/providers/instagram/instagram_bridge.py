@@ -50,6 +50,33 @@ for _stream in (sys.stdout, sys.stderr):
     if _reconf:
         _reconf(encoding="utf-8", errors="replace")
 
+try:
+    from yt_dlp import YoutubeDL
+    from yt_dlp.extractor.instagram import InstagramIE
+    from yt_dlp.utils import traverse_obj
+
+    class CustomInstagramIE(InstagramIE):
+        def _extract_product_media(self, product_media):
+            res = super()._extract_product_media(product_media)
+            if not res.get("formats"):
+                candidates = traverse_obj(product_media, ("image_versions2", "candidates", lambda _, v: v.get("url")))
+                if candidates:
+                    best_img = candidates[0]
+                    res["formats"] = [{
+                        "url": best_img["url"],
+                        "format_id": "photo_original",
+                        "width": best_img.get("width"),
+                        "height": best_img.get("height"),
+                        "ext": "jpg",
+                        "vcodec": "none",
+                        "acodec": "none",
+                        "protocol": "https",
+                    }]
+                    res["is_photo"] = True
+            return res
+except Exception:
+    CustomInstagramIE = None
+
 RANDOM_ALPHABET = string.ascii_letters + string.digits
 _STDOUT_LOCK = threading.Lock()
 
@@ -94,13 +121,74 @@ def extract_username(url_or_user: str) -> str:
 # ==============================================================================
 def try_yt_dlp(url: str, timeout: int = 15) -> dict | None:
     log_engine("Trying yt-dlp...")
+    # 1. Native CustomInstagramIE (handles mixed carousels and photos)
+    if CustomInstagramIE:
+        try:
+            ydl_opts = {
+                "quiet": True,
+                "no_warnings": True,
+                "force_ipv4": True,
+                "socket_timeout": 8,
+            }
+            with YoutubeDL(ydl_opts) as ydl:
+                ie = CustomInstagramIE(ydl)
+                data = ie._real_extract(url)
+                if data:
+                    uploader = data.get("channel") or data.get("uploader") or data.get("uploader_id") or "instagram_user"
+                    title = data.get("title") or f"Instagram Post by @{uploader}"
+                    thumbnail = data.get("thumbnail") or None
+                    items = []
+                    if data.get("_type") == "playlist":
+                        for idx, entry in enumerate(data.get("entries") or []):
+                            if not entry:
+                                continue
+                            formats = entry.get("formats") or []
+                            m_url = entry.get("url") or (formats[-1].get("url") if formats else None)
+                            if m_url:
+                                is_photo = bool(entry.get("is_photo") or entry.get("ext") == "jpg" or entry.get("vcodec") == "none")
+                                items.append({
+                                    "id": str(entry.get("id") or f"{data.get('id', 'item')}_{idx+1}"),
+                                    "type": "photo" if is_photo else "video",
+                                    "url": m_url,
+                                    "thumbnail": entry.get("thumbnail") or thumbnail or m_url,
+                                    "width": entry.get("width"),
+                                    "height": entry.get("height"),
+                                })
+                    else:
+                        formats = data.get("formats") or []
+                        m_url = data.get("url") or (formats[-1].get("url") if formats else None)
+                        if m_url:
+                            is_photo = bool(data.get("is_photo") or data.get("ext") == "jpg" or data.get("vcodec") == "none")
+                            items.append({
+                                "id": str(data.get("id") or "item_1"),
+                                "type": "photo" if is_photo else "video",
+                                "url": m_url,
+                                "thumbnail": thumbnail or m_url,
+                                "width": data.get("width"),
+                                "height": data.get("height"),
+                            })
+
+                    if items:
+                        log_engine("Source found (via yt-dlp native)")
+                        return {
+                            "engine": "yt-dlp",
+                            "username": f"@{uploader.lstrip('@')}",
+                            "title": title[:100],
+                            "thumbnail": thumbnail or items[0].get("thumbnail"),
+                            "type": "carousel" if len(items) > 1 else items[0]["type"],
+                            "items": items,
+                        }
+        except Exception as exc:
+            log_engine(f"yt-dlp native attempt failed: {exc}")
+
+    # 2. Subprocess fallback with --ignore-errors
     cmd = [
         sys.executable,
         "-m",
         "yt_dlp",
         "--force-ipv4",
+        "--ignore-errors",
         "--dump-single-json",
-        "--no-playlist",
         "--no-warnings",
         "--socket-timeout",
         "8",
@@ -115,54 +203,55 @@ def try_yt_dlp(url: str, timeout: int = 15) -> dict | None:
             timeout=timeout,
             env=clean_env(),
         )
-        if proc.returncode == 0 and proc.stdout.strip():
-            data = json.loads(proc.stdout.strip())
-            # Parse entries if playlist/sidecar or single media
-            items = []
-            uploader = data.get("uploader") or data.get("uploader_id") or "instagram_user"
-            title = data.get("title") or data.get("description") or f"Instagram Post by @{uploader}"
-            thumbnail = data.get("thumbnail") or None
+        if proc.stdout.strip():
+            lines = [l.strip() for l in proc.stdout.strip().splitlines() if l.strip().startswith("{")]
+            if lines:
+                data = json.loads(lines[-1])
+                items = []
+                uploader = data.get("uploader") or data.get("uploader_id") or "instagram_user"
+                title = data.get("title") or data.get("description") or f"Instagram Post by @{uploader}"
+                thumbnail = data.get("thumbnail") or None
 
-            if "_type" in data and data["_type"] == "playlist" and "entries" in data:
-                for idx, entry in enumerate(data.get("entries") or []):
-                    if not entry:
-                        continue
-                    m_url = entry.get("url") or (entry.get("formats") and entry["formats"][-1].get("url"))
+                if "_type" in data and data["_type"] == "playlist" and "entries" in data:
+                    for idx, entry in enumerate(data.get("entries") or []):
+                        if not entry:
+                            continue
+                        m_url = entry.get("url") or (entry.get("formats") and entry["formats"][-1].get("url"))
+                        if m_url:
+                            is_vid = bool(entry.get("vcodec") and entry["vcodec"] != "none")
+                            items.append({
+                                "id": f"{data.get('id', 'post')}_{idx+1}",
+                                "type": "video" if is_vid else "photo",
+                                "url": m_url,
+                                "thumbnail": entry.get("thumbnail") or thumbnail,
+                                "width": entry.get("width"),
+                                "height": entry.get("height"),
+                            })
+                else:
+                    m_url = data.get("url") or (data.get("formats") and data["formats"][-1].get("url"))
                     if m_url:
-                        is_vid = bool(entry.get("vcodec") and entry["vcodec"] != "none")
+                        is_vid = bool(data.get("vcodec") and data["vcodec"] != "none")
                         items.append({
-                            "id": f"{data.get('id', 'post')}_{idx+1}",
+                            "id": data.get("id", "post_1"),
                             "type": "video" if is_vid else "photo",
                             "url": m_url,
-                            "thumbnail": entry.get("thumbnail") or thumbnail,
-                            "width": entry.get("width"),
-                            "height": entry.get("height"),
+                            "thumbnail": thumbnail,
+                            "width": data.get("width"),
+                            "height": data.get("height"),
                         })
-            else:
-                m_url = data.get("url") or (data.get("formats") and data["formats"][-1].get("url"))
-                if m_url:
-                    is_vid = bool(data.get("vcodec") and data["vcodec"] != "none")
-                    items.append({
-                        "id": data.get("id", "post_1"),
-                        "type": "video" if is_vid else "photo",
-                        "url": m_url,
-                        "thumbnail": thumbnail,
-                        "width": data.get("width"),
-                        "height": data.get("height"),
-                    })
 
-            if items:
-                log_engine("Source found (via yt-dlp)")
-                return {
-                    "engine": "yt-dlp",
-                    "username": f"@{uploader.lstrip('@')}",
-                    "title": title[:100],
-                    "thumbnail": thumbnail or items[0].get("thumbnail"),
-                    "type": "carousel" if len(items) > 1 else items[0]["type"],
-                    "items": items,
-                }
+                if items:
+                    log_engine("Source found (via yt-dlp)")
+                    return {
+                        "engine": "yt-dlp",
+                        "username": f"@{uploader.lstrip('@')}",
+                        "title": title[:100],
+                        "thumbnail": thumbnail or items[0].get("thumbnail"),
+                        "type": "carousel" if len(items) > 1 else items[0]["type"],
+                        "items": items,
+                    }
     except Exception as exc:
-        log_engine(f"yt-dlp attempt failed: {exc}")
+        log_engine(f"yt-dlp subprocess attempt failed: {exc}")
     return None
 
 # ==============================================================================

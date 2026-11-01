@@ -444,6 +444,7 @@ class MediaWorker {
 
     const args = [
       ...tools.ytDlp.baseArgs,
+      '--force-ipv4',
       '--newline',
       '--no-playlist',
       '--no-warnings',

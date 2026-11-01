@@ -425,7 +425,12 @@
         return;
       }
 
-      if (payload.platform === 'tiktok' || payload.provider === 'tiktok') {
+      if (
+        payload.platform === 'tiktok' ||
+        payload.provider === 'tiktok' ||
+        payload.platform === 'instagram' ||
+        payload.provider === 'instagram'
+      ) {
         state.tiktokData = payload;
         renderTikTokWorkspace(payload);
         return;
@@ -447,10 +452,16 @@
     els.tiktokWorkspace.classList.remove('hidden');
     els.ttDownloadStatusBanner.classList.add('hidden');
 
-    els.ttPlatformLabel.textContent = '● TikTok';
-    els.ttUsernameDisplay.textContent = `@${data.username || 'tiktok_user'}`;
-    els.ttTitleDisplay.textContent = data.title || 'TikTok Media';
-    els.ttFoundBadge.textContent = data.type === 'photo' ? 'Photo found' : 'Video found';
+    const isInsta = data.platform === 'instagram';
+    els.ttPlatformLabel.textContent = isInsta ? '● Instagram' : '● TikTok';
+    els.ttUsernameDisplay.textContent = `@${(data.username || (isInsta ? 'instagram' : 'tiktok_user')).replace(/^@/, '')}`;
+    els.ttTitleDisplay.textContent = data.title || (isInsta ? 'Instagram Media' : 'TikTok Media');
+    els.ttFoundBadge.textContent =
+      data.type === 'carousel'
+        ? 'Carousel found'
+        : data.type === 'photo'
+          ? 'Photo found'
+          : 'Video found';
 
     if (data.thumbnail) {
       els.ttThumbImg.src = data.thumbnail;
@@ -465,24 +476,39 @@
       els.ttThumbFallback.classList.remove('hidden');
     }
 
-    if (data.type === 'photo') {
+    const hasMultipleItems = Array.isArray(data.items) && data.items.length > 1;
+    if (data.type === 'photo' || data.type === 'carousel' || hasMultipleItems) {
       els.ttVideoSection.classList.add('hidden');
       els.ttPhotoSection.classList.remove('hidden');
       els.ttPhotoButtons.innerHTML = '';
 
+      const items = Array.isArray(data.items) && data.items.length > 0 ? data.items : [];
       const images = Array.isArray(data.images) ? data.images : [];
-      els.ttPhotoCountHint.textContent = `${images.length} photo${images.length === 1 ? '' : 's'} available`;
+      const totalCount = items.length || images.length;
+      els.ttPhotoCountHint.textContent = `${totalCount} item${totalCount === 1 ? '' : 's'} available`;
 
-      images.forEach((_, idx) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'btn-primary';
-        btn.textContent = `Download Photo ${idx + 1}`;
-        btn.addEventListener('click', () => triggerTikTokDownload('photo', idx));
-        els.ttPhotoButtons.appendChild(btn);
-      });
+      if (items.length > 0) {
+        items.forEach((item, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-primary';
+          const kindLabel = (item.type || 'media').toUpperCase();
+          btn.textContent = `Download ${kindLabel} ${idx + 1}`;
+          btn.addEventListener('click', () => triggerTikTokDownload('media', idx));
+          els.ttPhotoButtons.appendChild(btn);
+        });
+      } else {
+        images.forEach((_, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-primary';
+          btn.textContent = `Download Photo ${idx + 1}`;
+          btn.addEventListener('click', () => triggerTikTokDownload('photo', idx));
+          els.ttPhotoButtons.appendChild(btn);
+        });
+      }
 
-      if (images.length > 0) {
+      if (totalCount > 1) {
         const zipBtn = document.createElement('button');
         zipBtn.type = 'button';
         zipBtn.className = 'btn-secondary';
@@ -1674,9 +1700,9 @@
 
     const selectedPostIds = useSelectedOnly
       ? Array.from(accountState.selectedIds)
-      : [];
+      : Array.from(new Set(accountState.posts.map(p => String(p.id))));
 
-    if (useSelectedOnly && selectedPostIds.length === 0) {
+    if (selectedPostIds.length === 0) {
       showAccountError('Pilih minimal 1 postingan untuk diunduh.');
       return;
     }
@@ -1697,7 +1723,7 @@
         body: JSON.stringify({
           username,
           mediaType: accountState.mediaType,
-          limit: accountState.limit,
+          limit: selectedPostIds.length > 0 ? selectedPostIds.length : accountState.limit,
           sort: accountState.sort,
           selectedPostIds,
         }),
@@ -1838,6 +1864,41 @@
       }, 600);
     });
   }
+
+  // Anti-Inspect Protection: Disable Right-Click and DevTools Shortcuts
+  document.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    return false;
+  });
+
+  document.addEventListener('keydown', e => {
+    // F12
+    if (e.key === 'F12' || e.keyCode === 123) {
+      e.preventDefault();
+      return false;
+    }
+    // Ctrl+Shift+I / J / C (DevTools, Console, Inspector)
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && ['I', 'i', 'J', 'j', 'C', 'c'].includes(e.key)) {
+      e.preventDefault();
+      return false;
+    }
+    // Ctrl+U / Cmd+Opt+U (View Source)
+    if ((e.ctrlKey || (e.metaKey && e.altKey)) && (e.key === 'U' || e.key === 'u')) {
+      e.preventDefault();
+      return false;
+    }
+    // Ctrl+S / Cmd+S (Save Page)
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'S' || e.key === 's')) {
+      e.preventDefault();
+      return false;
+    }
+  });
+
+  document.addEventListener('dragstart', e => {
+    if (e.target && e.target.nodeName === 'IMG') {
+      e.preventDefault();
+    }
+  });
 
   // Initialize
   applySettingsToDocument();

@@ -16,7 +16,12 @@ const { spawn } = require('node:child_process');
 const config = require('../../config');
 const logger = require('../../logger');
 const { DownloaderProvider } = require('../interface');
-const { SavetikStreamRegistry, generateRandomId8 } = require('../savetik');
+const {
+  SavetikStreamRegistry,
+  generateRandomId8,
+  createZipArchive,
+  resolveMediaExtension,
+} = require('../savetik');
 const { detectToolchain, cleanEnv } = require('../../tooling');
 
 const ALLOWED_INSTAGRAM_HOSTS = new Set([
@@ -163,6 +168,9 @@ class InstagramProvider extends DownloaderProvider {
       });
     });
 
+    const images = items.filter(it => it.type === 'photo').map(it => it.downloadUrl);
+    const videos = items.filter(it => it.type === 'video').map(it => it.downloadUrl);
+
     return {
       success: true,
       platform: 'instagram',
@@ -173,12 +181,113 @@ class InstagramProvider extends DownloaderProvider {
       defaultQuality: 'original',
       qualities,
       downloads,
+      images,
+      videos,
       items: items.map(it => ({
         id: it.id,
         type: it.type,
         thumbnail: it.thumbnail,
         downloadUrl: it.downloadUrl,
       })),
+    };
+  }
+
+  resolveStreamTokenForRequest(extractedData, requestedQuality, itemIndex = 0) {
+    if (!extractedData || !Array.isArray(extractedData.items)) return null;
+    const idx = Math.max(0, Number.parseInt(itemIndex, 10) || 0);
+    const item = extractedData.items[idx] || extractedData.items[0];
+    if (!item || !item.downloadUrl) return null;
+    const m = String(item.downloadUrl).match(/\/api\/download\/stream\/([a-f0-9]+)/i);
+    return m ? m[1] : null;
+  }
+
+  async downloadAllMediaZip(rawUrl) {
+    const extracted = await this.extract(rawUrl);
+    const items = Array.isArray(extracted.items) ? extracted.items : [];
+    if (items.length === 0) {
+      const err = new Error('No downloadable media items found for this Instagram URL.');
+      err.code = 'MEDIA_NOT_FOUND';
+      err.status = 404;
+      throw err;
+    }
+
+    const username = (extracted.username || 'instagram_user').replace(/^@+/, '');
+
+    const fetchBuffer = async targetUrl => {
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 25_000);
+        try {
+          const upstream = await fetch(targetUrl, {
+            method: 'GET',
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
+              Accept: '*/*',
+              Referer: 'https://www.instagram.com/',
+            },
+            redirect: 'follow',
+            signal: controller.signal,
+          });
+          if (!upstream.ok) {
+            if (attempt < 2) continue;
+            return null;
+          }
+          const buf = Buffer.from(await upstream.arrayBuffer());
+          if (buf.length === 0) return null;
+          return {
+            buf,
+            contentType: upstream.headers.get('content-type') || '',
+          };
+        } catch (_) {
+          if (attempt < 2) continue;
+          return null;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      return null;
+    };
+
+    const entries = [];
+    for (let i = 0; i < items.length; i += 1) {
+      const token = this.resolveStreamTokenForRequest(extracted, null, i);
+      const streamEntry = token ? this.registry.getStream(token) : null;
+      if (!streamEntry) continue;
+      const fetched = await fetchBuffer(streamEntry.targetUrl);
+      if (!fetched || !fetched.buf) continue;
+      const isVid = streamEntry.mediaKind === 'video';
+      const resolved = resolveMediaExtension({
+        contentType: fetched.contentType,
+        firstChunk: fetched.buf.subarray(0, 32),
+        fallbackType: isVid ? 'video' : 'photo',
+      });
+      const numPrefix = String(i + 1).padStart(3, '0');
+      const filename = `${numPrefix}.${resolved.ext}`;
+      entries.push({
+        name: filename,
+        data: fetched.buf,
+      });
+    }
+
+    if (entries.length === 0) {
+      const err = new Error('Failed to retrieve Instagram media files for ZIP packaging.');
+      err.code = 'PROVIDER_ERROR';
+      err.status = 502;
+      throw err;
+    }
+
+    const zipRandom = generateRandomId8();
+    const displayFilename = `mdy.web.id-${username}-${zipRandom}.zip`;
+    const storageKey = `downloads/${username}/${zipRandom}.zip`;
+    const zipBuffer = createZipArchive(entries);
+
+    return {
+      username,
+      displayFilename,
+      storageKey,
+      count: entries.length,
+      zipBuffer,
     };
   }
 
