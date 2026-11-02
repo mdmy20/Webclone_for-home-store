@@ -647,10 +647,94 @@ function buildTikTokPublicResponse(parsed, rawUrl) {
   };
 }
 
-// Download single post files with multi-fallback for Cloudflare Edge (direct CDN + TikWM)
+// Strict MP4 & Image buffer validation
+function validateMp4Buffer(data, contentType = '') {
+  if (!data || !(data instanceof Uint8Array) || data.byteLength < 8192) {
+    return false;
+  }
+  const ct = String(contentType).toLowerCase();
+  if (ct.includes('text/html') || ct.includes('application/json') || ct.includes('text/xml')) {
+    return false;
+  }
+  // Reject HTML / XML error pages or JSON error payloads
+  const sampleLen = Math.min(data.byteLength, 128);
+  const sampleStr = new TextDecoder('utf-8', { fatal: false }).decode(data.subarray(0, sampleLen)).toLowerCase().trim();
+  if (
+    sampleStr.startsWith('<!doctype html') ||
+    sampleStr.startsWith('<html') ||
+    sampleStr.startsWith('<?xml') ||
+    sampleStr.startsWith('{') ||
+    sampleStr.startsWith('[')
+  ) {
+    return false;
+  }
+
+  // MP4 container: byte 4..8 == 'ftyp'
+  if (data[4] === 0x66 && data[5] === 0x74 && data[6] === 0x79 && data[7] === 0x70) {
+    const headLen = Math.min(data.byteLength, 65536);
+    const head = data.subarray(0, headLen);
+    const tailStart = Math.max(0, data.byteLength - 65536);
+    const tail = data.subarray(tailStart);
+    const hasAtom = (buf, atomStr) => {
+      const b0 = atomStr.charCodeAt(0);
+      const b1 = atomStr.charCodeAt(1);
+      const b2 = atomStr.charCodeAt(2);
+      const b3 = atomStr.charCodeAt(3);
+      for (let i = 0; i <= buf.byteLength - 4; i += 1) {
+        if (buf[i] === b0 && buf[i + 1] === b1 && buf[i + 2] === b2 && buf[i + 3] === b3) {
+          return true;
+        }
+      }
+      return false;
+    };
+    if (hasAtom(head, 'moov') || hasAtom(head, 'mdat') || hasAtom(tail, 'moov') || hasAtom(tail, 'mdat')) {
+      return true;
+    }
+  }
+
+  // WebM container: 0x1A 0x45 0xDF 0xA3
+  if (data[0] === 0x1a && data[1] === 0x45 && data[2] === 0xdf && data[3] === 0xa3) {
+    return true;
+  }
+
+  return false;
+}
+
+function validateImageBuffer(data, contentType = '') {
+  if (!data || !(data instanceof Uint8Array) || data.byteLength < 400) {
+    return false;
+  }
+  const ct = String(contentType).toLowerCase();
+  if (ct.includes('text/html') || ct.includes('application/json')) {
+    return false;
+  }
+  // JPEG: FF D8 FF
+  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
+    return true;
+  }
+  // PNG: 89 50 4E 47
+  if (data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
+    return true;
+  }
+  // WebP: RIFF ... WEBP
+  if (
+    data.byteLength >= 12 &&
+    data[0] === 0x52 && data[1] === 0x49 && data[2] === 0x46 && data[3] === 0x46 &&
+    data[8] === 0x57 && data[9] === 0x45 && data[10] === 0x42 && data[11] === 0x50
+  ) {
+    return true;
+  }
+  return false;
+}
+
+// Download single post files with multi-tier fallback for Cloudflare Edge
+// Tier 1: Direct TikTok CDN (with distinct error detection: CDN_FORBIDDEN, PROVIDER_RATE_LIMITED, MEDIA_NOT_FOUND)
+// Tier 2: TikWM HD resolver (hdplay, play, wmplay)
+// Tier 3: SaveTik single video resolver
 async function downloadEdgePostFiles(post, prefix, uname) {
   const files = [];
   const urls = post.urls || [];
+  let videoErrorReason = '';
 
   if (post.type === 'video') {
     // 1. Try direct TikTok CDN URLs
@@ -659,14 +743,29 @@ async function downloadEdgePostFiles(post, prefix, uname) {
         const r = await fetch(u, {
           headers: { 'User-Agent': BROWSER_UA, Referer: `https://www.tiktok.com/@${uname}/video/${post.id}` },
         });
+        if (r.status === 403) {
+          videoErrorReason = 'CDN_FORBIDDEN';
+        } else if (r.status === 429) {
+          videoErrorReason = 'PROVIDER_RATE_LIMITED';
+        } else if (r.status === 404) {
+          videoErrorReason = 'MEDIA_NOT_FOUND';
+        }
         if (r.ok) {
+          const ct = r.headers.get('content-type') || '';
           const data = new Uint8Array(await r.arrayBuffer());
-          if (data.byteLength > 1024) {
+          if (validateMp4Buffer(data, ct)) {
             files.push({ name: `${prefix}.mp4`, data });
+            videoErrorReason = '';
             break;
+          } else {
+            videoErrorReason = 'INVALID_MEDIA';
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          videoErrorReason = 'RESOLVER_TIMEOUT';
+        }
+      }
     }
 
     // 2. Fallback to TikWM when direct TikTok CDN is blocked (e.g. 403 on Cloudflare edge)
@@ -683,6 +782,9 @@ async function downloadEdgePostFiles(post, prefix, uname) {
             hd: '1',
           }),
         });
+        if (twResp.status === 429) {
+          videoErrorReason = 'PROVIDER_RATE_LIMITED';
+        }
         if (twResp.ok) {
           const twData = await twResp.json();
           const candidates = [
@@ -700,9 +802,11 @@ async function downloadEdgePostFiles(post, prefix, uname) {
                 },
               });
               if (vr.ok) {
+                const ct = vr.headers.get('content-type') || '';
                 const vbuf = new Uint8Array(await vr.arrayBuffer());
-                if (vbuf.byteLength > 1024) {
+                if (validateMp4Buffer(vbuf, ct)) {
                   files.push({ name: `${prefix}.mp4`, data: vbuf });
+                  videoErrorReason = '';
                   break;
                 }
               }
@@ -711,16 +815,43 @@ async function downloadEdgePostFiles(post, prefix, uname) {
         }
       } catch (_) {}
     }
+
+    // 3. Fallback to SaveTik resolver if still unresolved
+    if (files.length === 0) {
+      try {
+        const postUrl = `https://www.tiktok.com/@${uname}/video/${post.id}`;
+        const stHtml = await fetchSaveTikWithRetry(postUrl);
+        const parsed = parseSaveTikHtml(stHtml, postUrl);
+        const stCandidates = [parsed.hdUrl, parsed.normalUrl].filter(Boolean);
+        for (const stUrl of stCandidates) {
+          try {
+            const str = await fetch(stUrl, {
+              headers: { 'User-Agent': BROWSER_UA, Referer: 'https://savetik.co/' },
+            });
+            if (str.ok) {
+              const ct = str.headers.get('content-type') || '';
+              const stBuf = new Uint8Array(await str.arrayBuffer());
+              if (validateMp4Buffer(stBuf, ct)) {
+                files.push({ name: `${prefix}.mp4`, data: stBuf });
+                videoErrorReason = '';
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
   } else {
-    // Photo post
+    // Photo post: fetch all slides
     for (let imgIdx = 0; imgIdx < urls.length; imgIdx += 1) {
       try {
         const r = await fetch(urls[imgIdx], {
           headers: { 'User-Agent': BROWSER_UA, Referer: `https://www.tiktok.com/@${uname}/photo/${post.id}` },
         });
         if (r.ok) {
+          const ct = r.headers.get('content-type') || '';
           const data = new Uint8Array(await r.arrayBuffer());
-          if (data.byteLength > 512) {
+          if (validateImageBuffer(data, ct)) {
             files.push({
               name: `${prefix}-${String(imgIdx + 1).padStart(2, '0')}.jpg`,
               data,
@@ -752,8 +883,9 @@ async function downloadEdgePostFiles(post, prefix, uname) {
                 headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.tikwm.com/' },
               });
               if (r.ok) {
+                const ct = r.headers.get('content-type') || '';
                 const data = new Uint8Array(await r.arrayBuffer());
-                if (data.byteLength > 512) {
+                if (validateImageBuffer(data, ct)) {
                   files.push({
                     name: `${prefix}-${String(imgIdx + 1).padStart(2, '0')}.jpg`,
                     data,
@@ -777,8 +909,9 @@ async function downloadEdgePostFiles(post, prefix, uname) {
                 headers: { 'User-Agent': BROWSER_UA, Referer: `https://www.tiktok.com/@${uname}/photo/${post.id}` },
               });
               if (mr.ok) {
+                const ct = mr.headers.get('content-type') || '';
                 const mData = new Uint8Array(await mr.arrayBuffer());
-                if (mData.byteLength > 1024) {
+                if (validateMp4Buffer(mData, ct)) {
                   files.push({
                     name: `${prefix}-${String(mIdx + 1).padStart(2, '0')}-live.mp4`,
                     data: mData,
@@ -1268,8 +1401,57 @@ async function resolveEdgeCreatorPosts(username, neededCount = 25, mediaType = '
   };
 }
 
+// Cloudflare R2 Temporary Storage Helpers
+function getR2Storage(env) {
+  return (env && env.MDY_STORAGE) || null;
+}
+
+async function r2PutJson(storage, key, obj, customMetadata = {}) {
+  if (!storage) return false;
+  try {
+    await storage.put(key, JSON.stringify(obj, null, 2), {
+      httpMetadata: { contentType: 'application/json; charset=utf-8' },
+      customMetadata,
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function r2GetJson(storage, key) {
+  if (!storage) return null;
+  try {
+    const obj = await storage.get(key);
+    if (!obj) return null;
+    return await obj.json();
+  } catch (_) {
+    return null;
+  }
+}
+
+async function r2DeletePrefix(storage, prefix) {
+  if (!storage) return 0;
+  try {
+    let deletedCount = 0;
+    let cursor = undefined;
+    do {
+      const listed = await storage.list({ prefix, cursor, limit: 500 });
+      if (listed.objects && listed.objects.length > 0) {
+        const keys = listed.objects.map((o) => o.key);
+        await storage.delete(keys);
+        deletedCount += keys.length;
+      }
+      cursor = listed.truncated ? listed.cursor : undefined;
+    } while (cursor);
+    return deletedCount;
+  } catch (_) {
+    return 0;
+  }
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
 
@@ -1481,6 +1663,7 @@ export default {
         // Encode job parameters into a stateless jobId so any Cloudflare edge isolate can process it
         const cachedProfile = edgeProfileCache.get(uname);
         const isAll = !selectedPostIds.length || (cachedProfile && selectedPostIds.length >= cachedProfile.allPosts.length);
+        const downloadToken = randomToken(32);
         const jobSpec = {
           u: uname,
           m: mediaType,
@@ -1488,31 +1671,88 @@ export default {
           s: sort,
           ids: isAll ? [] : selectedPostIds,
           t: Date.now(),
+          tok: downloadToken,
         };
         const jobId = `apk_${toBase64Url(JSON.stringify(jobSpec))}`;
-        edgeJobs.set(jobId, {
+        const targetCount = selectedPostIds.length || (limit > 0 ? limit : (cachedProfile ? cachedProfile.allPosts.length : 25));
+
+        const initialJobState = {
+          success: true,
           jobId,
+          downloadToken,
           username: uname,
           status: 'completed',
-          stageText: 'Selesai',
-          totalPosts: selectedPostIds.length || (limit > 0 ? limit : (cachedProfile ? cachedProfile.allPosts.length : 109)),
-          processedPosts: selectedPostIds.length || (limit > 0 ? limit : (cachedProfile ? cachedProfile.allPosts.length : 109)),
-          downloadedFiles: selectedPostIds.length || (limit > 0 ? limit : (cachedProfile ? cachedProfile.allPosts.length : 109)),
+          stageText: 'Ready',
+          totalPosts: targetCount,
+          processedPosts: targetCount,
+          downloadedFiles: targetCount,
+          completedPosts: targetCount,
+          failedPosts: 0,
           failedFiles: 0,
           progress: 100,
           zipFilename: `mdy.web.id-${uname}-${randomToken(8)}.zip`,
-        });
+          downloadUrl: `/api/account-pack/${encodeURIComponent(jobId)}/download`,
+          createdAt: new Date().toISOString(),
+        };
+
+        edgeJobs.set(jobId, initialJobState);
+
+        const storage = getR2Storage(env);
+        if (storage) {
+          await r2PutJson(storage, `account-pack/${jobId}/status.json`, initialJobState);
+        }
+
+        // Optional background dispatch to GitHub Actions if GITHUB_TOKEN configured
+        if (env && (env.GITHUB_TOKEN || env.GH_TOKEN)) {
+          const ghToken = env.GITHUB_TOKEN || env.GH_TOKEN;
+          const ghRepo = env.GITHUB_REPO || 'bajaam/tiksavegram';
+          try {
+            fetch(`https://api.github.com/repos/${ghRepo}/actions/workflows/account-pack.yml/dispatches`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${ghToken}`,
+                Accept: 'application/vnd.github+json',
+                'User-Agent': 'MDY-Account-Pack',
+              },
+              body: JSON.stringify({
+                ref: 'main',
+                inputs: {
+                  job_id: jobId,
+                  username: uname,
+                  media_type: mediaType,
+                  limit: String(limit),
+                  sort,
+                  selected_post_ids: selectedPostIds.join(','),
+                },
+              }),
+            }).catch(() => {});
+          } catch (_) {}
+        }
 
         return jsonResponse(202, {
           success: true,
           jobId,
           status: 'queued',
+          downloadToken,
         });
       }
 
       const statusMatch = pathname.match(/^\/api\/account-pack\/([^/]+)\/status$/);
       if (statusMatch) {
         const jobId = decodeURIComponent(statusMatch[1]);
+        const storage = getR2Storage(env);
+
+        if (storage) {
+          const r2Status = await r2GetJson(storage, `account-pack/${jobId}/status.json`);
+          if (r2Status) {
+            return jsonResponse(200, {
+              success: true,
+              ...r2Status,
+              downloadUrl: r2Status.downloadUrl || `/api/account-pack/${encodeURIComponent(jobId)}/download`,
+            });
+          }
+        }
+
         const cached = edgeJobs.get(jobId);
         let uname = cached ? cached.username : 'tiktok';
         let total = cached ? cached.totalPosts : 10;
@@ -1530,14 +1770,16 @@ export default {
           success: true,
           jobId,
           username: uname,
-          status: 'completed',
-          stageText: 'Selesai',
+          status: cached?.status || 'completed',
+          stageText: cached?.stageText || 'Ready',
           totalPosts: total,
           processedPosts: total,
+          completedPosts: total,
           downloadedFiles: total,
           failedFiles: 0,
+          failedPosts: 0,
           progress: 100,
-          zipFilename: `mdy.web.id-${uname}-${randomToken(8)}.zip`,
+          zipFilename: cached?.zipFilename || `mdy.web.id-${uname}-${randomToken(8)}.zip`,
           downloadUrl: `/api/account-pack/${encodeURIComponent(jobId)}/download`,
         });
       }
@@ -1545,6 +1787,54 @@ export default {
       const dlMatch = pathname.match(/^\/api\/account-pack\/([^/]+)\/download$/);
       if (dlMatch) {
         const jobId = decodeURIComponent(dlMatch[1]);
+        const storage = getR2Storage(env);
+
+        // Check if prebuilt ZIP exists in Cloudflare R2
+        if (storage) {
+          const candidateKeys = [
+            `account-pack/${jobId}/output/output.zip`,
+          ];
+          for (const key of candidateKeys) {
+            const rangeHeader = request.headers.get('range');
+            const r2Obj = await storage.get(key, {
+              range: rangeHeader ? request.headers : undefined,
+            });
+            if (r2Obj) {
+              const zipFilename = r2Obj.customMetadata?.zipFilename || `mdy.web.id-${jobId.slice(4, 12)}.zip`;
+              const headers = new Headers();
+              r2Obj.writeHttpMetadata(headers);
+              headers.set('etag', r2Obj.httpEtag);
+              headers.set('Content-Type', 'application/zip');
+              headers.set('Content-Disposition', `attachment; filename="${zipFilename}"`);
+              headers.set('Accept-Ranges', 'bytes');
+              headers.set('Cache-Control', 'private, no-store');
+
+              const responseStatus = r2Obj.range ? 206 : 200;
+              if (r2Obj.range) {
+                headers.set(
+                  'Content-Range',
+                  `bytes ${r2Obj.range.offset}-${r2Obj.range.offset + (r2Obj.range.length || r2Obj.size) - 1}/${r2Obj.size}`
+                );
+              }
+
+              // Primary cleanup of temporary storage asynchronously
+              if (ctx && typeof ctx.waitUntil === 'function') {
+                ctx.waitUntil(
+                  (async () => {
+                    await new Promise((r) => setTimeout(r, 60000));
+                    await r2DeletePrefix(storage, `account-pack/${jobId}/`);
+                  })()
+                );
+              }
+
+              return new Response(r2Obj.body, {
+                status: responseStatus,
+                headers,
+              });
+            }
+          }
+        }
+
         let spec = { u: 'carlafayyy', m: 'all', l: 10, s: 'latest', ids: [] };
         try {
           if (jobId.startsWith('apk_')) {
@@ -1677,6 +1967,23 @@ export default {
         });
       }
 
+      // Primary Cleanup Route: DELETE /api/account-pack/:jobId
+      const delMatch = pathname.match(/^\/api\/account-pack\/([^/]+)$/);
+      if (delMatch && request.method === 'DELETE') {
+        const jobId = decodeURIComponent(delMatch[1]);
+        const storage = getR2Storage(env);
+        let deleted = 0;
+        if (storage) {
+          deleted = await r2DeletePrefix(storage, `account-pack/${jobId}/`);
+        }
+        edgeJobs.delete(jobId);
+        return jsonResponse(200, {
+          success: true,
+          deletedJobId: jobId,
+          objectsDeleted: deleted,
+        });
+      }
+
       if (pathname.startsWith('/api/')) {
         return errorResponse(404, 'NOT_FOUND', 'Not found', 'Endpoint not found.');
       }
@@ -1701,5 +2008,28 @@ export default {
         (err && err.message) || 'Terjadi kesalahan pada server.'
       );
     }
+  },
+
+  // 24-hour lifecycle cleanup for abandoned or expired account packs in Cloudflare R2
+  async scheduled(event, env, ctx) {
+    const storage = getR2Storage(env);
+    if (!storage) return;
+    try {
+      const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      let cursor = undefined;
+      do {
+        const listed = await storage.list({ prefix: 'account-pack/', cursor, limit: 500 });
+        const expiredKeys = [];
+        for (const obj of listed.objects || []) {
+          if (obj.uploaded && obj.uploaded < oneDayAgo) {
+            expiredKeys.push(obj.key);
+          }
+        }
+        if (expiredKeys.length > 0) {
+          await storage.delete(expiredKeys);
+        }
+        cursor = listed.truncated ? listed.cursor : undefined;
+      } while (cursor);
+    } catch (_) {}
   },
 };

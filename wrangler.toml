@@ -5,3 +5,7 @@ compatibility_date = "2025-01-01"
 [assets]
 directory = "./public"
 binding = "ASSETS"
+
+[[r2_buckets]]
+binding = "MDY_STORAGE"
+bucket_name = "mdy-temp-storage"

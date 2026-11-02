@@ -1524,15 +1524,16 @@
   };
 
   const STAGE_LABELS = {
-    queued: 'Mengambil postingan...',
-    scanning_profile: 'Mengambil postingan...',
-    collecting_posts: 'Mengambil postingan...',
-    downloading: 'Mengunduh media...',
-    downloading_videos: 'Mengunduh media...',
-    downloading_photos: 'Mengunduh media...',
-    creating_zip: 'Membuat ZIP...',
-    uploading_artifact: 'Menyiapkan download...',
-    completed: 'Selesai',
+    queued: 'Scanning profile...',
+    scanning_profile: 'Scanning profile...',
+    collecting_posts: 'Scanning profile...',
+    downloading: 'Downloading media...',
+    downloading_videos: 'Downloading media...',
+    downloading_photos: 'Downloading media...',
+    retrying: 'Retrying failed items...',
+    creating_zip: 'Creating ZIP...',
+    uploading_artifact: 'Preparing download...',
+    completed: 'Ready',
     failed: 'Gagal memproses paket.',
   };
 
@@ -1814,11 +1815,24 @@
 
       const stage = data.status || 'queued';
       const pct = typeof data.progress === 'number' ? data.progress : 0;
-      const dynamicLabel =
-        data.stageText ||
-        (stage.startsWith('downloading')
-          ? `Mengunduh media ${data.processedPosts || 0} / ${data.totalPosts || 0}...`
-          : STAGE_LABELS[stage] || stage);
+      let dynamicLabel = data.stageText;
+      if (!dynamicLabel) {
+        if (stage === 'scanning_profile' || stage === 'collecting_posts' || stage === 'queued') {
+          dynamicLabel = data.discoveredPosts
+            ? `Scanning profile... ${data.discoveredPosts} posts found`
+            : 'Scanning profile...';
+        } else if (stage.startsWith('downloading')) {
+          dynamicLabel = `Downloading media... ${data.processedPosts || 0} / ${data.totalPosts || 0} (Video: ${data.videosDownloaded || 0}, Photos: ${data.photosDownloaded || 0}, Failed: ${data.failedFiles || 0})`;
+        } else if (stage === 'retrying') {
+          dynamicLabel = `Retrying ${data.retryingCount || 1} failed items...`;
+        } else if (stage === 'creating_zip') {
+          dynamicLabel = 'Creating ZIP...';
+        } else if (stage === 'completed') {
+          dynamicLabel = 'Ready';
+        } else {
+          dynamicLabel = STAGE_LABELS[stage] || stage;
+        }
+      }
 
       if (accountJobStateBadge) {
         accountJobStateBadge.textContent = stage.toUpperCase().replace(/_/g, ' ');

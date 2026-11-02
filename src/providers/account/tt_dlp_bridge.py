@@ -1425,9 +1425,11 @@ def download_video_stream_with_fallbacks(
     Returns (success, final_path, size_bytes, error_msg, retries).
     """
     retries = 0
+    specific_error = ""
+
     # 1. Try candidate URLs from tt-dlp
     if video_urls:
-        ok, final_path, fsize, _ = download_single_stream(
+        ok, final_path, fsize, err_str = download_single_stream(
             client,
             video_urls,
             destination,
@@ -1435,15 +1437,27 @@ def download_video_stream_with_fallbacks(
             expected_kind="video",
         )
         if ok and final_path and final_path.is_file():
-            is_valid, _ = validate_media_file(final_path, "video")
+            is_valid, val_err = validate_media_file(final_path, "video")
             if is_valid:
                 return True, final_path, fsize, "", retries
+            specific_error = "INVALID_MEDIA"
             try:
                 final_path.unlink()
             except OSError:
                 pass
             retries += 1
         elif not ok:
+            err_lower = str(err_str).lower()
+            if "403" in err_lower or "forbidden" in err_lower:
+                specific_error = "CDN_FORBIDDEN"
+            elif "429" in err_lower or "rate" in err_lower:
+                specific_error = "PROVIDER_RATE_LIMITED"
+            elif "404" in err_lower:
+                specific_error = "MEDIA_NOT_FOUND"
+            elif "timeout" in err_lower or "timed out" in err_lower:
+                specific_error = "RESOLVER_TIMEOUT"
+            elif "magic" in err_lower or "container" in err_lower:
+                specific_error = "INVALID_MEDIA"
             retries += 1
 
     # 2. Multi-engine Fallback A: TikWM
@@ -1494,11 +1508,22 @@ def download_video_stream_with_fallbacks(
                             is_valid, _ = validate_media_file(final_target, "video")
                             if is_valid:
                                 return True, final_target, total_bytes, "", retries
+                            specific_error = "INVALID_MEDIA"
                             try:
                                 final_target.unlink()
                             except OSError:
                                 pass
                             retries += 1
+                except urllib.error.HTTPError as h_err:
+                    retries += 1
+                    if h_err.code == 429:
+                        specific_error = "PROVIDER_RATE_LIMITED"
+                    elif h_err.code == 403:
+                        specific_error = "CDN_FORBIDDEN"
+                    try:
+                        temp_path.unlink()
+                    except FileNotFoundError:
+                        pass
                 except Exception:
                     retries += 1
                     try:
@@ -1524,6 +1549,7 @@ def download_video_stream_with_fallbacks(
                     is_valid, _ = validate_media_file(final_path, "video")
                     if is_valid:
                         return True, final_path, fsize, "", retries
+                    specific_error = "INVALID_MEDIA"
                     try:
                         final_path.unlink()
                     except OSError:
@@ -1558,6 +1584,7 @@ def download_video_stream_with_fallbacks(
                     is_valid, _ = validate_media_file(cand, "video")
                     if is_valid:
                         return True, cand, cand.stat().st_size, "", retries
+                    specific_error = "INVALID_MEDIA"
                     try:
                         cand.unlink()
                     except OSError:
@@ -1566,7 +1593,8 @@ def download_video_stream_with_fallbacks(
         except Exception:
             retries += 1
 
-    return False, None, 0, "All video download engines exhausted", retries
+    final_err = specific_error or "All video download engines exhausted"
+    return False, None, 0, final_err, retries
 
 
 def download_photo_slide_with_fallbacks(
