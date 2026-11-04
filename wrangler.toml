@@ -1,6 +1,7 @@
 name = "webclone-for-home-store"
 main = "cf-worker.mjs"
 compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
 
 [assets]
 directory = "./public"
