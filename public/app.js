@@ -2533,20 +2533,47 @@
       return;
     }
 
-    if (els.fetchVideoPlayer) {
-      const previewSrc = data.previewUrl || (variants[0] && (variants[0].streamUrl || variants[0].url)) || '';
-      if (previewSrc) {
-        els.fetchVideoPlayer.setAttribute('playsinline', 'true');
-        els.fetchVideoPlayer.setAttribute('webkit-playsinline', 'true');
-        els.fetchVideoPlayer.src = previewSrc;
-        const posterUrl = data.proxiedThumb || data.thumbnail || '';
-        if (posterUrl) {
-          els.fetchVideoPlayer.poster = posterUrl;
+    const isImageMedia = data.mediaType === 'image' || (variants[0] && ['jpg', 'jpeg', 'png', 'webp'].includes(String(variants[0].format || '').toLowerCase()));
+    let imgPreview = document.getElementById('fetchImagePreview');
+
+    if (isImageMedia) {
+      if (els.fetchVideoPlayer) {
+        try {
+          els.fetchVideoPlayer.pause();
+          els.fetchVideoPlayer.removeAttribute('src');
+          els.fetchVideoPlayer.load();
+        } catch (_) {}
+        els.fetchVideoPlayer.style.display = 'none';
+      }
+      if (!imgPreview && els.fetchVideoWrapper) {
+        imgPreview = document.createElement('img');
+        imgPreview.id = 'fetchImagePreview';
+        imgPreview.style.cssText = 'width: 100%; max-height: 440px; object-fit: contain; display: block; margin: 0 auto; border-radius: 12px; background: rgba(0,0,0,0.6);';
+        els.fetchVideoWrapper.appendChild(imgPreview);
+      }
+      if (imgPreview) {
+        imgPreview.src = data.thumbnail || (variants[0] && (variants[0].streamUrl || variants[0].url)) || '';
+        imgPreview.style.display = 'block';
+      }
+      if (els.fetchVideoWrapper) els.fetchVideoWrapper.style.display = 'block';
+    } else {
+      if (imgPreview) imgPreview.style.display = 'none';
+      if (els.fetchVideoPlayer) {
+        els.fetchVideoPlayer.style.display = 'block';
+        const previewSrc = data.previewUrl || (variants[0] && (variants[0].streamUrl || variants[0].url)) || '';
+        if (previewSrc) {
+          els.fetchVideoPlayer.setAttribute('playsinline', 'true');
+          els.fetchVideoPlayer.setAttribute('webkit-playsinline', 'true');
+          els.fetchVideoPlayer.src = previewSrc;
+          const posterUrl = data.proxiedThumb || data.thumbnail || '';
+          if (posterUrl) {
+            els.fetchVideoPlayer.poster = posterUrl;
+          }
+          els.fetchVideoPlayer.load();
+          if (els.fetchVideoWrapper) els.fetchVideoWrapper.style.display = 'block';
+        } else {
+          if (els.fetchVideoWrapper) els.fetchVideoWrapper.style.display = 'none';
         }
-        els.fetchVideoPlayer.load();
-        if (els.fetchVideoWrapper) els.fetchVideoWrapper.style.display = 'block';
-      } else {
-        if (els.fetchVideoWrapper) els.fetchVideoWrapper.style.display = 'none';
       }
     }
 

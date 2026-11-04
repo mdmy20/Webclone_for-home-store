@@ -898,6 +898,146 @@ async function analyzeMega(rawUrl) {
   });
 }
 
+
+function isPimpbunnyUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return h === 'pimpbunny.com' || h.endsWith('.pimpbunny.com');
+  } catch (_) {
+    return false;
+  }
+}
+
+async function analyzePimpbunny(rawUrl) {
+  logFetch('info', 'Executing PimpBunny video extraction', { url: rawUrl });
+  let pageRes = null;
+  try {
+    pageRes = await fetch(rawUrl, {
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Referer': 'https://pimpbunny.com/',
+      },
+      redirect: 'follow',
+    });
+  } catch (netErr) {
+    const err = new Error(`Cannot connect to PimpBunny: ${netErr.message}`);
+    err.code = 'NETWORK_ERROR';
+    err.status = 502;
+    throw err;
+  }
+
+  if (!pageRes.ok) {
+    const err = new Error(`PimpBunny returned HTTP ${pageRes.status}`);
+    err.code = 'PROVIDER_ERROR';
+    err.status = pageRes.status;
+    throw err;
+  }
+
+  const html = await pageRes.text();
+  const finalUrl = pageRes.url || rawUrl;
+
+  let title = '';
+  const titleMatch = html.match(/<title>(.*?)<\/title>/i);
+  if (titleMatch) title = titleMatch[1].replace(/\s*\|\s*PimpBunny\s*$/i, '').trim();
+
+  let duration = '';
+  let poster = '';
+  let mainContentUrl = '';
+
+  const jsonLdMatch = html.match(/<script\s+type=["']application\/ld\+json["']>([\s\S]*?)<\/script>/i);
+  if (jsonLdMatch) {
+    try {
+      const ld = JSON.parse(jsonLdMatch[1]);
+      if (ld['@type'] === 'VideoObject' || ld.name) {
+        if (!title && ld.name) title = ld.name.trim();
+        if (ld.thumbnailUrl) poster = ld.thumbnailUrl;
+        if (ld.contentUrl) mainContentUrl = ld.contentUrl;
+        if (ld.duration) {
+          const dm = ld.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
+          if (dm) {
+            const h = dm[1] ? Number(dm[1]) : 0;
+            const m = dm[2] ? Number(dm[2]) : 0;
+            const s = dm[3] ? String(dm[3]).padStart(2, '0') : '00';
+            duration = h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (!poster) {
+    const ogImg = html.match(/<meta\s+property=["']og:image["']\s+content=["'](.*?)["']/i);
+    if (ogImg) poster = ogImg[1];
+  }
+
+  if (!title) {
+    const ogTitle = html.match(/<meta\s+property=["']og:title["']\s+content=["'](.*?)["']/i);
+    if (ogTitle) title = ogTitle[1].replace(/\s*\|\s*PimpBunny\s*$/i, '').trim();
+  }
+  if (!title) title = 'PimpBunny Video';
+
+  const streamUrls = new Set();
+  if (mainContentUrl) streamUrls.add(mainContentUrl);
+
+  const urlMatches = html.matchAll(/https?:\/\/[^"'\s<>]+\.(?:mp4|m3u8)[^"'\s<>]*/gi);
+  for (const um of urlMatches) {
+    const s = um[0];
+    if (s.includes('preview') || s.includes('ad') || s.includes('banner')) continue;
+    if (s.includes('/get_file/')) {
+      streamUrls.add(s);
+    }
+  }
+
+  const sorted = Array.from(streamUrls).sort((a, b) => {
+    const rank = u => {
+      if (u.includes('1440p')) return 5;
+      if (u.includes('1080p')) return 4;
+      if (u.includes('720p')) return 3;
+      if (u.includes('480p')) return 2;
+      if (u.includes('360p')) return 1;
+      return 0;
+    };
+    return rank(b) - rank(a);
+  });
+
+  const sources = [];
+  for (const su of sorted) {
+    let q = 'Original';
+    let label = 'MP4';
+    if (su.includes('1440p')) { q = '1440p'; label = '1440p QHD'; }
+    else if (su.includes('1080p')) { q = '1080p'; label = '1080p FHD'; }
+    else if (su.includes('720p')) { q = '720p'; label = '720p HD'; }
+    else if (su.includes('480p')) { q = '480p'; label = '480p SD'; }
+    else if (su.includes('360p')) { q = '360p'; label = '360p SD'; }
+
+    sources.push({
+      url: su,
+      quality: q,
+      label,
+      format: su.includes('.m3u8') ? 'm3u8' : 'mp4',
+    });
+  }
+
+  if (sources.length === 0) {
+    const err = new Error('Could not locate downloadable video streams for this PimpBunny page.');
+    err.code = 'NO_STREAMS_FOUND';
+    err.status = 404;
+    throw err;
+  }
+
+  return buildStandardFetchResult({
+    title,
+    author: 'PimpBunny',
+    duration,
+    thumbnail: poster,
+    platform: 'pimpbunny',
+    sourceUrl: finalUrl,
+    sources,
+    referer: 'https://pimpbunny.com/',
+  });
+}
+
 // Master Dispatcher: Universal Fetch Analyzer
 async function analyzeUniversalFetch(targetUrl, options = {}) {
   if (!isSafeUrl(targetUrl)) {
@@ -925,6 +1065,9 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
   }
   if (isMegaUrl(targetUrl)) {
     return await analyzeMega(targetUrl);
+  }
+  if (isPimpbunnyUrl(targetUrl)) {
+    return await analyzePimpbunny(targetUrl);
   }
 
   // 2. Fetch page / stream
@@ -1053,6 +1196,8 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
 }
 
 module.exports = {
+  isPimpbunnyUrl,
+  analyzePimpbunny,
   analyzeUniversalFetch,
   isPeachrUrl,
   isJwplyrUrl,

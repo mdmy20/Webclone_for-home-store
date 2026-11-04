@@ -135,6 +135,103 @@ async function analyzePeachr(rawUrl) {
     }
   }
 
+  // Fallback for photo / reddit items
+  if (!item && targetId) {
+    try {
+      const shortsRes = await fetch(`https://peachr.tv/api/shorts?id=${encodeURIComponent(targetId)}`, {
+        headers: {
+          'User-Agent': USER_AGENT,
+          'Referer': 'https://peachr.tv/'
+        }
+      });
+      if (shortsRes.ok) {
+        const sJson = await shortsRes.json();
+        if (Array.isArray(sJson.items) && sJson.items.length > 0) {
+          const rawPid = targetId.replace(/^ph/, '');
+          item = sJson.items.find(it => it.id === targetId || it.pid === rawPid) || sJson.items[0];
+        }
+      }
+    } catch (err) {
+      logFetch('warn', 'Failed to fetch shorts?id= API', { error: err.message });
+    }
+  }
+
+  // Handle photo / image gallery posts
+  if (item && (item.type === 'photo' || (!item.src && item.image))) {
+    const photoTitle = (item.title || htmlTitle || 'Peachr Photo').trim();
+    const photoAuthor = (item.author || htmlAuthor || 'creator').trim();
+    const photoFinalTitle = photoAuthor ? `${photoTitle} - ${photoAuthor}` : photoTitle;
+    const mainImg = item.image || item.thumb || htmlPoster;
+    const thumbImg = item.thumb || item.image || htmlPoster;
+    const proxiedThumb = `/api/v1/fetch/thumb?url=${encodeURIComponent(thumbImg)}&referer=https%3A%2F%2Fpeachr.tv%2F`;
+
+    const variants = [
+      {
+        id: 'original',
+        quality: 'ORIGINAL',
+        displayTag: 'ORIGINAL PHOTO',
+        label: `Original Photo (${item.w || 2000}x${item.h || 2000} • High Resolution)`,
+        format: 'jpg',
+        type: 'DIRECT',
+        width: item.w || 2000,
+        height: item.h || 2000,
+        url: mainImg,
+        downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(mainImg)}&filename=${encodeURIComponent(photoFinalTitle + ' [Original].jpg')}&referer=https%3A%2F%2Fpeachr.tv%2F`,
+        streamUrl: mainImg,
+        filename: `${photoFinalTitle} [Original].jpg`,
+        size: 'High Res',
+      },
+      {
+        id: 'hd',
+        quality: 'HD',
+        displayTag: 'HD PHOTO',
+        label: 'High Definition Photo (Optimized)',
+        format: 'jpg',
+        type: 'DIRECT',
+        width: Math.min(item.w || 1280, 1280),
+        height: Math.min(item.h || 1280, 1280),
+        url: thumbImg,
+        downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(thumbImg)}&filename=${encodeURIComponent(photoFinalTitle + ' [HD].jpg')}&referer=https%3A%2F%2Fpeachr.tv%2F`,
+        streamUrl: thumbImg,
+        filename: `${photoFinalTitle} [HD].jpg`,
+        size: 'Web Opt',
+      }
+    ];
+
+    if (Array.isArray(item.gallery) && item.gallery.length > 1) {
+      for (let gi = 0; gi < item.gallery.length; gi++) {
+        const gUrl = item.gallery[gi];
+        const gName = `${photoFinalTitle} - Photo ${gi + 1}.jpg`;
+        variants.push({
+          id: `gallery_${gi + 1}`,
+          quality: 'ORIGINAL',
+          displayTag: `PHOTO ${gi + 1}/${item.gallery.length}`,
+          label: `Gallery Image ${gi + 1} of ${item.gallery.length}`,
+          format: 'jpg',
+          type: 'DIRECT',
+          url: gUrl,
+          downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(gUrl)}&filename=${encodeURIComponent(gName)}&referer=https%3A%2F%2Fpeachr.tv%2F`,
+          streamUrl: gUrl,
+          filename: gName,
+        });
+      }
+    }
+
+    return {
+      title: photoFinalTitle,
+      rawTitle: photoTitle,
+      author: photoAuthor,
+      duration: '',
+      thumbnail: thumbImg,
+      proxiedThumb,
+      previewUrl: mainImg,
+      platform: 'peachr',
+      mediaType: 'image',
+      sourceUrl: rawUrl,
+      variants,
+    };
+  }
+
   // Robust fallback: if API returned null or was lowercase, synthesize item from redgifsId
   if (!item && redgifsId) {
     item = {

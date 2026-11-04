@@ -2118,6 +2118,104 @@ async function handlePeachrAnalyze(rawUrl) {
         item = json.item;
       }
     } catch (_) {}
+
+    // Fallback for photo / reddit items
+    if (!item) {
+      try {
+        const shortsRes = await fetch(`https://peachr.tv/api/shorts?id=${encodeURIComponent(targetId)}`, {
+          headers: {
+            'User-Agent': BROWSER_UA,
+            'Referer': 'https://peachr.tv/',
+          },
+        });
+        if (shortsRes.ok) {
+          const sJson = await shortsRes.json();
+          if (Array.isArray(sJson.items) && sJson.items.length > 0) {
+            const rawPid = targetId.replace(/^ph/, '');
+            item = sJson.items.find(it => it.id === targetId || it.pid === rawPid) || sJson.items[0];
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  // Handle photo / image gallery posts
+  if (item && (item.type === 'photo' || (!item.src && item.image))) {
+    const photoTitle = (item.title || htmlTitle || 'Peachr Photo').trim();
+    const photoAuthor = (item.author || htmlAuthor || 'creator').trim();
+    const photoFinalTitle = photoAuthor ? `${photoTitle} - ${photoAuthor}` : photoTitle;
+    const mainImg = item.image || item.thumb || htmlPoster;
+    const thumbImg = item.thumb || item.image || htmlPoster;
+    const proxiedThumb = `/api/v1/fetch/thumb?url=${encodeURIComponent(thumbImg)}&referer=https%3A%2F%2Fpeachr.tv%2F`;
+
+    const variants = [
+      {
+        id: 'original',
+        quality: 'ORIGINAL',
+        displayTag: 'ORIGINAL PHOTO',
+        label: `Original Photo (${item.w || 2000}x${item.h || 2000} • High Resolution)`,
+        format: 'jpg',
+        type: 'DIRECT',
+        width: item.w || 2000,
+        height: item.h || 2000,
+        url: mainImg,
+        downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(mainImg)}&filename=${encodeURIComponent(photoFinalTitle + ' [Original].jpg')}&referer=https%3A%2F%2Fpeachr.tv%2F`,
+        streamUrl: mainImg,
+        filename: `${photoFinalTitle} [Original].jpg`,
+        size: 'High Res',
+      },
+      {
+        id: 'hd',
+        quality: 'HD',
+        displayTag: 'HD PHOTO',
+        label: 'High Definition Photo (Optimized)',
+        format: 'jpg',
+        type: 'DIRECT',
+        width: Math.min(item.w || 1280, 1280),
+        height: Math.min(item.h || 1280, 1280),
+        url: thumbImg,
+        downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(thumbImg)}&filename=${encodeURIComponent(photoFinalTitle + ' [HD].jpg')}&referer=https%3A%2F%2Fpeachr.tv%2F`,
+        streamUrl: thumbImg,
+        filename: `${photoFinalTitle} [HD].jpg`,
+        size: 'Web Opt',
+      }
+    ];
+
+    if (Array.isArray(item.gallery) && item.gallery.length > 1) {
+      for (let gi = 0; gi < item.gallery.length; gi++) {
+        const gUrl = item.gallery[gi];
+        const gName = `${photoFinalTitle} - Photo ${gi + 1}.jpg`;
+        variants.push({
+          id: `gallery_${gi + 1}`,
+          quality: 'ORIGINAL',
+          displayTag: `PHOTO ${gi + 1}/${item.gallery.length}`,
+          label: `Gallery Image ${gi + 1} of ${item.gallery.length}`,
+          format: 'jpg',
+          type: 'DIRECT',
+          url: gUrl,
+          downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(gUrl)}&filename=${encodeURIComponent(gName)}&referer=https%3A%2F%2Fpeachr.tv%2F`,
+          streamUrl: gUrl,
+          filename: gName,
+        });
+      }
+    }
+
+    return jsonResponse(200, {
+      status: 'success',
+      data: {
+        title: photoFinalTitle,
+        rawTitle: photoTitle,
+        author: photoAuthor,
+        duration: '',
+        thumbnail: thumbImg,
+        proxiedThumb,
+        previewUrl: mainImg,
+        platform: 'peachr',
+        mediaType: 'image',
+        sourceUrl: rawUrl,
+        variants,
+      },
+    });
   }
 
   // Robust fallback: if API returned null, synthesize item from redgifsId
@@ -2629,6 +2727,35 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
     sources.push({ url: new URL(ogVid[1], baseUrl).toString(), quality: 'Original', format: ogVid[1].includes('.m3u8') ? 'm3u8' : 'mp4' });
   }
 
+  // 4g. JSON-LD VideoObject extractor
+  const jsonLdMatch = html.match(/<script\s+type=["']application\/ld\+json["']>([\s\S]*?)<\/script>/i);
+  if (jsonLdMatch) {
+    try {
+      const ld = JSON.parse(jsonLdMatch[1]);
+      if (ld['@type'] === 'VideoObject' || ld.contentUrl) {
+        if (!jwTitle && ld.name) jwTitle = ld.name.trim();
+        if (!jwThumb && ld.thumbnailUrl) jwThumb = ld.thumbnailUrl;
+        if (ld.contentUrl && !sources.some(s => s.url === ld.contentUrl)) {
+          sources.push({
+            url: new URL(ld.contentUrl, baseUrl).toString(),
+            quality: 'Original',
+            format: ld.contentUrl.includes('.m3u8') ? 'm3u8' : 'mp4',
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 4h. Flashvars & KVS player video_url extractor
+  const kvMatch = html.match(/(?:video_url|video_alt_url|file)\s*:\s*["']([^"']+\.(?:mp4|m3u8)[^"']*)["']/i);
+  if (kvMatch && !sources.some(s => s.url === kvMatch[1])) {
+    sources.push({
+      url: new URL(kvMatch[1], baseUrl).toString(),
+      quality: 'Original',
+      format: kvMatch[1].includes('.m3u8') ? 'm3u8' : 'mp4',
+    });
+  }
+
   // 4g. Fallback: Search any progressive MP4 or HLS URLs in script data
   if (sources.length === 0) {
     const mp4Matches = html.matchAll(/https?:\/\/[^\s"'<>]+\.mp4(?:\?[^\s"'<>]*)?/gi);
@@ -2988,7 +3115,138 @@ async function handleMegaAnalyze(rawUrl) {
   }
 }
 
-function buildStandardFetchResult({ title, author, duration, thumbnail, platform, sourceUrl, sources }) {
+
+function isPimpbunnyUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return h === 'pimpbunny.com' || h.endsWith('.pimpbunny.com');
+  } catch (_) {
+    return false;
+  }
+}
+
+async function handlePimpbunnyAnalyze(rawUrl) {
+  let pageRes = null;
+  try {
+    pageRes = await fetch(rawUrl, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Referer': 'https://pimpbunny.com/',
+      },
+    });
+  } catch (err) {
+    return errorResponse(502, 'NETWORK_ERROR', 'Network error', `Cannot connect to PimpBunny: ${err.message}`);
+  }
+
+  if (!pageRes.ok) {
+    return errorResponse(pageRes.status, 'PROVIDER_ERROR', 'PimpBunny Error', `PimpBunny returned HTTP ${pageRes.status}`);
+  }
+
+  const html = await pageRes.text();
+  const finalUrl = pageRes.url || rawUrl;
+
+  let title = '';
+  const titleMatch = html.match(/<title>(.*?)<\/title>/i);
+  if (titleMatch) {
+    title = titleMatch[1].replace(/\s*\|\s*PimpBunny\s*$/i, '').trim();
+  }
+
+  let duration = '';
+  let poster = '';
+  let mainContentUrl = '';
+
+  const jsonLdMatch = html.match(/<script\s+type=["']application\/ld\+json["']>([\s\S]*?)<\/script>/i);
+  if (jsonLdMatch) {
+    try {
+      const ld = JSON.parse(jsonLdMatch[1]);
+      if (ld['@type'] === 'VideoObject' || ld.name) {
+        if (!title && ld.name) title = ld.name.trim();
+        if (ld.thumbnailUrl) poster = ld.thumbnailUrl;
+        if (ld.contentUrl) mainContentUrl = ld.contentUrl;
+        if (ld.duration) {
+          const dm = ld.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
+          if (dm) {
+            const h = dm[1] ? Number(dm[1]) : 0;
+            const m = dm[2] ? Number(dm[2]) : 0;
+            const s = dm[3] ? String(dm[3]).padStart(2, '0') : '00';
+            duration = h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (!poster) {
+    const ogImg = html.match(/<meta\s+property=["']og:image["']\s+content=["'](.*?)["']/i);
+    if (ogImg) poster = ogImg[1];
+  }
+
+  if (!title) {
+    const ogTitle = html.match(/<meta\s+property=["']og:title["']\s+content=["'](.*?)["']/i);
+    if (ogTitle) title = ogTitle[1].replace(/\s*\|\s*PimpBunny\s*$/i, '').trim();
+  }
+  if (!title) title = 'PimpBunny Video';
+
+  const streamUrls = new Set();
+  if (mainContentUrl) streamUrls.add(mainContentUrl);
+
+  const urlMatches = html.matchAll(/https?:\/\/[^"'\s<>]+\.(?:mp4|m3u8)[^"'\s<>]*/gi);
+  for (const um of urlMatches) {
+    const s = um[0];
+    if (s.includes('preview') || s.includes('ad') || s.includes('banner')) continue;
+    if (s.includes('/get_file/')) {
+      streamUrls.add(s);
+    }
+  }
+
+  const sorted = Array.from(streamUrls).sort((a, b) => {
+    const rank = u => {
+      if (u.includes('1440p')) return 5;
+      if (u.includes('1080p')) return 4;
+      if (u.includes('720p')) return 3;
+      if (u.includes('480p')) return 2;
+      if (u.includes('360p')) return 1;
+      return 0;
+    };
+    return rank(b) - rank(a);
+  });
+
+  const sources = [];
+  for (const su of sorted) {
+    let q = 'Original';
+    let label = 'MP4';
+    if (su.includes('1440p')) { q = '1440p'; label = '1440p QHD'; }
+    else if (su.includes('1080p')) { q = '1080p'; label = '1080p FHD'; }
+    else if (su.includes('720p')) { q = '720p'; label = '720p HD'; }
+    else if (su.includes('480p')) { q = '480p'; label = '480p SD'; }
+    else if (su.includes('360p')) { q = '360p'; label = '360p SD'; }
+
+    sources.push({
+      url: su,
+      quality: q,
+      label,
+      format: su.includes('.m3u8') ? 'm3u8' : 'mp4',
+    });
+  }
+
+  if (sources.length === 0) {
+    return errorResponse(404, 'NO_STREAMS_FOUND', 'No Streams Found', 'Could not locate downloadable video streams for this PimpBunny page.');
+  }
+
+  return buildStandardFetchResult({
+    title,
+    author: 'PimpBunny',
+    duration,
+    thumbnail: poster,
+    platform: 'pimpbunny',
+    sourceUrl: finalUrl,
+    sources,
+    referer: 'https://pimpbunny.com/',
+  });
+}
+
+function buildStandardFetchResult({ title, author, duration, thumbnail, platform, sourceUrl, sources, referer }) {
   const cleanTitle = (title || 'Media Video').replace(/[/\\?%*:|"<>]/g, '').trim();
   const variants = [];
 
@@ -2997,9 +3255,9 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
   let sdSource = sources.find(s => s.quality === '480p' || s.quality === '360p' || s.quality === 'SD') || sources[sources.length - 1];
 
   const ext = originalSource.format || 'mp4';
-  const effectiveReferer = (sourceUrl.includes('jwplyr.com') || originalSource.url.includes('overfetch.video'))
+  const effectiveReferer = referer || ((sourceUrl.includes('jwplyr.com') || originalSource.url.includes('overfetch.video'))
     ? 'https://jwplyr.com/'
-    : sourceUrl;
+    : (sourceUrl.includes('pimpbunny.com') ? 'https://pimpbunny.com/' : sourceUrl));
 
   const fnameOriginal = `${cleanTitle} [Original].${ext}`;
   variants.push({
@@ -3102,6 +3360,10 @@ async function handleUniversalFetchAnalyze(rawUrl) {
 
   if (isMegaUrl(rawUrl)) {
     return await handleMegaAnalyze(rawUrl);
+  }
+
+  if (isPimpbunnyUrl(rawUrl)) {
+    return await handlePimpbunnyAnalyze(rawUrl);
   }
 
   let pageRes = null;
@@ -3798,6 +4060,8 @@ export default {
           upstreamReferer = 'https://jwplyr.com/';
         } else if (uParam.includes('peachr.tv') || uParam.includes('redgifs.com')) {
           upstreamReferer = 'https://peachr.tv/';
+        } else if (uParam.includes('pimpbunny.com')) {
+          upstreamReferer = 'https://pimpbunny.com/';
         } else if (!upstreamReferer) {
           try {
             const mHost = new URL(uParam).hostname.toLowerCase();
@@ -3807,6 +4071,8 @@ export default {
 
         const candidateReferers = [
           upstreamReferer,
+          '',
+          'https://pimpbunny.com/',
           'https://jwplyr.com/',
           'https://vidoy.com/',
         ];
@@ -3883,10 +4149,22 @@ export default {
           return errorResponse(lastErrStatus, 'UPSTREAM_ERROR', 'Upstream error', 'Failed to fetch media from CDN.');
         }
 
-        const safeFilename = fParam.endsWith('.mp4') ? fParam : fParam + '.mp4';
+        const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+        let defaultExt = '.mp4';
+        if (ct.includes('image/jpeg') || ct.includes('image/jpg')) defaultExt = '.jpg';
+        else if (ct.includes('image/png')) defaultExt = '.png';
+        else if (ct.includes('image/webp')) defaultExt = '.webp';
+        else if (ct.includes('video/webm')) defaultExt = '.webm';
+
+        let safeFilename = fParam.replace(/[/\\?%*:|"<>]/g, '').trim();
+        if (!/\.[a-zA-Z0-9]{3,4}$/.test(safeFilename)) {
+          safeFilename += defaultExt;
+        }
+        const asciiFilename = safeFilename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+
         const hdrs = new Headers();
-        hdrs.set('Content-Type', upstream.headers.get('content-type') || 'video/mp4');
-        hdrs.set('Content-Disposition', `attachment; filename="${safeFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
+        hdrs.set('Content-Type', upstream.headers.get('content-type') || (defaultExt === '.jpg' ? 'image/jpeg' : 'video/mp4'));
+        hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
         hdrs.set('X-Display-Filename', safeFilename);
         hdrs.set('Cache-Control', 'private, no-store');
         hdrs.set('Accept-Ranges', 'bytes');
