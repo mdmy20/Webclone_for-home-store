@@ -11,11 +11,12 @@
 function getWorkerForSource(source) {
   if (source === 'tiktok' || source === 'tiktok-account') return 'tiktok'; // savetik only
   if (source === 'instagram' || source === 'threads') return 'instagram'; // instagramProvider only
+  if (source === 'peachr' || source === 'fetch') return 'fetch'; // peachrProvider only (NO yt-dlp)
   return 'youtube'; // yt-dlp allowed (youtube, x, reddit, fb, other)
 }
 
 function isYtDlpAllowed(source) {
-  return !['tiktok', 'tiktok-account', 'instagram', 'threads'].includes(source);
+  return !['tiktok', 'tiktok-account', 'instagram', 'threads', 'peachr', 'fetch'].includes(source);
 }
 
 module.exports = {

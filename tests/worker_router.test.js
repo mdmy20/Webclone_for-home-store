@@ -16,6 +16,8 @@ test('Worker Router & Strict Engine Isolation Suite', async t => {
     assert.equal(getWorkerForSource('tiktok-account'), 'tiktok');
     assert.equal(getWorkerForSource('instagram'), 'instagram');
     assert.equal(getWorkerForSource('threads'), 'instagram');
+    assert.equal(getWorkerForSource('peachr'), 'fetch');
+    assert.equal(getWorkerForSource('fetch'), 'fetch');
     assert.equal(getWorkerForSource('youtube'), 'youtube');
     assert.equal(getWorkerForSource('x'), 'youtube');
     assert.equal(getWorkerForSource('reddit'), 'youtube');
@@ -28,6 +30,8 @@ test('Worker Router & Strict Engine Isolation Suite', async t => {
     assert.equal(isYtDlpAllowed('tiktok-account'), false);
     assert.equal(isYtDlpAllowed('instagram'), false);
     assert.equal(isYtDlpAllowed('threads'), false);
+    assert.equal(isYtDlpAllowed('peachr'), false);
+    assert.equal(isYtDlpAllowed('fetch'), false);
     assert.equal(isYtDlpAllowed('youtube'), true);
     assert.equal(isYtDlpAllowed('x'), true);
     assert.equal(isYtDlpAllowed('reddit'), true);

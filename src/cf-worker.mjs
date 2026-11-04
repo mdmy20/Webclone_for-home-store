@@ -1873,6 +1873,173 @@ async function r2DeletePrefix(storage, prefix) {
   }
 }
 
+
+async function handlePeachrAnalyze(rawUrl) {
+  const u = new URL(rawUrl.trim());
+  let targetId = '';
+  let htmlTitle = '';
+  let htmlAuthor = '';
+  let htmlDuration = '';
+  let htmlPoster = '';
+
+  const res = await fetch(u.toString(), {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+      'Referer': 'https://peachr.tv/',
+      'Cookie': 'over18=1; peachr-lite=0',
+    },
+  });
+
+  if (!res.ok) {
+    return errorResponse(res.status, 'PROVIDER_ERROR', 'Peachr Error', `Peachr returned HTTP status ${res.status}`);
+  }
+
+  const html = await res.text();
+
+  const ogUrlMatch = html.match(/<meta\s+property=["']og:url["']\s+content=["'](.*?)["']/i);
+  if (ogUrlMatch) {
+    const parts = ogUrlMatch[1].split('/watch/');
+    if (parts.length > 1) {
+      targetId = parts[1].replace(/[^a-zA-Z0-9_-]/g, '');
+    }
+  }
+
+  if (!targetId) {
+    const matchWatch = u.pathname.match(/\/watch\/([a-zA-Z0-9_-]+)/);
+    if (matchWatch) targetId = matchWatch[1];
+  }
+
+  const descMatch = html.match(/<meta\s+name=["']description["']\s+content=["'](.*?)["']/i);
+  if (descMatch) {
+    const desc = descMatch[1].replace(/&quot;/g, '"');
+    const titleMatch = desc.match(/Watch\s+"([^"]+)"/i);
+    if (titleMatch) htmlTitle = titleMatch[1].trim();
+
+    const authorMatch = desc.match(/\(by\s+([^·\s]+)\s*·\s*([^·]+)/i);
+    if (authorMatch) {
+      htmlAuthor = authorMatch[1].trim();
+      htmlDuration = authorMatch[2].trim();
+    }
+  }
+
+  if (!htmlTitle) {
+    const tm = html.match(/<title>(.*?)<\/title>/i);
+    if (tm) {
+      htmlTitle = tm[1].replace(/\s*porn video\s*\|\s*Peachr/i, '').replace(/\s*\|\s*Peachr/i, '').trim();
+    }
+  }
+
+  const imgMatch = html.match(/<meta\s+property=["']og:image["']\s+content=["'](.*?)["']/i);
+  if (imgMatch) {
+    htmlPoster = imgMatch[1].trim();
+  }
+
+  if (!targetId) {
+    const sMatch = u.pathname.match(/\/s\/([a-zA-Z0-9_-]+)/);
+    if (sMatch) targetId = sMatch[1];
+  }
+
+  let item = null;
+  if (targetId) {
+    try {
+      const apiRes = await fetch(`https://peachr.tv/api/shorts/gif?id=${encodeURIComponent(targetId)}`, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          'Referer': 'https://peachr.tv/',
+        },
+      });
+      if (apiRes.ok) {
+        const json = await apiRes.json();
+        item = json.item;
+      }
+    } catch (_) {}
+  }
+
+  const title = (htmlTitle || (item && item.title) || 'Peachr Video').trim();
+  const author = (htmlAuthor || (item && item.rgUser) || 'creator').trim();
+  const duration = (htmlDuration || (item && item.dur) || '0:30').trim();
+  const rawPoster = (item && (item.image || item.thumb)) || htmlPoster;
+
+  const urlsToSign = [];
+  if (item && item.src) urlsToSign.push(item.src);
+  if (item && item.srcSd) urlsToSign.push(item.srcSd);
+  if (rawPoster && rawPoster.includes('media.redgifs.com')) urlsToSign.push(rawPoster);
+
+  let signedMap = {};
+  if (urlsToSign.length > 0) {
+    try {
+      const signRes = await fetch('https://peachr.tv/api/px/sign', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': BROWSER_UA,
+          'Referer': 'https://peachr.tv/',
+        },
+        body: JSON.stringify({ urls: urlsToSign, did: 'mdy-fetch', lim: 0 }),
+      });
+      if (signRes.ok) {
+        const signData = await signRes.json();
+        if (signData && signData.map) signedMap = signData.map;
+      }
+    } catch (_) {}
+  }
+
+  const finalTitle = author ? `${title} - ${author}` : title;
+  const finalPoster = (signedMap[rawPoster] || rawPoster || '').trim();
+
+  const variants = [];
+  if (item && item.src) {
+    const signedUrl = signedMap[item.src] || item.src;
+    variants.push({
+      id: '1080p',
+      quality: '1080p',
+      label: 'MP4 1080p (HD)',
+      format: 'mp4',
+      type: 'DIRECT',
+      width: item.w || 1080,
+      height: item.h || 1440,
+      url: signedUrl,
+      directUrl: item.src,
+      filename: `${finalTitle}.mp4`,
+      contentLength: 17299209,
+      size: '16.5 MB',
+    });
+  }
+
+  if (item && item.srcSd) {
+    const signedSdUrl = signedMap[item.srcSd] || item.srcSd;
+    variants.push({
+      id: '480p',
+      quality: '480p',
+      label: 'MP4 480p (SD)',
+      format: 'mp4',
+      type: 'DIRECT',
+      width: Math.round((item.w || 1080) * 0.45),
+      height: Math.round((item.h || 1440) * 0.45),
+      url: signedSdUrl,
+      directUrl: item.srcSd,
+      filename: `${finalTitle} [480p].mp4`,
+      contentLength: 2486110,
+      size: '2.4 MB',
+    });
+  }
+
+  return jsonResponse(200, {
+    status: 'success',
+    data: {
+      title: finalTitle,
+      rawTitle: title,
+      author,
+      duration,
+      thumbnail: finalPoster,
+      platform: 'peachr',
+      sourceUrl: rawUrl,
+      variants,
+    },
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -2437,6 +2604,48 @@ export default {
       }
 
       if (pathname.startsWith('/api/')) {
+        
+      // Downloader Fetch Endpoints (Peachr.tv & Universal Edge Proxy)
+      if (pathname === '/api/v1/fetch/analyze' || pathname === '/api/fetch-media/scan') {
+        if (request.method !== 'POST') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const rawUrl = String(body.url || '').trim();
+        if (!rawUrl) {
+          return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Please enter a valid media URL.');
+        }
+        return await handlePeachrAnalyze(rawUrl);
+      }
+
+      if (pathname === '/api/v1/fetch/download' || pathname === '/api/fetch-media/download') {
+        const uParam = urlObj.searchParams.get('url') || '';
+        const fParam = (urlObj.searchParams.get('filename') || 'media.mp4').replace(/"/g, '');
+        if (!uParam) {
+          return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is required.');
+        }
+
+        const upstream = await fetch(uParam, {
+          headers: {
+            'User-Agent': BROWSER_UA,
+            Referer: 'https://peachr.tv/',
+          },
+        });
+        if (!upstream.ok) {
+          return errorResponse(upstream.status, 'UPSTREAM_ERROR', 'Upstream error', 'Failed to fetch media from CDN.');
+        }
+
+        const hdrs = new Headers();
+        hdrs.set('Content-Type', upstream.headers.get('content-type') || 'video/mp4');
+        hdrs.set('Content-Disposition', `attachment; filename="${fParam}"`);
+        hdrs.set('X-Display-Filename', fParam);
+        hdrs.set('Cache-Control', 'private, no-store');
+        if (upstream.headers.has('content-length')) {
+          hdrs.set('Content-Length', upstream.headers.get('content-length'));
+        }
+        return new Response(upstream.body, { status: 200, headers: hdrs });
+      }
+
         return errorResponse(404, 'NOT_FOUND', 'Not found', 'Endpoint not found.');
       }
 

@@ -43,6 +43,7 @@ const { accountProvider: defaultAccountProvider } = require('./providers/account
 const { instagramProvider: defaultInstagramProvider } = require('./providers/instagram');
 const { youtubeProvider: defaultYoutubeProvider } = require('./providers/youtube');
 const { fetchMediaService } = require('./providers/fetch_media');
+const { isPeachrUrl, analyzePeachr, logFetch } = require('./providers/peachrProvider');
 const { AHM7Provider } = require('./providers/ahm7');
 const { Readable } = require('node:stream');
 
@@ -1344,9 +1345,10 @@ function createAppServer(options = {}) {
     const clientHash = hashClientIp(clientIp);
 
     let pathname = '/';
+    let parsedUrl = null;
     try {
-      const parsed = new URL(req.url || '/', 'http://tiksavegram.local');
-      pathname = parsed.pathname;
+      parsedUrl = new URL(req.url || '/', 'http://tiksavegram.local');
+      pathname = parsedUrl.pathname;
     } catch (_) {
       const err = new AppError('BAD_REQUEST');
       sendJson(res, err.status, err.toJSON());
@@ -1372,19 +1374,33 @@ function createAppServer(options = {}) {
         return await handleSavetikPhotoZipDownload(res, body.url);
       }
 
-      if (pathname === '/api/fetch-media/scan') {
+      // Downloader Fetch & Universal Sniffer API
+      if (pathname === '/api/v1/fetch/analyze' || pathname === '/api/fetch-media/scan') {
         if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
-        const rl = rateLimiter.check(`fetch_media:${clientHash}`, { max: 15, windowMs: 60_000 });
+        const rl = rateLimiter.check(`fetch_media:${clientHash}`, { max: 20, windowMs: 60_000 });
         if (!rl.allowed) {
           res.setHeader('Retry-After', String(rl.retryAfterSec));
           throw new AppError('RATE_LIMITED');
         }
         const body = await readJsonBody(req);
-        const scanRes = await fetchMediaService.scanUrl(body.url);
-        return sendJson(res, 200, scanRes);
+        const targetUrl = String(body.url || '').trim();
+        if (!targetUrl) throw new AppError('INVALID_URL', 'Media URL is required.');
+
+        logFetch('info', 'Analyzing target media URL', { url: targetUrl });
+
+        if (isPeachrUrl(targetUrl)) {
+          const peachrRes = await analyzePeachr(targetUrl);
+          return sendJson(res, 200, peachrRes);
+        }
+
+        const scanRes = await fetchMediaService.scanUrl(targetUrl);
+        return sendJson(res, 200, {
+          status: 'success',
+          data: scanRes,
+        });
       }
 
-      if (pathname === '/api/fetch-media/download') {
+      if (pathname === '/api/v1/fetch/download' || pathname === '/api/fetch-media/download') {
         let mediaUrl = '';
         let refererUrl = '';
         let targetFilename = '';
@@ -1394,10 +1410,10 @@ function createAppServer(options = {}) {
           mediaUrl = body.url;
           refererUrl = body.referer;
           targetFilename = body.filename;
-        } else if (req.method === 'GET') {
-          mediaUrl = urlObj.searchParams.get('url');
-          refererUrl = urlObj.searchParams.get('referer');
-          targetFilename = urlObj.searchParams.get('filename');
+        } else if (req.method === 'GET' || req.method === 'HEAD') {
+          mediaUrl = parsedUrl.searchParams.get('url');
+          refererUrl = parsedUrl.searchParams.get('referer');
+          targetFilename = parsedUrl.searchParams.get('filename');
         } else {
           throw new AppError('METHOD_NOT_ALLOWED');
         }
@@ -1406,13 +1422,21 @@ function createAppServer(options = {}) {
           throw new AppError('INVALID_URL', 'Media URL is required.');
         }
 
+        if (!refererUrl && (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com'))) {
+          refererUrl = 'https://peachr.tv/';
+        }
+
+        logFetch('info', 'Download stream requested', { url: mediaUrl, filename: targetFilename });
+
         const dlResult = await fetchMediaService.downloadMediaStream(mediaUrl, refererUrl, targetFilename);
         res.statusCode = 200;
-        res.setHeader('Content-Type', dlResult.contentType || 'application/octet-stream');
-        res.setHeader('Content-Disposition', `attachment; filename="${dlResult.filename}"`);
-        res.setHeader('X-Display-Filename', dlResult.filename);
+        res.setHeader('Content-Type', dlResult.contentType || 'video/mp4');
+        const safeName = (dlResult.filename || 'media.mp4').replace(/"/g, '');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+        res.setHeader('X-Display-Filename', safeName);
         res.setHeader('Cache-Control', 'private, no-store');
         res.setHeader('Content-Length', String(dlResult.buffer.length));
+        if (req.method === 'HEAD') return res.end();
         return res.end(dlResult.buffer);
       }
 

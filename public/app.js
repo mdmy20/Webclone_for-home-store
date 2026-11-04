@@ -61,6 +61,21 @@
   const els = {
     brandLink: document.getElementById('brandLink'),
     navHome: document.getElementById('navHome'),
+    navFetch: document.getElementById('navFetch'),
+    viewFetch: document.getElementById('viewFetch'),
+    fetchForm: document.getElementById('fetchForm'),
+    fetchUrlInput: document.getElementById('fetchUrlInput'),
+    fetchSubmitBtn: document.getElementById('fetchSubmitBtn'),
+    fetchSubmitSpinner: document.getElementById('fetchSubmitSpinner'),
+    fetchFormError: document.getElementById('fetchFormError'),
+    fetchLoadingBox: document.getElementById('fetchLoadingBox'),
+    fetchResultCard: document.getElementById('fetchResultCard'),
+    fetchThumbImg: document.getElementById('fetchThumbImg'),
+    fetchDurationBadge: document.getElementById('fetchDurationBadge'),
+    fetchPlatformBadge: document.getElementById('fetchPlatformBadge'),
+    fetchAuthorBadge: document.getElementById('fetchAuthorBadge'),
+    fetchMediaTitle: document.getElementById('fetchMediaTitle'),
+    fetchVariantsContainer: document.getElementById('fetchVariantsContainer'),
     navHistory: document.getElementById('navHistory'),
     navSettings: document.getElementById('navSettings'),
     historyCountBadge: document.getElementById('historyCountBadge'),
@@ -1368,6 +1383,8 @@
     switchView('home');
   });
   els.navHome.addEventListener('click', () => switchView('home'));
+  if (els.navFetch) els.navFetch.addEventListener('click', () => switchView('fetch'));
+  if (els.fetchForm) els.fetchForm.addEventListener('submit', handleFetchSubmit);
   els.navHistory.addEventListener('click', () => switchView('history'));
   els.navSettings.addEventListener('click', () => switchView('settings'));
 
@@ -2434,3 +2451,141 @@
   applySettingsToDocument();
   updateHistoryBadge();
 })();
+
+  // ==========================================
+  // DOWNLOAER FETCH (Peachr.tv & Universal Sniffer)
+  // ==========================================
+  async function handleFetchSubmit(e) {
+    if (e) e.preventDefault();
+    const rawUrl = (els.fetchUrlInput && els.fetchUrlInput.value || '').trim();
+    if (!rawUrl) {
+      showFetchError('Please enter a media URL to fetch.');
+      return;
+    }
+
+    showFetchError('');
+    if (els.fetchSubmitSpinner) els.fetchSubmitSpinner.classList.remove('hidden');
+    if (els.fetchLoadingBox) els.fetchLoadingBox.classList.remove('hidden');
+    if (els.fetchResultCard) els.fetchResultCard.classList.add('hidden');
+    if (els.fetchSubmitBtn) els.fetchSubmitBtn.disabled = true;
+
+    try {
+      const res = await fetch('/api/v1/fetch/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: rawUrl }),
+      });
+
+      const body = await res.json();
+      if (!res.ok || (body.status !== 'success' && !body.data)) {
+        throw new Error((body.error && body.error.message) || body.message || 'Failed to fetch media from provider.');
+      }
+
+      const mediaData = body.data || body;
+      renderFetchResult(mediaData, rawUrl);
+    } catch (err) {
+      showFetchError(err.message || 'An error occurred while fetching media.');
+    } finally {
+      if (els.fetchSubmitSpinner) els.fetchSubmitSpinner.classList.add('hidden');
+      if (els.fetchLoadingBox) els.fetchLoadingBox.classList.add('hidden');
+      if (els.fetchSubmitBtn) els.fetchSubmitBtn.disabled = false;
+    }
+  }
+
+  function showFetchError(msg) {
+    if (!els.fetchFormError) return;
+    if (!msg) {
+      els.fetchFormError.textContent = '';
+      els.fetchFormError.classList.add('hidden');
+    } else {
+      els.fetchFormError.textContent = msg;
+      els.fetchFormError.classList.remove('hidden');
+    }
+  }
+
+  function renderFetchResult(data, sourceUrl) {
+    if (!els.fetchResultCard) return;
+
+    if (els.fetchThumbImg) {
+      els.fetchThumbImg.src = data.thumbnail || data.screenshot || '/favicon.ico';
+      els.fetchThumbImg.style.display = data.thumbnail ? 'block' : 'none';
+    }
+
+    if (els.fetchDurationBadge) {
+      if (data.duration) {
+        els.fetchDurationBadge.textContent = data.duration;
+        els.fetchDurationBadge.style.display = 'block';
+      } else {
+        els.fetchDurationBadge.style.display = 'none';
+      }
+    }
+
+    if (els.fetchPlatformBadge) {
+      els.fetchPlatformBadge.textContent = (data.platform || 'UNIVERSAL').toUpperCase();
+    }
+
+    if (els.fetchAuthorBadge) {
+      els.fetchAuthorBadge.textContent = data.author ? '@' + data.author : '';
+      els.fetchAuthorBadge.style.display = data.author ? 'inline' : 'none';
+    }
+
+    if (els.fetchMediaTitle) {
+      els.fetchMediaTitle.textContent = data.title || 'Media Video';
+    }
+
+    if (els.fetchVariantsContainer) {
+      els.fetchVariantsContainer.innerHTML = '';
+      const variants = data.variants || [];
+
+      if (variants.length === 0 && data.detectedMedia) {
+        // Fallback for detected media list from browser sniffer
+        for (const item of data.detectedMedia) {
+          variants.push({
+            id: item.id,
+            quality: item.format || 'MP4',
+            label: `${item.format} (${item.formattedSize || item.kind})`,
+            format: (item.format || 'mp4').toLowerCase(),
+            url: item.url,
+            filename: item.filename || 'media.mp4',
+            size: item.formattedSize || ''
+          });
+        }
+      }
+
+      for (const v of variants) {
+        const itemEl = document.createElement('div');
+        itemEl.className = 'variant-card-item';
+        
+        const infoLeft = document.createElement('div');
+        infoLeft.innerHTML = `
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="background: rgba(236,72,153,0.15); border: 1px solid rgba(236,72,153,0.35); color: #ec4899; font-weight: 700; font-size: 0.75rem; padding: 2px 6px; border-radius: 4px;">${v.quality || 'MP4'}</span>
+            <span style="font-size: 0.88rem; font-weight: 600; color: #fff;">${v.label || v.quality || 'Standard Video'}</span>
+          </div>
+          <div style="font-size: 0.78rem; color: var(--color-text-secondary); margin-top: 3px;">
+            ${v.size ? v.size + ' • ' : ''}${v.width && v.height ? v.width + 'x' + v.height + ' • ' : ''}${(v.format || 'mp4').toUpperCase()}
+          </div>
+        `;
+
+        const dlBtn = document.createElement('a');
+        dlBtn.className = 'btn-primary';
+        dlBtn.style.padding = '8px 16px';
+        dlBtn.style.fontSize = '0.85rem';
+        dlBtn.style.textDecoration = 'none';
+        dlBtn.style.display = 'inline-flex';
+        dlBtn.style.alignItems = 'center';
+        dlBtn.style.gap = '6px';
+        
+        const dlUrl = `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(v.filename || 'media.mp4')}&referer=${encodeURIComponent(sourceUrl)}`;
+        dlBtn.href = dlUrl;
+        dlBtn.setAttribute('download', v.filename || 'media.mp4');
+        dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Download`;
+
+        itemEl.appendChild(infoLeft);
+        itemEl.appendChild(dlBtn);
+        els.fetchVariantsContainer.appendChild(itemEl);
+      }
+    }
+
+    els.fetchResultCard.classList.remove('hidden');
+  }

@@ -18,7 +18,7 @@
     "lint": "node scripts/lint.js",
     "build": "node scripts/build.js",
     "check": "node scripts/build-check.js",
-    "test": "node --test tests/worker_router.test.js tests/savetik.test.js tests/instagram_youtube.test.js tests/fetch_media.test.js tests/tiksavegram.test.js"
+    "test": "node --test tests/worker_router.test.js tests/savetik.test.js tests/instagram_youtube.test.js tests/fetch_media.test.js tests/peachr_fetch.test.js tests/tiksavegram.test.js"
   },
   "dependencies": {
     "puppeteer-core": "^25.16.0"
