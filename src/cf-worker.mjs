@@ -3116,6 +3116,184 @@ async function handleMegaAnalyze(rawUrl) {
 }
 
 
+
+function isRedgifsUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return h.includes('redgifs.com') || h.includes('refgifs.com');
+  } catch (_) {
+    return false;
+  }
+}
+
+function extractRedgifsUsername(rawUrlOrUser) {
+  const str = String(rawUrlOrUser || '').trim();
+  const m = str.match(/(?:redgifs|refgifs)\.com\/users\/([a-zA-Z0-9_-]+)/i);
+  if (m) return m[1];
+  return str.replace(/^@/, '').replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+function extractRedgifsClipId(rawUrl) {
+  const str = String(rawUrl || '').trim();
+  const m = str.match(/(?:redgifs|refgifs)\.com\/(?:watch|ifr)\/([a-zA-Z0-9]+)/i);
+  if (m) return m[1];
+  return '';
+}
+
+let cachedRedgifsToken = '';
+let tokenExpiresAt = 0;
+
+async function getRedgifsToken() {
+  if (cachedRedgifsToken && Date.now() < tokenExpiresAt) {
+    return cachedRedgifsToken;
+  }
+  try {
+    const res = await fetch('https://api.redgifs.com/v2/auth/temporary', {
+      headers: {
+        'User-Agent': BROWSER_UA,
+      },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.token) {
+        cachedRedgifsToken = data.token;
+        tokenExpiresAt = Date.now() + 23 * 60 * 60 * 1000;
+        return cachedRedgifsToken;
+      }
+    }
+  } catch (_) {}
+  return '';
+}
+
+async function handleRedgifsUserPack(rawInput, count = 40, order = 'new') {
+  const username = extractRedgifsUsername(rawInput);
+  if (!username) {
+    return errorResponse(400, 'INVALID_USERNAME', 'Invalid Username', 'Please enter a valid RedGifs username or profile URL.');
+  }
+
+  const token = await getRedgifsToken();
+  if (!token) {
+    return errorResponse(502, 'REDGIFS_AUTH_FAILED', 'Auth failed', 'Could not obtain RedGifs API guest token.');
+  }
+
+  const apiRes = await fetch(`https://api.redgifs.com/v2/users/${encodeURIComponent(username)}/search?order=${encodeURIComponent(order)}&count=${Number(count) || 40}&page=1`, {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!apiRes.ok) {
+    return errorResponse(apiRes.status, 'REDGIFS_ERROR', 'RedGifs Error', `RedGifs returned HTTP status ${apiRes.status} for user @${username}`);
+  }
+
+  const data = await apiRes.json();
+  const gifs = data.gifs || [];
+  const items = gifs.map(g => {
+    const durSec = Number(g.duration) || 0;
+    const durStr = durSec > 0 ? `${Math.floor(durSec / 60)}:${String(Math.round(durSec % 60)).padStart(2, '0')}` : '0:30';
+    const hdUrl = (g.urls && g.urls.hd) || `https://media.redgifs.com/${g.id}.mp4`;
+    const sdUrl = (g.urls && g.urls.sd) || `https://media.redgifs.com/${g.id}-mobile.mp4`;
+    const poster = (g.urls && (g.urls.poster || g.urls.thumbnail)) || `https://media.redgifs.com/${g.id}-poster.jpg`;
+    const title = `@${username} - ${g.id}`;
+
+    return {
+      id: g.id,
+      title,
+      duration: durStr,
+      durationSec: durSec,
+      width: g.width || 1080,
+      height: g.height || 1920,
+      thumbnail: poster,
+      hdUrl,
+      sdUrl,
+      downloadHd: `/api/v1/fetch/download?url=${encodeURIComponent(hdUrl)}&filename=${encodeURIComponent(title + ' [HD].mp4')}&referer=https%3A%2F%2Fwww.redgifs.com%2F`,
+      downloadSd: `/api/v1/fetch/download?url=${encodeURIComponent(sdUrl)}&filename=${encodeURIComponent(title + ' [SD].mp4')}&referer=https%3A%2F%2Fwww.redgifs.com%2F`,
+    };
+  });
+
+  return jsonResponse(200, {
+    status: 'success',
+    data: {
+      username,
+      total: data.total || items.length,
+      count: items.length,
+      page: data.page || 1,
+      pages: data.pages || 1,
+      items,
+    },
+  });
+}
+
+async function handleRedgifsAnalyze(rawUrl) {
+  const clipId = extractRedgifsClipId(rawUrl);
+  if (!clipId) {
+    const username = extractRedgifsUsername(rawUrl);
+    if (username) {
+      const packRes = await handleRedgifsUserPack(username, 10);
+      const packJson = await packRes.json();
+      if (packJson.status === 'success' && packJson.data.items && packJson.data.items.length > 0) {
+        const top = packJson.data.items[0];
+        return buildStandardFetchResult({
+          title: top.title,
+          author: username,
+          duration: top.duration,
+          thumbnail: top.thumbnail,
+          platform: 'redgifs',
+          sourceUrl: rawUrl,
+          sources: [
+            { url: top.hdUrl, quality: 'Original', label: `HD 1080p (${top.width}x${top.height})`, format: 'mp4' },
+            { url: top.hdUrl, quality: '1080p', label: '1080p FHD', format: 'mp4' },
+            { url: top.sdUrl, quality: '480p', label: '480p SD Mobile', format: 'mp4' },
+          ],
+          referer: 'https://www.redgifs.com/',
+        });
+      }
+    }
+    return errorResponse(400, 'INVALID_REDGIFS_URL', 'Invalid RedGifs URL', 'Could not extract RedGifs clip ID or username.');
+  }
+
+  const token = await getRedgifsToken();
+  let gif = null;
+  if (token) {
+    try {
+      const gRes = await fetch(`https://api.redgifs.com/v2/gifs/${encodeURIComponent(clipId.toLowerCase())}`, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+      if (gRes.ok) {
+        const gData = await gRes.json();
+        gif = gData.gif;
+      }
+    } catch (_) {}
+  }
+
+  const hdUrl = (gif && gif.urls && gif.urls.hd) || `https://media.redgifs.com/${clipId}.mp4`;
+  const sdUrl = (gif && gif.urls && gif.urls.sd) || `https://media.redgifs.com/${clipId}-mobile.mp4`;
+  const poster = (gif && gif.urls && (gif.urls.poster || gif.urls.thumbnail)) || `https://media.redgifs.com/${clipId}-poster.jpg`;
+  const author = (gif && gif.userName) || 'creator';
+  const durSec = (gif && Number(gif.duration)) || 0;
+  const duration = durSec > 0 ? `${Math.floor(durSec / 60)}:${String(Math.round(durSec % 60)).padStart(2, '0')}` : '0:30';
+  const title = `RedGifs ${clipId} - ${author}`;
+
+  return buildStandardFetchResult({
+    title,
+    author,
+    duration,
+    thumbnail: poster,
+    platform: 'redgifs',
+    sourceUrl: rawUrl,
+    sources: [
+      { url: hdUrl, quality: 'Original', label: 'Original Quality (HD Master)', format: 'mp4' },
+      { url: hdUrl, quality: '1080p', label: 'MP4 1080p (High Definition)', format: 'mp4' },
+      { url: sdUrl, quality: '480p', label: 'MP4 480p (Standard Definition)', format: 'mp4' },
+    ],
+    referer: 'https://www.redgifs.com/',
+  });
+}
+
 function isPimpbunnyUrl(rawUrl) {
   try {
     const h = new URL(rawUrl).hostname.toLowerCase();
@@ -3127,6 +3305,7 @@ function isPimpbunnyUrl(rawUrl) {
 
 async function handlePimpbunnyAnalyze(rawUrl) {
   let pageRes = null;
+  let html = '';
   try {
     pageRes = await fetch(rawUrl, {
       headers: {
@@ -3135,15 +3314,31 @@ async function handlePimpbunnyAnalyze(rawUrl) {
         'Referer': 'https://pimpbunny.com/',
       },
     });
-  } catch (err) {
-    return errorResponse(502, 'NETWORK_ERROR', 'Network error', `Cannot connect to PimpBunny: ${err.message}`);
+    if (pageRes.ok) {
+      html = await pageRes.text();
+    }
+  } catch (_) {}
+
+  // Bypass 403 block via raw TLS L4 socket
+  if (!html || !pageRes || !pageRes.ok || pageRes.status === 403) {
+    try {
+      const sRes = await fetchViaRawSocket(rawUrl, {
+        headers: {
+          'user-agent': BROWSER_UA,
+          'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'referer': 'https://pimpbunny.com/',
+        },
+      });
+      if (sRes && (sRes.ok || sRes.status === 200)) {
+        html = await sRes.text();
+        pageRes = sRes;
+      }
+    } catch (_) {}
   }
 
-  if (!pageRes.ok) {
-    return errorResponse(pageRes.status, 'PROVIDER_ERROR', 'PimpBunny Error', `PimpBunny returned HTTP ${pageRes.status}`);
+  if (!html) {
+    return errorResponse((pageRes && pageRes.status) || 502, 'PROVIDER_ERROR', 'PimpBunny Error', 'PimpBunny webpage could not be loaded.');
   }
-
-  const html = await pageRes.text();
   const finalUrl = pageRes.url || rawUrl;
 
   let title = '';
@@ -3360,6 +3555,10 @@ async function handleUniversalFetchAnalyze(rawUrl) {
 
   if (isMegaUrl(rawUrl)) {
     return await handleMegaAnalyze(rawUrl);
+  }
+
+  if (isRedgifsUrl(rawUrl)) {
+    return await handleRedgifsAnalyze(rawUrl);
   }
 
   if (isPimpbunnyUrl(rawUrl)) {
@@ -4035,6 +4234,17 @@ export default {
 
       if (pathname.startsWith('/api/')) {
         
+      // RedGifs Creator Pack Downloader Endpoints
+      if (pathname === '/api/v1/redgifs/user' || pathname === '/api/v1/redgifs/pack') {
+        const username = url.searchParams.get('username') || url.searchParams.get('user') || url.searchParams.get('q') || '';
+        const count = url.searchParams.get('count') || '40';
+        const order = url.searchParams.get('order') || 'new';
+        if (!username) {
+          return errorResponse(400, 'INVALID_USERNAME', 'Invalid Username', 'RedGifs username or URL is required.');
+        }
+        return await handleRedgifsUserPack(username, count, order);
+      }
+
       // Downloader Fetch Endpoints (Universal & Specific Video Adapters)
       if (pathname === '/api/v1/fetch/analyze' || pathname === '/api/fetch-media/scan') {
         if (request.method !== 'POST') {
@@ -4081,8 +4291,8 @@ export default {
         let upstream = null;
         let lastErrStatus = 502;
 
-        // Bypass CDNs that block Cloudflare Workers (like overfetch.video) via raw TLS socket
-        if (uParam.includes('overfetch.video')) {
+        // Bypass CDNs that block Cloudflare Workers via raw TLS socket
+        if (uParam.includes('overfetch.video') || uParam.includes('pimpbunny.com')) {
           for (const ref of candidateReferers) {
             try {
               const sRes = await fetchViaRawSocket(uParam, {

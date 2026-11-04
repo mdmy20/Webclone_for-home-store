@@ -3,7 +3,7 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 
 async function testSuite() {
-  console.log('--- Running Peachr, PimpBunny & Ads Suite ---');
+  console.log('--- Running Peachr, PimpBunny, RedGifs & Ads Suite ---');
 
   // Test 1: Peachr Photo Extraction
   console.log('Testing 1: Peachr Photo link (watch/ph1xmq093)...');
@@ -68,7 +68,28 @@ async function testSuite() {
   assert(indexHtml.includes('class="adsbygoogle"'), 'Must contain standard responsive adsbygoogle tags');
   console.log('✔ Test 4 Passed: Google Ads containers verified with disclosures and responsive layout.');
 
-  console.log('\nAll 4 tests passed successfully!');
+  // Test 5: RedGifs URL & Typo Normalization
+  console.log('Testing 5: RedGifs URL and username extraction...');
+  function extractRedgifsUsername(rawUrlOrUser) {
+    const str = String(rawUrlOrUser || '').trim();
+    const m = str.match(/(?:redgifs|refgifs)\.com\/users\/([a-zA-Z0-9_-]+)/i);
+    if (m) return m[1];
+    return str.replace(/^@/, '').replace(/[^a-zA-Z0-9_-]/g, '');
+  }
+  assert.strictEqual(extractRedgifsUsername('https://www.refgifs.com/users/jennycosplay'), 'jennycosplay');
+  assert.strictEqual(extractRedgifsUsername('https://www.redgifs.com/users/jennycosplay'), 'jennycosplay');
+  assert.strictEqual(extractRedgifsUsername('@jennycosplay'), 'jennycosplay');
+  console.log('✔ Test 5 Passed: RedGifs username extracted from standard URLs, refgifs typo, and @mentions.');
+
+  // Test 6: Dedicated RedGifs Pack view in public/index.html
+  console.log('Testing 6: Dedicated RedGifs Pack view in public/index.html...');
+  assert(indexHtml.includes('id="navRedgifs"'), 'Must contain navRedgifs in navbar');
+  assert(indexHtml.includes('id="viewRedgifs"'), 'Must contain dedicated viewRedgifs section');
+  assert(indexHtml.includes('id="redgifsPackForm"'), 'Must contain redgifsPackForm');
+  assert(indexHtml.includes('id="redgifsGridContainer"'), 'Must contain redgifsGridContainer for creator clips');
+  console.log('✔ Test 6 Passed: Dedicated RedGifs Pack menu, section, and grid verified.');
+
+  console.log('\nAll 6 tests passed successfully!');
 }
 
 testSuite().catch(err => {

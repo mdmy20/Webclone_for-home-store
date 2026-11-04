@@ -63,6 +63,20 @@
     navHome: document.getElementById('navHome'),
     navFetch: document.getElementById('navFetch'),
     viewFetch: document.getElementById('viewFetch'),
+    navRedgifs: document.getElementById('navRedgifs'),
+    viewRedgifs: document.getElementById('viewRedgifs'),
+    redgifsPackForm: document.getElementById('redgifsPackForm'),
+    redgifsUserInput: document.getElementById('redgifsUserInput'),
+    redgifsSubmitBtn: document.getElementById('redgifsSubmitBtn'),
+    redgifsSubmitSpinner: document.getElementById('redgifsSubmitSpinner'),
+    redgifsCountSelect: document.getElementById('redgifsCountSelect'),
+    redgifsOrderSelect: document.getElementById('redgifsOrderSelect'),
+    redgifsLoadingBox: document.getElementById('redgifsLoadingBox'),
+    redgifsResultCard: document.getElementById('redgifsResultCard'),
+    redgifsCreatorName: document.getElementById('redgifsCreatorName'),
+    redgifsClipsCount: document.getElementById('redgifsClipsCount'),
+    redgifsGridContainer: document.getElementById('redgifsGridContainer'),
+    redgifsFormError: document.getElementById('redgifsFormError'),
     fetchForm: document.getElementById('fetchForm'),
     fetchUrlInput: document.getElementById('fetchUrlInput'),
     fetchSubmitBtn: document.getElementById('fetchSubmitBtn'),
@@ -305,11 +319,12 @@
 
   function switchView(viewName) {
     state.currentView = viewName;
-    for (const btn of [els.navHome, els.navFetch, els.navHistory, els.navSettings]) {
+    for (const btn of [els.navHome, els.navFetch, els.navRedgifs, els.navHistory, els.navSettings]) {
       if (btn) btn.classList.toggle('active', btn.dataset.view === viewName);
     }
     if (els.viewHome) els.viewHome.classList.toggle('hidden', viewName !== 'home');
     if (els.viewFetch) els.viewFetch.classList.toggle('hidden', viewName !== 'fetch');
+    if (els.viewRedgifs) els.viewRedgifs.classList.toggle('hidden', viewName !== 'redgifs');
     if (els.viewHistory) els.viewHistory.classList.toggle('hidden', viewName !== 'history');
     if (els.viewSettings) els.viewSettings.classList.toggle('hidden', viewName !== 'settings');
 
@@ -1387,6 +1402,7 @@
   });
   els.navHome.addEventListener('click', () => switchView('home'));
   if (els.navFetch) els.navFetch.addEventListener('click', () => switchView('fetch'));
+  if (els.navRedgifs) els.navRedgifs.addEventListener('click', () => switchView('redgifs'));
   if (els.fetchForm) els.fetchForm.addEventListener('submit', handleFetchSubmit);
   els.navHistory.addEventListener('click', () => switchView('history'));
   els.navSettings.addEventListener('click', () => switchView('settings'));
@@ -2683,3 +2699,141 @@
 
 })();
 
+
+
+  // RedGifs Creator Pack Downloader Controller
+  function showRedgifsError(msg) {
+    if (!els.redgifsFormError) return;
+    els.redgifsFormError.textContent = msg;
+    els.redgifsFormError.classList.remove('hidden');
+  }
+
+  function hideRedgifsError() {
+    if (els.redgifsFormError) {
+      els.redgifsFormError.textContent = '';
+      els.redgifsFormError.classList.add('hidden');
+    }
+  }
+
+  function renderRedgifsUserPack(packData) {
+    if (!els.redgifsResultCard || !els.redgifsGridContainer) return;
+    hideRedgifsError();
+
+    const username = packData.username || 'creator';
+    const total = packData.total || packData.items?.length || 0;
+    const items = packData.items || [];
+
+    if (els.redgifsCreatorName) els.redgifsCreatorName.textContent = '@' + username;
+    if (els.redgifsClipsCount) els.redgifsClipsCount.textContent = `Showing ${items.length} of ${total.toLocaleString()} clips`;
+
+    els.redgifsGridContainer.innerHTML = '';
+
+    if (items.length === 0) {
+      els.redgifsGridContainer.innerHTML = '<p style="color: var(--color-text-secondary); text-align: center; grid-column: 1 / -1; padding: 24px;">No clips found for this user.</p>';
+      els.redgifsResultCard.classList.remove('hidden');
+      return;
+    }
+
+    for (const item of items) {
+      const card = document.createElement('div');
+      card.style.cssText = 'background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; transition: transform 0.2s ease, border-color 0.2s ease;';
+      card.className = 'redgifs-clip-card';
+
+      const thumbWrap = document.createElement('div');
+      thumbWrap.style.cssText = 'position: relative; width: 100%; aspect-ratio: 16/9; background: #000; overflow: hidden;';
+
+      const img = document.createElement('img');
+      img.src = item.thumbnail;
+      img.alt = item.title;
+      img.loading = 'lazy';
+      img.style.cssText = 'width: 100%; height: 100%; object-fit: cover; display: block;';
+      thumbWrap.appendChild(img);
+
+      if (item.duration) {
+        const durPill = document.createElement('span');
+        durPill.textContent = item.duration;
+        durPill.style.cssText = 'position: absolute; bottom: 8px; right: 8px; background: rgba(0,0,0,0.75); color: #fff; font-size: 0.72rem; font-weight: 700; padding: 2px 6px; border-radius: 4px; backdrop-filter: blur(4px);';
+        thumbWrap.appendChild(durPill);
+      }
+
+      const resBadge = document.createElement('span');
+      resBadge.textContent = `${item.width}p`;
+      resBadge.style.cssText = 'position: absolute; top: 8px; left: 8px; background: rgba(239, 68, 68, 0.85); color: #fff; font-size: 0.68rem; font-weight: 800; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;';
+      thumbWrap.appendChild(resBadge);
+
+      card.appendChild(thumbWrap);
+
+      const body = document.createElement('div');
+      body.style.cssText = 'padding: 12px; display: flex; flex-direction: column; gap: 10px; flex: 1; justify-content: space-between;';
+
+      const titleEl = document.createElement('div');
+      titleEl.style.cssText = 'font-size: 0.88rem; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+      titleEl.textContent = item.id;
+      body.appendChild(titleEl);
+
+      const btnRow = document.createElement('div');
+      btnRow.style.cssText = 'display: flex; gap: 8px;';
+
+      const btnHd = document.createElement('a');
+      btnHd.href = item.downloadHd;
+      btnHd.target = '_blank';
+      btnHd.rel = 'noopener';
+      btnHd.textContent = 'Download HD';
+      btnHd.style.cssText = 'flex: 1; text-align: center; text-decoration: none; background: linear-gradient(135deg, #ef4444, #f97316); color: #fff; font-size: 0.76rem; font-weight: 700; padding: 7px 10px; border-radius: 8px; transition: opacity 0.2s ease;';
+
+      const btnSd = document.createElement('a');
+      btnSd.href = item.downloadSd;
+      btnSd.target = '_blank';
+      btnSd.rel = 'noopener';
+      btnSd.textContent = 'SD (Mobile)';
+      btnSd.style.cssText = 'flex: 1; text-align: center; text-decoration: none; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); color: var(--color-text-secondary); font-size: 0.76rem; font-weight: 600; padding: 7px 8px; border-radius: 8px;';
+
+      btnRow.appendChild(btnHd);
+      btnRow.appendChild(btnSd);
+      body.appendChild(btnRow);
+
+      card.appendChild(body);
+      els.redgifsGridContainer.appendChild(card);
+    }
+
+    els.redgifsResultCard.classList.remove('hidden');
+  }
+
+  if (els.redgifsPackForm) {
+    els.redgifsPackForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideRedgifsError();
+
+      const userVal = String(els.redgifsUserInput ? els.redgifsUserInput.value : '').trim();
+      if (!userVal) {
+        showRedgifsError('Please enter a RedGifs username or profile URL.');
+        return;
+      }
+
+      const countVal = els.redgifsCountSelect ? els.redgifsCountSelect.value : '25';
+      const orderVal = els.redgifsOrderSelect ? els.redgifsOrderSelect.value : 'new';
+
+      if (els.redgifsSubmitBtn) els.redgifsSubmitBtn.disabled = true;
+      if (els.redgifsSubmitSpinner) els.redgifsSubmitSpinner.classList.remove('hidden');
+      if (els.redgifsLoadingBox) els.redgifsLoadingBox.classList.remove('hidden');
+      if (els.redgifsResultCard) els.redgifsResultCard.classList.add('hidden');
+
+      try {
+        const resp = await fetch(`/api/v1/redgifs/user?username=${encodeURIComponent(userVal)}&count=${countVal}&order=${orderVal}`);
+        const json = await resp.json().catch(() => ({}));
+
+        if (!resp.ok || json.status !== 'success') {
+          showRedgifsError(json.error?.message || json.message || `RedGifs request failed (HTTP ${resp.status})`);
+          return;
+        }
+
+        renderRedgifsUserPack(json.data);
+      } catch (err) {
+        showRedgifsError('Cannot connect to server: ' + err.message);
+      } finally {
+        if (els.redgifsSubmitBtn) els.redgifsSubmitBtn.disabled = false;
+        if (els.redgifsSubmitSpinner) els.redgifsSubmitSpinner.classList.add('hidden');
+        if (els.redgifsLoadingBox) els.redgifsLoadingBox.classList.add('hidden');
+      }
+    });
+  }
