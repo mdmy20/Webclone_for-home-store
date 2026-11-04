@@ -4020,6 +4020,7 @@ async function handlePicazorAnalyze(rawUrl) {
   const clipId = pathParts[1] || '';
 
   let pageRes = null;
+  let html = '';
   try {
     pageRes = await fetch(rawUrl, {
       headers: {
@@ -4029,15 +4030,30 @@ async function handlePicazorAnalyze(rawUrl) {
       },
       redirect: 'follow',
     });
-  } catch (err) {
-    return errorResponse(502, 'NETWORK_ERROR', 'Network error', `Failed to connect to Picazor: ${err.message}`);
+    if (pageRes.ok) {
+      html = await pageRes.text();
+    }
+  } catch (_) {}
+
+  if (!html || !pageRes || !pageRes.ok || pageRes.status === 403) {
+    try {
+      const sRes = await fetchViaRawSocket(rawUrl, {
+        headers: {
+          'user-agent': BROWSER_UA,
+          'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'referer': 'https://picazor.com/',
+        },
+      });
+      if (sRes && (sRes.ok || sRes.status === 200)) {
+        html = await sRes.text();
+        pageRes = sRes;
+      }
+    } catch (_) {}
   }
 
-  if (!pageRes.ok) {
-    return errorResponse(pageRes.status, 'UPSTREAM_ERROR', 'Picazor error', `Picazor returned HTTP ${pageRes.status}`);
+  if (!html) {
+    return errorResponse(403, 'ACCESS_RESTRICTED', 'Picazor Restricted', 'Picazor is currently protected by upstream access controls.');
   }
-
-  const html = await pageRes.text();
 
   if (clipId) {
     // Single Clip Mode
@@ -4082,15 +4098,32 @@ async function handlePicazorAnalyze(rawUrl) {
     const postPromises = sampleIds.map(async (pid) => {
       try {
         const pUrl = `https://picazor.com/en/${username}/${pid}`;
-        const pRes = await fetch(pUrl, {
-          headers: {
-            'User-Agent': BROWSER_UA,
-            Referer: rawUrl,
-          },
-          signal: AbortSignal.timeout(6000),
-        });
-        if (!pRes.ok) return null;
-        const pHtml = await pRes.text();
+        let pHtml = '';
+        try {
+          const pRes = await fetch(pUrl, {
+            headers: {
+              'User-Agent': BROWSER_UA,
+              Referer: rawUrl,
+            },
+            signal: AbortSignal.timeout(6000),
+          });
+          if (pRes.ok) pHtml = await pRes.text();
+        } catch (_) {}
+
+        if (!pHtml) {
+          try {
+            const sRes = await fetchViaRawSocket(pUrl, {
+              headers: {
+                'user-agent': BROWSER_UA,
+                'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'referer': rawUrl,
+              },
+            });
+            if (sRes && (sRes.ok || sRes.status === 200)) pHtml = await sRes.text();
+          } catch (_) {}
+        }
+
+        if (!pHtml) return null;
         const pMp4 = pHtml.match(/https?:\/\/[^"'\s<>]+\/uploads\/[^"'\s<>]+\.mp4/i);
         const pImg = pHtml.match(/https?:\/\/[^"'\s<>]+\/uploads\/[^"'\s<>]+\.(?:jpg|jpeg|png|webp)/i);
         const pMedia = pMp4 ? pMp4[0] : (pImg ? pImg[0] : null);
