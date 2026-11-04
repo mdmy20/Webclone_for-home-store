@@ -666,6 +666,75 @@
         </div>
       </section>
 
+            <!-- DOWNLOADER FETCH VIEW (Standalone Universal Media Downloader) -->
+      <section class="view-section hidden" id="viewFetch" aria-labelledby="fetchHeading">
+        <div class="hero-block glass-main-card">
+          <div class="glass-specular-ray" aria-hidden="true"></div>
+          <div style="display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px;">
+            <h1 class="hero-title" id="fetchHeading" style="margin: 0;">Downloader Fetch</h1>
+            <span class="badge-new-pill">NEW</span>
+          </div>
+          <p class="hero-subtitle">Fast media sniffer & downloader for Peachr.tv, external videos, and streams.</p>
+
+          <form class="url-form" id="fetchForm" novalidate>
+            <div class="url-input-group">
+              <input
+                type="url"
+                id="fetchUrlInput"
+                class="url-input"
+                name="fetchUrl"
+                placeholder="Paste link Peachr.tv, etc..."
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-label="Paste link Peachr.tv, etc..."
+                required
+              />
+              <button type="submit" class="btn-primary fetch-submit-btn" id="fetchSubmitBtn">
+                <span class="btn-text">Fetch</span>
+                <span class="btn-spinner hidden" id="fetchSubmitSpinner" aria-hidden="true"></span>
+              </button>
+            </div>
+            <div class="form-error hidden" id="fetchFormError" role="alert" style="margin-top: 8px;"></div>
+          </form>
+
+          <!-- Fetch Loading Skeleton / Progress -->
+          <div class="fetch-loading hidden" id="fetchLoadingBox" style="text-align: center; padding: 28px 16px;">
+            <div class="spinner-liquid" style="margin: 0 auto 12px auto;"></div>
+            <p style="font-size: 0.95rem; color: var(--color-text-secondary); margin: 0;">Fetching & resolving media streams from provider...</p>
+          </div>
+
+          <!-- Fetch Result Card -->
+          <div class="fetch-result-card hidden" id="fetchResultCard" style="margin-top: 24px; text-align: left; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 20px; backdrop-filter: blur(20px);">
+            <div style="display: flex; gap: 18px; flex-wrap: wrap;">
+              <!-- Thumbnail preview -->
+              <div style="position: relative; width: 140px; height: 180px; flex-shrink: 0; border-radius: 12px; overflow: hidden; background: #000;">
+                <img id="fetchThumbImg" src="" alt="Media Thumbnail" style="width: 100%; height: 100%; object-fit: cover;" />
+                <span id="fetchDurationBadge" style="position: absolute; bottom: 8px; right: 8px; background: rgba(0,0,0,0.75); color: #fff; font-size: 0.75rem; font-weight: 600; padding: 2px 6px; border-radius: 4px;">0:30</span>
+              </div>
+              <!-- Meta Info -->
+              <div style="flex: 1; min-width: 200px; display: flex; flex-direction: column; justify-content: space-between;">
+                <div>
+                  <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+                    <span id="fetchPlatformBadge" style="background: rgba(236, 72, 153, 0.18); border: 1px solid rgba(236, 72, 153, 0.4); color: #f472b6; font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 9999px; text-transform: uppercase;">PEACHR.TV</span>
+                    <span id="fetchAuthorBadge" style="color: var(--color-text-secondary); font-size: 0.82rem; font-weight: 500;">@jennycosplay</span>
+                  </div>
+                  <h3 id="fetchMediaTitle" style="font-size: 1.15rem; font-weight: 700; margin: 0 0 8px 0; color: #fff; line-height: 1.35;">Big Tits, Boobs, Tits - jennycosplay</h3>
+                </div>
+
+                <!-- Quality Variants Selector & Download List -->
+                <div style="margin-top: 14px;">
+                  <label style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">Available Media Variants</label>
+                  <div id="fetchVariantsContainer" style="display: flex; flex-direction: column; gap: 8px;">
+                    <!-- Rendered dynamically in app.js -->
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- HISTORY VIEW -->
       <section class="view-section hidden" id="viewHistory" aria-labelledby="historyHeading">
         <div class="section-header">

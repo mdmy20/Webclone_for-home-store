@@ -303,12 +303,13 @@
 
   function switchView(viewName) {
     state.currentView = viewName;
-    for (const btn of [els.navHome, els.navHistory, els.navSettings]) {
-      btn.classList.toggle('active', btn.dataset.view === viewName);
+    for (const btn of [els.navHome, els.navFetch, els.navHistory, els.navSettings]) {
+      if (btn) btn.classList.toggle('active', btn.dataset.view === viewName);
     }
-    els.viewHome.classList.toggle('hidden', viewName !== 'home');
-    els.viewHistory.classList.toggle('hidden', viewName !== 'history');
-    els.viewSettings.classList.toggle('hidden', viewName !== 'settings');
+    if (els.viewHome) els.viewHome.classList.toggle('hidden', viewName !== 'home');
+    if (els.viewFetch) els.viewFetch.classList.toggle('hidden', viewName !== 'fetch');
+    if (els.viewHistory) els.viewHistory.classList.toggle('hidden', viewName !== 'history');
+    if (els.viewSettings) els.viewSettings.classList.toggle('hidden', viewName !== 'settings');
 
     if (viewName === 'history') {
       renderHistory();
