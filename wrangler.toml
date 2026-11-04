@@ -1,6 +1,6 @@
-name = "web-home-buy"
-main = "src/cf-worker.mjs"
-compatibility_date = "2025-01-01"
+name = "tiksavegram"
+main = "cf-worker.mjs"
+compatibility_date = "2026-05-01"
 
 [assets]
 directory = "./public"
