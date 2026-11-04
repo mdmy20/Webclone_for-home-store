@@ -320,7 +320,13 @@
   function switchView(viewName) {
     state.currentView = viewName;
     for (const btn of [els.navHome, els.navFetch, els.navRedgifs, els.navHistory, els.navSettings]) {
-      if (btn) btn.classList.toggle('active', btn.dataset.view === viewName);
+      if (btn) {
+        const isActive = btn.dataset.view === viewName;
+        btn.classList.toggle('active', isActive);
+        if (isActive && typeof btn.scrollIntoView === 'function') {
+          btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        }
+      }
     }
     if (els.viewHome) els.viewHome.classList.toggle('hidden', viewName !== 'home');
     if (els.viewFetch) els.viewFetch.classList.toggle('hidden', viewName !== 'fetch');

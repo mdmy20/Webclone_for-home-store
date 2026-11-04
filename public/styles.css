@@ -184,6 +184,14 @@ body::after {
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
+.nav-label-desktop {
+  display: inline;
+}
+
+.nav-label-mobile {
+  display: none;
+}
+
 /* Main Container */
 .main-container {
   flex: 1;
@@ -1335,10 +1343,112 @@ body::after {
   color: var(--text-muted);
 }
 
+/* Responsive Navigation & Mobile Adaptation */
+@media (max-width: 768px) {
+  .nav-label-desktop {
+    display: none;
+  }
+  .nav-label-mobile {
+    display: inline;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 8px;
+    margin-top: 6px;
+    padding: 0 10px;
+    z-index: 40;
+  }
+
+  .topbar-inner {
+    height: auto !important;
+    min-height: 48px;
+    padding: 8px 12px 10px !important;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    border-radius: 22px !important;
+    overflow: visible !important;
+    gap: 6px 0;
+  }
+
+  /* Row 1: Brand on left, Theme Toggle on right */
+  .brand {
+    order: 1;
+    font-size: 0.95rem;
+    gap: 8px;
+  }
+
+  .brand-mark {
+    width: 10px;
+    height: 10px;
+  }
+
+  .theme-toggle {
+    order: 2;
+    width: 34px;
+    height: 34px;
+    margin: 0;
+  }
+
+  /* Row 2: Full-width horizontally swipeable navigation capsule */
+  .topnav {
+    order: 3;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin-top: 4px;
+    padding: 3px 4px;
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    white-space: nowrap !important;
+    -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-x !important;
+    scrollbar-width: none !important;
+    scroll-behavior: smooth;
+    scroll-snap-type: x proximity;
+    background: rgba(0, 0, 0, 0.32);
+    border-radius: var(--radius-pill);
+    box-sizing: border-box;
+  }
+
+  .topnav::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+
+  .nav-link {
+    flex-shrink: 0 !important;
+    padding: 6px 12px !important;
+    font-size: 0.8rem !important;
+    font-weight: 500;
+    gap: 4px !important;
+    border-radius: var(--radius-pill);
+    scroll-snap-align: start;
+    white-space: nowrap !important;
+  }
+
+  .badge-new-pill {
+    font-size: 0.58rem !important;
+    padding: 1.5px 5px !important;
+    margin-left: 3px !important;
+  }
+
+  .nav-count {
+    font-size: 0.68rem !important;
+    padding: 0 5px !important;
+  }
+}
+
 /* Responsive */
 @media (max-width: 640px) {
   .topbar {
-    padding: 0 12px;
+    padding: 0 8px;
   }
 
   .main-container {
