@@ -13,10 +13,11 @@
     "worker": "node src/worker.js",
     "worker:youtube": "node src/worker/youtube.worker.js",
     "worker:tiktok": "node src/worker/tiktok.worker.js",
+    "worker:instagram": "node src/worker/instagram.worker.js",
     "cleanup": "node src/cleanup.js",
     "lint": "node scripts/lint.js",
     "build": "node scripts/build-check.js",
-    "test": "node --test tests/photo_preview_live.test.js tests/savetik.test.js tests/tiksavegram.test.js tests/instagram_youtube.test.js tests/fetch_media.test.js"
+    "test": "node --test tests/worker_router.test.js tests/savetik.test.js tests/instagram_youtube.test.js tests/fetch_media.test.js tests/tiksavegram.test.js"
   },
   "dependencies": {
     "puppeteer-core": "^25.16.0"

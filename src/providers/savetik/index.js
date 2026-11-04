@@ -665,28 +665,6 @@ class SavetikProvider {
   }
 
   /**
-   * Resolve TikTok formats and bitrate ladder via yt-dlp metadata inspection.
-   */
-  async resolveViaYtDlp(tiktokUrl) {
-    const tools = detectToolchain();
-    if (!tools.ytDlp || !tools.pythonBin) return null;
-    try {
-      const env = { ...process.env };
-      delete env.PYTHONHOME;
-      const res = await runProcess(
-        tools.pythonBin,
-        ['-m', 'yt_dlp', '--force-ipv4', '--dump-json', '--no-warnings', tiktokUrl],
-        { timeoutMs: 18_000, env }
-      );
-      if (res.code === 0 && res.stdout && res.stdout.trim()) {
-        const text = res.stdout.trim().replace(/^\uFEFF/, '');
-        return JSON.parse(text);
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  /**
    * Main entry point: validate TikTok URL, check short-TTL cache, call SaveTik,
    * parse HTML response, probe real video qualities, and return normalized internal structure.
    */
@@ -729,9 +707,9 @@ class SavetikProvider {
       return result;
     }
 
-    // 4. Live Multi-source Extraction: query TikWM + SaveTik + yt-dlp in parallel
-    logTikTokProvider('Starting multi-engine analysis (TikWM + SaveTik + yt-dlp)...');
-    const [tikwmSettled, savetikSettled, ytdlpSettled] = await Promise.allSettled([
+    // 4. Live Multi-source Extraction: query TikWM + SaveTik in parallel (strictly NO yt-dlp)
+    logTikTokProvider('Starting TikTok analysis (TikWM + SaveTik)...');
+    const [tikwmSettled, savetikSettled] = await Promise.allSettled([
       this.resolveViaTikWm(validated.normalizedUrl),
       this.callSavetikApi(validated.normalizedUrl)
         .then(rawJson =>
@@ -745,16 +723,12 @@ class SavetikProvider {
           logTikTokProvider(`SaveTik attempt failed: ${err.message}`);
           return null;
         }),
-      validated.contentTypeHint === 'photo'
-        ? Promise.resolve(null)
-        : this.resolveViaYtDlp(validated.normalizedUrl),
     ]);
 
     const tikwmData = tikwmSettled.status === 'fulfilled' ? tikwmSettled.value : null;
     const savetikParsed = savetikSettled.status === 'fulfilled' ? savetikSettled.value : null;
-    const ytdlpData = ytdlpSettled.status === 'fulfilled' ? ytdlpSettled.value : null;
 
-    if (!tikwmData && !savetikParsed && !ytdlpData) {
+    if (!tikwmData && !savetikParsed) {
       logTikTokProvider('All TikTok extraction engines failed');
       throw createTikTokError(
         'TIKTOK_PROVIDER_ERROR',
@@ -766,7 +740,6 @@ class SavetikProvider {
     const rawUsername =
       (tikwmData && tikwmData.author && tikwmData.author.unique_id) ||
       (savetikParsed && savetikParsed.username) ||
-      (ytdlpData && (ytdlpData.uploader || ytdlpData.channel)) ||
       validated.username ||
       'tiktok_user';
     const username = sanitizeTikTokUsername(rawUsername);
@@ -774,21 +747,16 @@ class SavetikProvider {
     const title =
       (tikwmData && tikwmData.title) ||
       (savetikParsed && savetikParsed.title) ||
-      (ytdlpData && ytdlpData.title) ||
       'TikTok Media';
 
     const thumbnail =
       (tikwmData && (tikwmData.cover || tikwmData.origin_cover)) ||
       (savetikParsed && savetikParsed.thumbnail) ||
-      (ytdlpData && ytdlpData.thumbnail) ||
       null;
 
     const mp3Upstream =
       (tikwmData && tikwmData.music) ||
       (savetikParsed && savetikParsed.mp3Url) ||
-      (ytdlpData &&
-        Array.isArray(ytdlpData.formats) &&
-        (ytdlpData.formats.find(f => f.vcodec === 'none' && f.acodec !== 'none') || {}).url) ||
       null;
 
     // Check for Photo Post
@@ -922,29 +890,7 @@ class SavetikProvider {
       }
     }
 
-    if (ytdlpData && Array.isArray(ytdlpData.formats)) {
-      for (const f of ytdlpData.formats) {
-        if (!f.url || f.vcodec === 'none') continue;
-        const h = Number(f.height) || 0;
-        const w = Number(f.width) || 0;
-        const norm = normalizeQuality('', h, w);
-        if (norm && isAllowedUpstreamMediaUrl(f.url)) {
-          const vcodecShort = (f.vcodec || '').split('.')[0];
-          addCandidate({
-            upstreamUrl: f.url,
-            quality: norm.quality,
-            label: norm.label,
-            resolution: norm.resolution,
-            vcodec: vcodecShort,
-            fps: f.fps || null,
-            bitrate: f.tbr ? Math.round(f.tbr) : null,
-            filesize: f.filesize || f.filesize_approx || null,
-            formatId: f.format_id,
-            source: 'ytdlp',
-          });
-        }
-      }
-    }
+
 
     if (videoCandidates.length === 0 && !mp3Upstream) {
       throw createTikTokError('MEDIA_NOT_FOUND', 404, 'No downloadable media was found.');

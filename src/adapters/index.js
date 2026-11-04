@@ -784,6 +784,82 @@ class TikTokAdapter extends SourceAdapterInterface {
       domains: ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com', 'm.tiktok.com'],
     });
   }
+
+  async analyze(normalizedUrl) {
+    // TIKTOK = HANYA savetikProvider (NO yt-dlp, NO argon2, NO instagram logic)
+    const { savetikProvider } = require('../providers/savetik');
+    const result = await savetikProvider.extract(normalizedUrl);
+    if (!result) {
+      throw new AppError('MEDIA_NOT_FOUND', 'Could not resolve TikTok media.');
+    }
+
+    const streams = [];
+    if (result.downloads) {
+      if (result.downloads.hd) {
+        streams.push({
+          formatId: 'hd',
+          ext: 'mp4',
+          width: 1080,
+          height: 1920,
+          vcodec: 'h264',
+          acodec: 'aac',
+          filesize: null,
+          directUrl: result.downloads.hd,
+        });
+      }
+      if (result.downloads.video || result.downloads.normal) {
+        streams.push({
+          formatId: 'video',
+          ext: 'mp4',
+          width: 720,
+          height: 1280,
+          vcodec: 'h264',
+          acodec: 'aac',
+          filesize: null,
+          directUrl: result.downloads.video || result.downloads.normal,
+        });
+      }
+      if (result.downloads.audio) {
+        streams.push({
+          formatId: 'audio',
+          ext: 'mp3',
+          width: null,
+          height: null,
+          vcodec: null,
+          acodec: 'mp3',
+          filesize: null,
+          directUrl: result.downloads.audio,
+        });
+      }
+    }
+
+    if (streams.length === 0 && Array.isArray(result.items) && result.items.length > 0) {
+      result.items.forEach((it, idx) => {
+        streams.push({
+          formatId: `item_${idx + 1}`,
+          ext: it.type === 'photo' ? 'jpg' : 'mp4',
+          width: it.width || 1080,
+          height: it.height || 1920,
+          vcodec: it.type === 'photo' ? 'none' : 'h264',
+          acodec: it.type === 'photo' ? 'none' : 'aac',
+          filesize: null,
+          directUrl: it.url,
+        });
+      });
+    }
+
+    const plan = buildFormatPlan(streams, 'direct');
+    return {
+      source: this.id,
+      extractor: 'savetik',
+      title: result.title || 'TikTok Media',
+      author: result.author || result.username || '@tiktok',
+      thumbnailUrl: result.thumbnail || null,
+      duration: null,
+      mediaType: result.type || (streams.some(s => s.vcodec && s.vcodec !== 'none') ? 'video' : 'photo'),
+      plan,
+    };
+  }
 }
 
 class YouTubeAdapter extends SourceAdapterInterface {
@@ -859,7 +935,7 @@ class InstagramAdapter extends SourceAdapterInterface {
         const plan = buildFormatPlan(streams, 'direct');
         return {
           source: this.id,
-          extractor: 'instagram-multiengine',
+          extractor: 'instagram-direct',
           title: igData.title || 'Instagram Post',
           author: igData.username || 'Instagram',
           thumbnailUrl: igData.thumbnail || null,
@@ -868,8 +944,10 @@ class InstagramAdapter extends SourceAdapterInterface {
           plan,
         };
       }
-    } catch (_) {}
-    return await super.analyze(normalizedUrl);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+    }
+    throw new AppError('MEDIA_NOT_FOUND', 'Instagram media not found or account is private.');
   }
 }
 
@@ -884,16 +962,36 @@ class ThreadsAdapter extends SourceAdapterInterface {
 
   async analyze(normalizedUrl) {
     try {
-      return await super.analyze(normalizedUrl);
-    } catch (err) {
-      if (err instanceof AppError && ['MEDIA_NOT_FOUND', 'SOURCE_UNSUPPORTED'].includes(err.code)) {
-        throw new AppError(
-          'SOURCE_UNSUPPORTED',
-          'This Threads URL cannot be extracted publicly without authentication.'
-        );
+      const { instagramProvider } = require('../providers/instagram');
+      const igData = await instagramProvider.extract(normalizedUrl);
+      const items = Array.isArray(igData.items) ? igData.items : [];
+      if (items.length > 0) {
+        const streams = items.map((it, idx) => ({
+          formatId: it.id || `item_${idx + 1}`,
+          ext: it.type === 'photo' ? 'jpg' : 'mp4',
+          width: it.width || 720,
+          height: it.height || 960,
+          vcodec: it.type === 'photo' ? 'none' : 'h264',
+          acodec: it.type === 'photo' ? 'none' : 'aac',
+          filesize: null,
+          directUrl: it.downloadUrl,
+        }));
+        const plan = buildFormatPlan(streams, 'direct');
+        return {
+          source: this.id,
+          extractor: 'threads-direct',
+          title: igData.title || 'Threads Post',
+          author: igData.username || 'Threads',
+          thumbnailUrl: igData.thumbnail || null,
+          duration: null,
+          mediaType: items.some(it => it.type === 'video') ? 'video' : 'photo',
+          plan,
+        };
       }
-      throw err;
+    } catch (err) {
+      if (err instanceof AppError) throw err;
     }
+    throw new AppError('SOURCE_UNSUPPORTED', 'This Threads URL cannot be extracted publicly without authentication.');
   }
 }
 
@@ -1023,3 +1121,7 @@ module.exports = {
   buildFormatPlan,
   bucketHeightToTier,
 };
+
+const { getWorkerForSource, isYtDlpAllowed } = require('./router');
+module.exports.getWorkerForSource = getWorkerForSource;
+module.exports.isYtDlpAllowed = isYtDlpAllowed;

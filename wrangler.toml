@@ -1,4 +1,4 @@
-name = "tiksavegram"
+name = "webclone-for-home-store"
 main = "cf-worker.mjs"
 compatibility_date = "2026-05-01"
 

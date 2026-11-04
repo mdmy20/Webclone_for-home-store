@@ -12,16 +12,7 @@
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36';
 
-const KNOWN_SEC_UIDS = {
-  carlafayyy: {
-    userId: '147479217520361472',
-    secUid: 'MS4wLjABAAAAB1eZ2rRs_zKCE7Wxo1C3--zLHk1aePiSsRPW_HoSIJVjyQOLCt4kYmQhrW-CuolR',
-  },
-  odreyyysss: {
-    userId: '7297810240346178565',
-    secUid: 'MS4wLjABAAAAE1YnQgsFvVuboa4UTcoPWWikIOhOTx28ZxElzJm0msRBRsNTQ0kOzqgaUHD6q87P',
-  },
-};
+const KNOWN_SEC_UIDS = {};
 
 // In-memory edge cache for active pack jobs within the isolate + stateless jobId fallback
 const edgeJobs = new Map();
@@ -2296,7 +2287,7 @@ export default {
           }
         }
 
-        let spec = { u: 'carlafayyy', m: 'all', l: 10, s: 'latest', ids: [] };
+        let spec = { u: 'username', m: 'all', l: 10, s: 'latest', ids: [] };
         try {
           if (jobId.startsWith('apk_')) {
             spec = JSON.parse(fromBase64Url(jobId.slice(4)));

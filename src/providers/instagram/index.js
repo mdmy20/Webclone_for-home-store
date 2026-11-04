@@ -155,7 +155,7 @@ class InstagramProvider extends DownloaderProvider {
     try {
       data = await extractSnapInsta(rawUrl);
     } catch (err) {
-      if (err.code === 'MEDIA_NOT_FOUND') {
+      if (err.code === 'MEDIA_NOT_FOUND' || err.status === 404) {
         const nfErr = new Error('Instagram media not found or account is private. Please ensure the link is public.');
         nfErr.code = 'MEDIA_NOT_FOUND';
         nfErr.status = 404;
@@ -164,22 +164,15 @@ class InstagramProvider extends DownloaderProvider {
 
       logger.warn({
         service: 'tiksavegram',
-        msg: 'snapinsta_primary_failed_trying_bridge_fallback',
+        msg: 'snapinsta_extraction_failed',
         error: err.message,
         url: rawUrl,
       });
-      try {
-        const bridgeResult = await this.runBridge(['analyze', rawUrl]);
-        data = bridgeResult.data || bridgeResult;
-      } catch (bridgeErr) {
-        if (bridgeErr.code === 'MEDIA_NOT_FOUND') {
-          const nfErr = new Error('Instagram media not found or account is private. Please ensure the link is public.');
-          nfErr.code = 'MEDIA_NOT_FOUND';
-          nfErr.status = 404;
-          throw nfErr;
-        }
-        throw bridgeErr;
-      }
+
+      const providerErr = new Error('Instagram media could not be retrieved. Please verify the URL.');
+      providerErr.code = 'SOURCE_UNAVAILABLE';
+      providerErr.status = 502;
+      throw providerErr;
     }
 
     const username = data.username || '@instagram';

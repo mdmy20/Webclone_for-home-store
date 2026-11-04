@@ -17,6 +17,11 @@ const { getDb, transaction } = require('./db');
 const { AppError } = require('./errors');
 const { validateAndNormalizeUrl, sanitizeFilename } = require('./security');
 const { detectToolchain, runProcess, probeMediaFile } = require('./tooling');
+const { getWorkerForSource, isYtDlpAllowed } = require('./adapters/router');
+const tiktokWorker = require('./worker/tiktok.worker.js');
+const instagramWorker = require('./worker/instagram.worker.js');
+const youtubeWorker = require('./worker/youtube.worker.js');
+const { downloadDirectStream } = require('./worker/common');
 
 class MediaWorker {
   constructor(options = {}) {
@@ -191,11 +196,12 @@ class MediaWorker {
       }
 
       let rawMediaPath;
-      if (selector.extractionMode === 'direct' || selector.directUrl) {
-        const targetUrl = selector.directUrl || job.normalized_url;
-        rawMediaPath = await this.downloadDirectStream(job, targetUrl, jobDir);
+      if (getWorkerForSource(job.source) === 'tiktok') {
+        rawMediaPath = await tiktokWorker.downloadTikTokDirect(job, selector, jobDir);
+      } else if (getWorkerForSource(job.source) === 'instagram') {
+        rawMediaPath = await instagramWorker.downloadInstagramDirect(job, selector, jobDir);
       } else {
-        rawMediaPath = await this.downloadWithYtDlp(job, selector, jobDir, tools);
+        rawMediaPath = await youtubeWorker.downloadWithYtDlp(job, selector, jobDir, tools);
       }
 
       if (this.isCancelled(job.id)) {
@@ -421,6 +427,10 @@ class MediaWorker {
    * Download media via yt-dlp with real progress parsing and FFmpeg stream merging.
    */
   async downloadWithYtDlp(job, selector, jobDir, tools) {
+    return await youtubeWorker.downloadWithYtDlp(job, selector, jobDir, tools);
+  }
+
+  async _legacyDownloadWithYtDlp(job, selector, jobDir, tools) {
     if (!tools.ytDlp) {
       throw new AppError('TOOLING_UNAVAILABLE');
     }
