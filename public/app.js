@@ -559,7 +559,7 @@
         numPill.textContent = String(idx + 1).padStart(2, '0');
         thumbWrapper.appendChild(numPill);
 
-        // LIVE PHOTO badge if motion video asset exists
+        // LIVE PHOTO or VIDEO badge
         if (slide.isLivePhoto) {
           const liveBadge = document.createElement('div');
           liveBadge.className = 'live-photo-badge';
@@ -569,6 +569,14 @@
             <span class="live-badge-sub">Photo + Motion</span>
           `;
           thumbWrapper.appendChild(liveBadge);
+        } else if (slide.type === 'video') {
+          const vidBadge = document.createElement('div');
+          vidBadge.className = 'live-photo-badge';
+          vidBadge.innerHTML = `
+            <span class="live-badge-dot" style="background:#38bdf8;"></span>
+            <span class="live-badge-text">VIDEO</span>
+          `;
+          thumbWrapper.appendChild(vidBadge);
         }
 
         // Hover overlay with enlarge icon
@@ -593,18 +601,30 @@
         const actionsWrapper = document.createElement('div');
         actionsWrapper.className = 'card-actions-wrapper';
 
-        const dlPhotoBtn = document.createElement('button');
-        dlPhotoBtn.type = 'button';
-        dlPhotoBtn.className = 'btn-card-action';
-        dlPhotoBtn.innerHTML = `
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Download Photo</span>
-        `;
-        dlPhotoBtn.addEventListener('click', e => {
-          e.stopPropagation();
-          triggerTikTokDownload('photo', idx);
-        });
-        actionsWrapper.appendChild(dlPhotoBtn);
+        const isVideoSlide = slide.type === 'video';
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'btn-card-action';
+        if (isVideoSlide) {
+          dlBtn.innerHTML = `
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span>Download Video</span>
+          `;
+          dlBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            triggerTikTokDownload('video', idx);
+          });
+        } else {
+          dlBtn.innerHTML = `
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Download Photo</span>
+          `;
+          dlBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            triggerTikTokDownload('photo', idx);
+          });
+        }
+        actionsWrapper.appendChild(dlBtn);
 
         if (slide.isLivePhoto) {
           const dlLiveBtn = document.createElement('button');
@@ -731,15 +751,27 @@
     if (els.lightboxFooterActions) {
       els.lightboxFooterActions.innerHTML = '';
 
-      const dlPhoto = document.createElement('button');
-      dlPhoto.type = 'button';
-      dlPhoto.className = 'btn-glass';
-      dlPhoto.innerHTML = `
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span>Download Photo</span>
-      `;
-      dlPhoto.addEventListener('click', () => triggerTikTokDownload('photo', idx));
-      els.lightboxFooterActions.appendChild(dlPhoto);
+      if (slide.type === 'video') {
+        const dlVid = document.createElement('button');
+        dlVid.type = 'button';
+        dlVid.className = 'btn-glass';
+        dlVid.innerHTML = `
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>Download Video</span>
+        `;
+        dlVid.addEventListener('click', () => triggerTikTokDownload('video', idx));
+        els.lightboxFooterActions.appendChild(dlVid);
+      } else {
+        const dlPhoto = document.createElement('button');
+        dlPhoto.type = 'button';
+        dlPhoto.className = 'btn-glass';
+        dlPhoto.innerHTML = `
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Download Photo</span>
+        `;
+        dlPhoto.addEventListener('click', () => triggerTikTokDownload('photo', idx));
+        els.lightboxFooterActions.appendChild(dlPhoto);
+      }
 
       if (slide.isLivePhoto) {
         const dlLive = document.createElement('button');
@@ -876,9 +908,12 @@
         expiresAt: Date.now() + 15 * 60 * 1000,
       });
     } catch (_) {
+      const isInsta = state.tiktokData && state.tiktokData.platform === 'instagram';
       showError({
         code: 'PROVIDER_ERROR',
-        message: 'Unable to process this TikTok URL right now.',
+        message: isInsta
+          ? 'Unable to process this Instagram URL right now.'
+          : 'Unable to process this TikTok URL right now.',
       });
     }
   }

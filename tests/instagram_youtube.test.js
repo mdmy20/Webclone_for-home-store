@@ -63,4 +63,136 @@ test('YouTube & Instagram Provider Test Suite', async (t) => {
       (err) => err.code === 'INVALID_URL'
     );
   });
+
+  await t.test('Instagram: Rejects invalid or nonexistent post URL', async () => {
+    await assert.rejects(
+      () => instagramProvider.extract('https://www.instagram.com/p/INVALID_POST_999999/'),
+      (err) => err.code === 'MEDIA_NOT_FOUND' || err.status === 404
+    );
+  });
+
+  await t.test('Instagram: 1. Single Photo extraction and direct download', async () => {
+    const url = 'https://www.instagram.com/p/Ddwoj5kBk9X/';
+    const res = await instagramProvider.extract(url);
+    assert.equal(res.success, true);
+    assert.equal(res.platform, 'instagram');
+    assert.equal(res.type, 'photo');
+    assert.equal(res.items.length, 1);
+    assert.equal(res.items[0].type, 'photo');
+    assert.ok(res.downloads.photo, 'Must have photo download URL');
+
+    const streamToken = instagramProvider.resolveStreamTokenForRequest(res, 'photo', 0);
+    assert.ok(streamToken, 'Must resolve stream token for photo');
+    const streamEntry = instagramProvider.registry.getStream(streamToken);
+    assert.ok(streamEntry, 'Must find registered stream entry');
+
+    // Test downloading the photo buffer
+    const ref = streamEntry.targetUrl.includes('beubagah') ? 'https://snapinsta.lc/' : 'https://www.instagram.com/';
+    const photoFetch = await fetch(streamEntry.targetUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0', Referer: ref }
+    });
+    assert.equal(photoFetch.status, 200);
+    const buf = Buffer.from(await photoFetch.arrayBuffer());
+    assert.ok(buf.length > 30_000, `Photo size (${buf.length} bytes) should be > 30KB`);
+    // Check JPEG magic bytes 0xFF 0xD8
+    assert.equal(buf[0], 0xFF);
+    assert.equal(buf[1], 0xD8);
+  });
+
+  await t.test('Instagram: 2. Single Video extraction and HD resolution download', async () => {
+    const url = 'https://www.instagram.com/p/DfISRt1vadT/';
+    const res = await instagramProvider.extract(url);
+    assert.equal(res.success, true);
+    assert.equal(res.platform, 'instagram');
+    assert.equal(res.type, 'video');
+    assert.equal(res.items.length, 1);
+    assert.equal(res.items[0].type, 'video');
+    assert.ok(res.downloads.hd, 'Must provide HD video download URL');
+
+    const streamToken = instagramProvider.resolveStreamTokenForRequest(res, 'video', 0);
+    assert.ok(streamToken, 'Must resolve stream token for video');
+    const streamEntry = instagramProvider.registry.getStream(streamToken);
+    assert.ok(streamEntry, 'Must find registered stream entry');
+
+    // Prepare stream (resolves HD video URL)
+    await instagramProvider.prepareStreamEntry(streamEntry);
+    assert.ok(streamEntry.targetUrl, 'Must have prepared video targetUrl');
+
+    const ref = streamEntry.targetUrl.includes('beubagah') ? 'https://snapinsta.lc/' : 'https://www.instagram.com/';
+    const vidFetch = await fetch(streamEntry.targetUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0', Referer: ref }
+    });
+    assert.equal(vidFetch.status, 200);
+    const buf = Buffer.from(await vidFetch.arrayBuffer());
+    assert.ok(buf.length > 50_000, `Video size (${buf.length} bytes) should be > 50KB`);
+    // Check MP4 container (ftyp at offset 4)
+    assert.equal(buf.toString('ascii', 4, 8), 'ftyp');
+  });
+
+  await t.test('Instagram: 3. Reel extraction and download', async () => {
+    const url = 'https://www.instagram.com/reel/DfQCqMnhpsG/';
+    const res = await instagramProvider.extract(url);
+    assert.equal(res.success, true);
+    assert.equal(res.platform, 'instagram');
+    assert.equal(res.type, 'video');
+    assert.equal(res.items.length, 1);
+    assert.ok(res.downloads.hd, 'Must provide HD video download URL');
+
+    const streamToken = instagramProvider.resolveStreamTokenForRequest(res, 'hd', 0);
+    const streamEntry = instagramProvider.registry.getStream(streamToken);
+    await instagramProvider.prepareStreamEntry(streamEntry);
+
+    const ref = streamEntry.targetUrl.includes('beubagah') ? 'https://snapinsta.lc/' : 'https://www.instagram.com/';
+    const reelFetch = await fetch(streamEntry.targetUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0', Referer: ref }
+    });
+    assert.equal(reelFetch.status, 200);
+    const buf = Buffer.from(await reelFetch.arrayBuffer());
+    assert.ok(buf.length > 500_000, `Reel size (${buf.length} bytes) should be > 500KB`);
+    assert.equal(buf.toString('ascii', 4, 8), 'ftyp');
+  });
+
+  await t.test('Instagram: 4. Multi-photo carousel extraction & ZIP packaging', async () => {
+    const url = 'https://www.instagram.com/p/DdwalmrkTSK/';
+    const res = await instagramProvider.extract(url);
+    assert.equal(res.success, true);
+    assert.equal(res.platform, 'instagram');
+    assert.equal(res.type, 'carousel');
+    assert.equal(res.items.length, 3, 'Must have 3 photos in carousel');
+    assert.ok(res.items.every(it => it.type === 'photo'), 'All items should be photos');
+    assert.ok(res.downloads.zip, 'Must provide ZIP download route');
+
+    // Test downloading all items as Flat ZIP
+    const zipResult = await instagramProvider.downloadAllMediaZip(url);
+    assert.ok(zipResult.zipBuffer, 'Must return zipBuffer');
+    assert.ok(zipResult.zipBuffer.length > 50_000, `ZIP size should be > 50KB`);
+    assert.match(zipResult.displayFilename, /^mdy\.web\.id-.*\.zip$/);
+    // Check PK zip header 0x50 0x4B
+    assert.equal(zipResult.zipBuffer[0], 0x50);
+    assert.equal(zipResult.zipBuffer[1], 0x4B);
+  });
+
+  await t.test('Instagram: 5. Mixed photo/video carousel with exact order preservation', async () => {
+    const url = 'https://www.instagram.com/p/DfPQchkG1tg/';
+    const res = await instagramProvider.extract(url);
+    assert.equal(res.success, true);
+    assert.equal(res.platform, 'instagram');
+    assert.equal(res.type, 'carousel');
+    assert.equal(res.items.length, 6, 'Must preserve 6 carousel items');
+
+    // Verify order preservation: photo, video, video, video, video, photo
+    assert.equal(res.items[0].type, 'photo');
+    assert.equal(res.items[1].type, 'video');
+    assert.equal(res.items[2].type, 'video');
+    assert.equal(res.items[3].type, 'video');
+    assert.equal(res.items[4].type, 'video');
+    assert.equal(res.items[5].type, 'photo');
+
+    // Test downloading all items as Flat ZIP
+    const zipResult = await instagramProvider.downloadAllMediaZip(url);
+    assert.ok(zipResult.zipBuffer, 'Must produce valid zip archive');
+    assert.ok(zipResult.zipBuffer.length > 500_000, 'Mixed carousel ZIP should be > 500KB');
+    assert.equal(zipResult.zipBuffer[0], 0x50);
+    assert.equal(zipResult.zipBuffer[1], 0x4B);
+  });
 });

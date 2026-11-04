@@ -23,6 +23,12 @@ const {
 } = require('../savetik');
 const { createZipArchive } = require('../../zip');
 const { detectToolchain, cleanEnv } = require('../../tooling');
+const {
+  extractSnapInsta,
+  fetchVideoDownloadUrl,
+  fetchAlbumZipUrl,
+  SNAPINSTA_UA,
+} = require('./snapinsta');
 
 const ALLOWED_INSTAGRAM_HOSTS = new Set([
   'instagram.com',
@@ -145,12 +151,41 @@ class InstagramProvider extends DownloaderProvider {
       throw err;
     }
 
-    const bridgeResult = await this.runBridge(['analyze', rawUrl]);
-    const data = bridgeResult.data || bridgeResult;
+    let data = null;
+    try {
+      data = await extractSnapInsta(rawUrl);
+    } catch (err) {
+      if (err.code === 'MEDIA_NOT_FOUND') {
+        const nfErr = new Error('Instagram media not found or account is private. Please ensure the link is public.');
+        nfErr.code = 'MEDIA_NOT_FOUND';
+        nfErr.status = 404;
+        throw nfErr;
+      }
+
+      logger.warn({
+        service: 'tiksavegram',
+        msg: 'snapinsta_primary_failed_trying_bridge_fallback',
+        error: err.message,
+        url: rawUrl,
+      });
+      try {
+        const bridgeResult = await this.runBridge(['analyze', rawUrl]);
+        data = bridgeResult.data || bridgeResult;
+      } catch (bridgeErr) {
+        if (bridgeErr.code === 'MEDIA_NOT_FOUND') {
+          const nfErr = new Error('Instagram media not found or account is private. Please ensure the link is public.');
+          nfErr.code = 'MEDIA_NOT_FOUND';
+          nfErr.status = 404;
+          throw nfErr;
+        }
+        throw bridgeErr;
+      }
+    }
+
     const username = data.username || '@instagram';
     const title = data.title || 'Instagram Post';
-    const type = data.type || 'video';
     const items = Array.isArray(data.items) ? data.items : [];
+    const collection = data.collection || null;
 
     // Register streams
     const downloads = {};
@@ -162,12 +197,14 @@ class InstagramProvider extends DownloaderProvider {
         username,
         mediaKind: item.type,
         quality: 'original',
+        collection,
+        index: item.index !== undefined ? item.index : idx,
       });
       const proxyUrl = `/api/download/stream/${token}`;
       item.downloadUrl = proxyUrl;
       qualities.push({
         id: `media_${idx + 1}`,
-        label: `${item.type.toUpperCase()} ${idx + 1} (${item.width || 'Orig'}x${item.height || 'Orig'})`,
+        label: `${item.type.toUpperCase()} ${idx + 1}`,
         available: true,
         url: proxyUrl,
         type: item.type,
@@ -214,13 +251,34 @@ class InstagramProvider extends DownloaderProvider {
       downloads,
       images,
       videos,
+      collection,
       items: items.map(it => ({
         id: it.id,
+        index: it.index,
         type: it.type,
         thumbnail: it.thumbnail,
         downloadUrl: it.downloadUrl,
       })),
     };
+  }
+
+  async prepareStreamEntry(streamEntry) {
+    if (!streamEntry || streamEntry._prepared) return;
+    if (streamEntry.mediaKind === 'video' && streamEntry.collection) {
+      try {
+        const resolvedUrl = await fetchVideoDownloadUrl(streamEntry.collection, streamEntry.index || 0);
+        if (resolvedUrl) {
+          streamEntry.targetUrl = resolvedUrl;
+          streamEntry._prepared = true;
+        }
+      } catch (err) {
+        logger.warn({
+          service: 'tiksavegram',
+          msg: 'prepare_instagram_video_stream_failed',
+          error: err.message,
+        });
+      }
+    }
   }
 
   resolveStreamTokenForRequest(extractedData, requestedQuality, itemIndex = null) {
@@ -264,8 +322,46 @@ class InstagramProvider extends DownloaderProvider {
     }
 
     const username = (extracted.username || 'instagram_user').replace(/^@+/, '');
+    const zipRandom = generateRandomId8();
+    const displayFilename = `mdy.web.id-${username}-${zipRandom}.zip`;
+    const storageKey = `downloads/${username}/${zipRandom}.zip`;
 
-    const fetchBuffer = async targetUrl => {
+    // Strategy 1: SnapInsta Album Zip if collection exists
+    if (extracted.collection) {
+      try {
+        const albumZipUrl = await fetchAlbumZipUrl(extracted.collection);
+        if (albumZipUrl) {
+          const resp = await fetch(albumZipUrl, {
+            headers: {
+              'User-Agent': SNAPINSTA_UA,
+              Referer: 'https://snapinsta.lc/',
+            },
+          });
+          if (resp.ok) {
+            const zipBuffer = Buffer.from(await resp.arrayBuffer());
+            if (zipBuffer.length > 100 && zipBuffer[0] === 0x50 && zipBuffer[1] === 0x4B) {
+              return {
+                username,
+                displayFilename,
+                storageKey,
+                count: items.length,
+                zipBuffer,
+              };
+            }
+          }
+        }
+      } catch (err) {
+        logger.warn({
+          service: 'tiksavegram',
+          msg: 'snapinsta_album_zip_failed_falling_back_to_manual_bundle',
+          error: err.message,
+        });
+      }
+    }
+
+    // Strategy 2: Download each item individually and bundle into Flat ZIP
+    const fetchBuffer = async (targetUrl, isVideo = false) => {
+      const referer = targetUrl.includes('beubagah') ? 'https://snapinsta.lc/' : 'https://www.instagram.com/';
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 25_000);
@@ -273,10 +369,9 @@ class InstagramProvider extends DownloaderProvider {
           const upstream = await fetch(targetUrl, {
             method: 'GET',
             headers: {
-              'User-Agent':
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
+              'User-Agent': SNAPINSTA_UA,
               Accept: '*/*',
-              Referer: 'https://www.instagram.com/',
+              Referer: referer,
             },
             redirect: 'follow',
             signal: controller.signal,
@@ -306,9 +401,10 @@ class InstagramProvider extends DownloaderProvider {
       const token = this.resolveStreamTokenForRequest(extracted, null, i);
       const streamEntry = token ? this.registry.getStream(token) : null;
       if (!streamEntry) continue;
-      const fetched = await fetchBuffer(streamEntry.targetUrl);
-      if (!fetched || !fetched.buf) continue;
+      await this.prepareStreamEntry(streamEntry);
       const isVid = streamEntry.mediaKind === 'video';
+      const fetched = await fetchBuffer(streamEntry.targetUrl, isVid);
+      if (!fetched || !fetched.buf) continue;
       const resolved = resolveMediaExtension({
         contentType: fetched.contentType,
         firstChunk: fetched.buf.subarray(0, 32),
@@ -329,9 +425,6 @@ class InstagramProvider extends DownloaderProvider {
       throw err;
     }
 
-    const zipRandom = generateRandomId8();
-    const displayFilename = `mdy.web.id-${username}-${zipRandom}.zip`;
-    const storageKey = `downloads/${username}/${zipRandom}.zip`;
     const zipBuffer = createZipArchive(entries);
 
     return {

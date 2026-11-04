@@ -13,7 +13,7 @@
     "cleanup": "node src/cleanup.js",
     "lint": "node scripts/lint.js",
     "build": "node scripts/build-check.js",
-    "test": "node --test tests/photo_preview_live.test.js tests/savetik.test.js tests/tiksavegram.test.js"
+    "test": "node --test tests/photo_preview_live.test.js tests/savetik.test.js tests/tiksavegram.test.js tests/instagram_youtube.test.js"
   },
   "devDependencies": {
     "wrangler": "^4.156.0"

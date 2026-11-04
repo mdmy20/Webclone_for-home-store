@@ -407,6 +407,8 @@ function createAppServer(options = {}) {
           upstreamHeaders.Referer = 'https://www.tiktok.com/';
         } else if (h.includes('snapcdn') || h.includes('tik-cdn')) {
           upstreamHeaders.Referer = 'https://savetik.co/';
+        } else if (h.includes('beubagah') || h.includes('snapinsta') || h.includes('snapcdn.cc')) {
+          upstreamHeaders.Referer = 'https://snapinsta.lc/';
         } else if (h.includes('instagram') || h.includes('cdninstagram') || h.includes('fbcdn')) {
           upstreamHeaders.Referer = 'https://www.instagram.com/';
         }
@@ -580,6 +582,10 @@ function createAppServer(options = {}) {
       const streamEntry = activeInstagramProvider.registry.getStream(streamToken);
       if (!streamEntry) {
         throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
+      }
+
+      if (typeof activeInstagramProvider.prepareStreamEntry === 'function') {
+        await activeInstagramProvider.prepareStreamEntry(streamEntry);
       }
 
       return await streamSavetikProxyMedia(req, res, streamEntry);
@@ -785,6 +791,9 @@ function createAppServer(options = {}) {
       (activeYoutubeProvider && activeYoutubeProvider.registry.getStream(token));
     if (!streamEntry) {
       throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
+    }
+    if (activeInstagramProvider && typeof activeInstagramProvider.prepareStreamEntry === 'function') {
+      await activeInstagramProvider.prepareStreamEntry(streamEntry);
     }
     return await streamSavetikProxyMedia(req, res, streamEntry);
   }

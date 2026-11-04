@@ -91,6 +91,9 @@ const ALLOWED_UPSTREAM_MEDIA_HOSTS = [
   'cdninstagram.com',
   'fbcdn.net',
   'instagram.com',
+  'beubagah.com',
+  'snapcdn.cc',
+  'snapinsta.lc',
   // Direct media helpers
   'cobalt.tools',
   'nadeko.net',

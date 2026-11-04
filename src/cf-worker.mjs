@@ -453,6 +453,214 @@ async function handleYouTubeAnalyze(rawUrl) {
   });
 }
 
+function decodeEdgeInstaCdnUrl(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.includes('instacdn.beubagah.com') || parsed.searchParams.has('u')) {
+      const u = parsed.searchParams.get('u');
+      if (u) {
+        let b64 = u.replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4 !== 0) b64 += '=';
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+        const decoded = new TextDecoder().decode(bytes);
+        if (decoded.startsWith('http')) return decoded;
+      }
+    }
+  } catch (_) {}
+  return url;
+}
+
+function parseEdgeSnapInstaHtml(html, rawUrl) {
+  const clean = String(html || '');
+  if (clean.trim().startsWith('{')) {
+    try {
+      const j = JSON.parse(clean.trim());
+      if (j.mess || j.error) {
+        const err = new Error(j.mess || j.error || 'Instagram API request failed');
+        err.code = 'MEDIA_NOT_FOUND';
+        throw err;
+      }
+    } catch (e) {
+      if (e.code === 'MEDIA_NOT_FOUND') throw e;
+    }
+  }
+
+  const collMatch = clean.match(/data-collection=["']([^"']+)["']/i);
+  const collection = collMatch ? collMatch[1] : null;
+
+  let title = 'Instagram Post';
+  const titleMatch =
+    clean.match(/<h3[^>]*class=["'][^"']*card-title[^"']*["'][^>]*>([\s\S]*?)<\/h3>/i) ||
+    clean.match(/<p[^>]*class=["'][^"']*card-text[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+  if (titleMatch && titleMatch[1]) {
+    const rawTitle = titleMatch[1].replace(/<[^>]+>/g, '').trim();
+    if (rawTitle) title = decodeHtmlEntities(rawTitle).slice(0, 160);
+  }
+
+  let username = '@instagram';
+  const userMatch =
+    clean.match(/@([a-zA-Z0-9._]{2,30})/i) ||
+    String(rawUrl || '').match(/instagram\.com\/([a-zA-Z0-9._]{2,30})\/(?:p|reel)/i);
+  if (userMatch && userMatch[1] && !['p', 'reel', 'reels', 'tv', 'stories', 'share'].includes(userMatch[1].toLowerCase())) {
+    username = `@${userMatch[1]}`;
+  }
+
+  const articleRegex = /<article[\s\S]*?<\/article>/gi;
+  const rawArticles = clean.match(articleRegex) || [];
+  const items = [];
+
+  for (let i = 0; i < rawArticles.length; i += 1) {
+    const art = rawArticles[i];
+    const typeMatch = art.match(/data-media-type=["']([^"']+)["']/i);
+    const srcMatch = art.match(/data-media-src=["']([^"']+)["']/i);
+    const posterMatch = art.match(/data-media-poster=["']([^"']+)["']/i);
+    const indexMatch = art.match(/data-media-index=["']([^"']+)["']/i);
+
+    let rawSrc = srcMatch ? decodeHtmlEntities(srcMatch[1]) : '';
+    let rawPoster = posterMatch ? decodeHtmlEntities(posterMatch[1]) : '';
+    let rawType = (typeMatch ? typeMatch[1] : '').toLowerCase();
+
+    if (!rawSrc) {
+      const btnMatch =
+        art.match(/<a[^>]*href=["']([^"']+)["'][^>]*download/i) ||
+        art.match(/<a[^>]*download[^>]*href=["']([^"']+)["']/i);
+      if (btnMatch) rawSrc = decodeHtmlEntities(btnMatch[1]);
+    }
+
+    if (!rawPoster) {
+      const imgMatch = art.match(/<img[^>]*src=["']([^"']+)["']/i);
+      if (imgMatch) rawPoster = decodeHtmlEntities(imgMatch[1]);
+    }
+
+    if (!rawType) {
+      if (rawSrc.includes('.mp4') || art.includes('download-video') || art.includes('Unduh Video')) {
+        rawType = 'video';
+      } else {
+        rawType = 'image';
+      }
+    }
+
+    const isVideo = rawType === 'video';
+    const mediaType = isVideo ? 'video' : 'photo';
+    let directUrl = rawSrc;
+    if (!isVideo && rawSrc) {
+      directUrl = decodeEdgeInstaCdnUrl(rawSrc);
+    }
+    const posterUrl = rawPoster ? decodeEdgeInstaCdnUrl(rawPoster) : (isVideo ? '' : directUrl);
+    const idx = indexMatch ? Number.parseInt(indexMatch[1], 10) : i;
+
+    items.push({
+      index: Number.isNaN(idx) ? i : idx,
+      id: `ig_${i + 1}`,
+      type: mediaType,
+      url: directUrl || rawSrc,
+      proxySrc: rawSrc,
+      thumbnail: posterUrl || directUrl || rawSrc,
+    });
+  }
+
+  items.sort((a, b) => a.index - b.index);
+
+  if (items.length === 0) {
+    const err = new Error('No downloadable Instagram media found. The post may be private or unavailable.');
+    err.code = 'MEDIA_NOT_FOUND';
+    throw err;
+  }
+
+  let resolvedType = 'video';
+  if (items.length > 1) {
+    resolvedType = 'carousel';
+  } else if (items.length === 1) {
+    resolvedType = items[0].type;
+  }
+
+  return {
+    collection,
+    username,
+    title,
+    type: resolvedType,
+    thumbnail: items[0]?.thumbnail || '',
+    items,
+  };
+}
+
+async function fetchEdgeSnapInsta(rawUrl) {
+  const form = new URLSearchParams({ q: rawUrl, scope: 'home', lang: 'id' });
+  const res = await fetch('https://snapinsta.lc/process', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      'User-Agent': BROWSER_UA,
+      Referer: 'https://snapinsta.lc/',
+      Origin: 'https://snapinsta.lc',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: form.toString(),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) {
+    throw new Error(`SnapInsta HTTP ${res.status}`);
+  }
+  const html = await res.text();
+  return parseEdgeSnapInstaHtml(html, rawUrl);
+}
+
+async function fetchEdgeSnapInstaJob(collection, kind, index = 0) {
+  const form = new URLSearchParams({ collection, kind });
+  if (kind !== 'album') form.set('index', String(index));
+  const res = await fetch('https://snapinsta.lc/media-jobs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      'User-Agent': BROWSER_UA,
+      Referer: 'https://snapinsta.lc/',
+      Origin: 'https://snapinsta.lc',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: form.toString(),
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  return data && data.job ? data.job : null;
+}
+
+async function pollEdgeSnapInstaJob(jobId, maxWaitMs = 20000) {
+  const startTime = Date.now();
+  while (Date.now() - startTime < maxWaitMs) {
+    await new Promise(r => setTimeout(r, 1000));
+    try {
+      const res = await fetch(`https://snapinsta.lc/media-jobs/${jobId}`, {
+        headers: { 'User-Agent': BROWSER_UA, Referer: 'https://snapinsta.lc/' },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) continue;
+      const data = await res.json().catch(() => null);
+      if (data && data.status === 'ready' && data.cdn_download) return data;
+      if (data && data.status === 'error') break;
+    } catch (_) {}
+  }
+  return null;
+}
+
+async function resolveEdgeVideoDownloadUrl(collection, index = 0) {
+  if (!collection) return null;
+  const jobId = await fetchEdgeSnapInstaJob(collection, 'video', index);
+  if (!jobId) return null;
+  const poll = await pollEdgeSnapInstaJob(jobId);
+  return poll ? poll.cdn_download : null;
+}
+
+async function resolveEdgeAlbumZipUrl(collection) {
+  if (!collection) return null;
+  const jobId = await fetchEdgeSnapInstaJob(collection, 'album');
+  if (!jobId) return null;
+  const poll = await pollEdgeSnapInstaJob(jobId);
+  return poll ? poll.cdn_download : null;
+}
+
 async function handleInstagramAnalyze(rawUrl) {
   let title = 'Instagram Media';
   let author = '@instagram';
@@ -461,7 +669,99 @@ async function handleInstagramAnalyze(rawUrl) {
   const downloads = {};
   const qualities = [];
 
-  // 1. Try Cobalt mirrors
+  // 1. Try SnapInsta Primary Engine
+  try {
+    const snap = await fetchEdgeSnapInsta(rawUrl);
+    author = snap.username || '@instagram';
+    title = snap.title || 'Instagram Post';
+    thumbnail = snap.thumbnail || '';
+
+    const images = [];
+    const videos = [];
+
+    snap.items.forEach((item, idx) => {
+      const streamToken = encodeStreamToken({
+        u: item.url,
+        usr: author,
+        k: item.type,
+        q: 'original',
+        c: snap.collection || null,
+        idx: item.index !== undefined ? item.index : idx,
+      });
+      const streamUrl = `/api/download/stream/${streamToken}`;
+      const thumbToken = item.thumbnail ? encodeStreamToken({ u: item.thumbnail }) : '';
+      const thumbUrl = thumbToken ? `/api/download/thumb/${thumbToken}` : '';
+
+      item.downloadUrl = streamUrl;
+      item.proxiedThumbnail = thumbUrl || item.thumbnail;
+
+      if (item.type === 'video') videos.push(streamUrl);
+      else images.push(streamUrl);
+
+      qualities.push({
+        id: `media_${idx + 1}`,
+        label: `${item.type.toUpperCase()} ${idx + 1}`,
+        available: true,
+        url: streamUrl,
+        type: item.type,
+        thumbnail: thumbUrl || item.thumbnail,
+      });
+
+      items.push({
+        id: item.id || String(idx + 1),
+        type: item.type,
+        url: streamUrl,
+        downloadUrl: streamUrl,
+        thumbnail: thumbUrl || item.thumbnail,
+      });
+    });
+
+    if (videos.length > 0) {
+      downloads.hd = videos[0];
+      downloads.normal = videos[0];
+      downloads.video = videos[0];
+    } else if (images.length > 0) {
+      downloads.hd = images[0];
+      downloads.normal = images[0];
+    }
+    if (images.length > 0) {
+      downloads.photo = images[0];
+    }
+    if (items.length > 1) {
+      downloads.zip = '/api/download/zip';
+    }
+
+    const proxiedThumb = thumbnail
+      ? `/api/download/thumb/${encodeStreamToken({ u: thumbnail })}`
+      : '';
+
+    return jsonResponse(200, {
+      success: true,
+      platform: 'instagram',
+      username: author,
+      type: items.length > 1 ? 'carousel' : (items[0]?.type || 'video'),
+      title,
+      thumbnail: proxiedThumb,
+      downloads,
+      qualities,
+      images,
+      videos,
+      items,
+      media: {
+        id: `ig_${randomToken(8)}`,
+        url: rawUrl,
+        title,
+        author,
+        thumbnailUrl: proxiedThumb,
+        source: { id: 'instagram', name: 'Instagram' },
+        type: items.length > 1 ? 'carousel' : (items[0]?.type || 'video'),
+        downloads,
+        qualities: qualities.map(q => ({ ...q, directUrl: q.url })),
+      },
+    });
+  } catch (_) {}
+
+  // 2. Fallback: Try Cobalt mirrors
   for (const mirror of COBALT_MIRRORS) {
     try {
       const res = await fetch(mirror, {
@@ -502,7 +802,7 @@ async function handleInstagramAnalyze(rawUrl) {
     }
   }
 
-  // 2. Fallback to oEmbed if no direct streams found yet
+  // 3. Fallback: oEmbed if no direct streams found yet
   if (items.length === 0) {
     try {
       const oeResp = await fetch(
@@ -523,6 +823,10 @@ async function handleInstagramAnalyze(rawUrl) {
         }
       }
     } catch (_) {}
+  }
+
+  if (items.length === 0) {
+    return errorResponse(404, 'MEDIA_NOT_FOUND', 'Not found', 'Postingan Instagram tidak ditemukan atau akun privat.');
   }
 
   const proxiedThumb = thumbnail
@@ -549,6 +853,134 @@ async function handleInstagramAnalyze(rawUrl) {
       type: items.length > 1 ? 'carousel' : (items[0]?.type || 'video'),
       downloads,
       qualities: qualities.map(q => ({ ...q, directUrl: q.url })),
+    },
+  });
+}
+
+async function handleInstagramDownload(rawUrl, quality = 'video', itemIndex = 0) {
+  const normQ = String(quality || '').toLowerCase();
+
+  let snap = null;
+  try {
+    snap = await fetchEdgeSnapInsta(rawUrl);
+  } catch (_) {}
+
+  if (!snap || !Array.isArray(snap.items) || snap.items.length === 0) {
+    return errorResponse(404, 'MEDIA_NOT_FOUND', 'Not found', 'Media Instagram tidak ditemukan atau akun bersifat privat.');
+  }
+
+  const username = (snap.username || 'instagram').replace(/^@+/, '');
+
+  if (normQ === 'zip') {
+    const zipName = `mdy.web.id-${username}-${randomToken(8)}.zip`;
+
+    // Try SnapInsta Album Zip
+    if (snap.collection) {
+      try {
+        const albumUrl = await resolveEdgeAlbumZipUrl(snap.collection);
+        if (albumUrl) {
+          const dlRes = await fetch(albumUrl, {
+            headers: { 'User-Agent': BROWSER_UA, Referer: 'https://snapinsta.lc/' },
+          });
+          if (dlRes.ok) {
+            const buf = new Uint8Array(await dlRes.arrayBuffer());
+            if (buf.length > 100 && buf[0] === 0x50 && buf[1] === 0x4B) {
+              return new Response(buf, {
+                status: 200,
+                headers: {
+                  'Content-Type': 'application/zip',
+                  'Content-Disposition': `attachment; filename="${zipName}"`,
+                  'Cache-Control': 'private, no-store',
+                },
+              });
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Fallback: build flat ZIP
+    const files = [];
+    for (let i = 0; i < snap.items.length; i += 1) {
+      const it = snap.items[i];
+      let itemUrl = it.url;
+      if (it.type === 'video' && snap.collection) {
+        try {
+          const resolved = await resolveEdgeVideoDownloadUrl(snap.collection, it.index || i);
+          if (resolved) itemUrl = resolved;
+        } catch (_) {}
+      }
+      const ref = itemUrl.includes('beubagah') ? 'https://snapinsta.lc/' : 'https://www.instagram.com/';
+      const r = await fetch(itemUrl, {
+        headers: { 'User-Agent': BROWSER_UA, Referer: ref },
+      }).catch(() => null);
+
+      if (r && r.ok) {
+        const buf = new Uint8Array(await r.arrayBuffer());
+        const ext = it.type === 'video' ? 'mp4' : 'jpg';
+        files.push({
+          name: `${String(i + 1).padStart(3, '0')}.${ext}`,
+          data: buf,
+        });
+      }
+    }
+
+    if (files.length === 0) {
+      return errorResponse(502, 'PROVIDER_ERROR', 'Provider error', 'Gagal mengunduh file media Instagram.');
+    }
+
+    const zipBytes = buildFlatZipBuffer(files);
+    return new Response(zipBytes, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${zipName}"`,
+        'Cache-Control': 'private, no-store',
+      },
+    });
+  }
+
+  // Individual item download
+  const idx = Number.parseInt(itemIndex, 10);
+  let item = Number.isFinite(idx) && idx >= 0 && idx < snap.items.length ? snap.items[idx] : null;
+  if (!item) {
+    if (normQ === 'photo' || normQ === 'image') {
+      item = snap.items.find(it => it.type === 'photo') || snap.items[0];
+    } else {
+      item = snap.items.find(it => it.type === 'video') || snap.items[0];
+    }
+  }
+
+  const isVideo = item.type === 'video';
+  const ext = isVideo ? 'mp4' : 'jpg';
+  const fname = `mdy.web.id-${username}-${randomToken(8)}.${ext}`;
+
+  let targetUrl = item.url;
+  if (isVideo && snap.collection) {
+    try {
+      const resolved = await resolveEdgeVideoDownloadUrl(snap.collection, item.index || 0);
+      if (resolved) targetUrl = resolved;
+    } catch (_) {}
+  }
+
+  const ref = targetUrl.includes('beubagah') ? 'https://snapinsta.lc/' : 'https://www.instagram.com/';
+  const up = await fetch(targetUrl, {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      Referer: ref,
+    },
+  });
+
+  if (!up.ok) {
+    return errorResponse(502, 'PROVIDER_ERROR', 'Provider error', 'Gagal mengunduh file media Instagram.');
+  }
+
+  return new Response(up.body, {
+    status: 200,
+    headers: {
+      'Content-Type': isVideo ? 'video/mp4' : 'image/jpeg',
+      'Content-Disposition': `attachment; filename="${fname}"`,
+      'Cache-Control': 'private, no-store',
     },
   });
 }
@@ -1520,6 +1952,9 @@ export default {
             return await handleYouTubeAnalyze(rawUrl);
           }
           if (host.includes('instagram.com') || host.includes('instagr.am')) {
+            if (pathname === '/api/download' && body.quality) {
+              return await handleInstagramDownload(rawUrl, body.quality, body.index);
+            }
             return await handleInstagramAnalyze(rawUrl);
           }
           if (!/(^|\.)tiktok\.com$/.test(host)) {
@@ -1535,8 +1970,17 @@ export default {
       const thumbMatch = pathname.match(/^\/api\/download\/thumb\/([^/]+)$/);
       if (thumbMatch) {
         const info = decodeStreamToken(decodeURIComponent(thumbMatch[1]));
+        let referer = 'https://www.tiktok.com/';
+        try {
+          const upHost = new URL(info.u).hostname.toLowerCase();
+          if (upHost.includes('beubagah') || upHost.includes('snapinsta')) {
+            referer = 'https://snapinsta.lc/';
+          } else if (upHost.includes('instagram.com') || upHost.includes('cdninstagram.com') || upHost.includes('fbcdn.net')) {
+            referer = 'https://www.instagram.com/';
+          }
+        } catch (_) {}
         const up = await fetch(info.u, {
-          headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.tiktok.com/' },
+          headers: { 'User-Agent': BROWSER_UA, Referer: referer },
         });
         if (!up.ok) return new Response('Not found', { status: 404 });
         return new Response(up.body, {
@@ -1551,17 +1995,26 @@ export default {
       const streamMatch = pathname.match(/^\/api\/download\/stream\/([^/]+)$/);
       if (streamMatch) {
         const info = decodeStreamToken(decodeURIComponent(streamMatch[1]));
+        let targetUrl = info.u;
+        if (info.k === 'video' && info.c) {
+          try {
+            const resolved = await resolveEdgeVideoDownloadUrl(info.c, info.idx || 0);
+            if (resolved) targetUrl = resolved;
+          } catch (_) {}
+        }
         let referer = 'https://www.tiktok.com/';
         try {
-          const upHost = new URL(info.u).hostname.toLowerCase();
+          const upHost = new URL(targetUrl).hostname.toLowerCase();
           if (upHost.includes('googlevideo.com') || upHost.includes('youtube.com')) {
             referer = 'https://www.youtube.com/';
+          } else if (upHost.includes('beubagah') || upHost.includes('snapinsta') || upHost.includes('snapcdn')) {
+            referer = 'https://snapinsta.lc/';
           } else if (upHost.includes('instagram.com') || upHost.includes('cdninstagram.com') || upHost.includes('fbcdn.net')) {
             referer = 'https://www.instagram.com/';
           }
         } catch (_) {}
 
-        const up = await fetch(info.u, {
+        const up = await fetch(targetUrl, {
           headers: {
             'User-Agent': BROWSER_UA,
             Referer: referer,
@@ -1587,6 +2040,14 @@ export default {
           return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
         }
         const body = await request.json().catch(() => ({}));
+        const rawUrl = String(body.url || '');
+        try {
+          const p = new URL(rawUrl);
+          const h = p.hostname.toLowerCase();
+          if (h.includes('instagram.com') || h.includes('instagr.am')) {
+            return await handleInstagramDownload(rawUrl, 'zip', 0);
+          }
+        } catch (_) {}
         const html = await fetchSaveTikWithRetry(String(body.url || ''));
         const parsed = parseSaveTikHtml(html, String(body.url || ''));
         if (!parsed.photos.length) {
