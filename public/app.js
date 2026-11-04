@@ -2570,10 +2570,22 @@
         const itemEl = document.createElement('div');
         itemEl.className = 'variant-card-item';
         
+        const qUpper = String(v.displayTag || v.quality || '').toUpperCase();
+        let badgeStyle = 'background: rgba(236,72,153,0.18); border: 1px solid rgba(236,72,153,0.4); color: #ec4899;';
+        if (qUpper.includes('ORIGINAL') || v.id === 'original') {
+          badgeStyle = 'background: linear-gradient(135deg, rgba(168,85,247,0.25), rgba(236,72,153,0.25)); border: 1px solid rgba(168,85,247,0.55); color: #c084fc;';
+        } else if (qUpper.includes('HD') || v.id === '1080p' || v.id === '720p') {
+          badgeStyle = 'background: rgba(59,130,246,0.2); border: 1px solid rgba(59,130,246,0.45); color: #60a5fa;';
+        } else if (qUpper.includes('SD') || v.id === '480p' || v.id === '360p') {
+          badgeStyle = 'background: rgba(52,211,153,0.2); border: 1px solid rgba(52,211,153,0.45); color: #34d399;';
+        }
+
+        const tagText = v.displayTag || (v.id === 'original' ? 'ORIGINAL' : v.quality) || 'MP4';
+
         const infoLeft = document.createElement('div');
         infoLeft.innerHTML = `
           <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="background: rgba(236,72,153,0.18); border: 1px solid rgba(236,72,153,0.4); color: #ec4899; font-weight: 700; font-size: 0.75rem; padding: 2px 7px; border-radius: 4px;">${v.quality || 'MP4'}</span>
+            <span style="${badgeStyle} font-weight: 700; font-size: 0.75rem; padding: 2px 7px; border-radius: 4px; letter-spacing: 0.3px;">${tagText}</span>
             <span style="font-size: 0.92rem; font-weight: 600; color: #fff;">${v.label || v.quality || 'Standard Video'}</span>
           </div>
           <div style="font-size: 0.8rem; color: rgba(255,255,255,0.65); margin-top: 4px;">

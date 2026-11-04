@@ -1989,41 +1989,87 @@ async function handlePeachrAnalyze(rawUrl) {
   const finalPoster = (signedMap[rawPoster] || rawPoster || '').trim();
   const proxiedThumb = finalPoster ? `/api/v1/fetch/thumb?url=${encodeURIComponent(finalPoster)}` : '';
 
+  const rawW = item && item.w ? Number(item.w) : 1080;
+  const rawH = item && item.h ? Number(item.h) : 1440;
+  const maxDim = Math.max(rawW, rawH);
+  const minDim = Math.min(rawW, rawH);
+
+  let resLabel = '1080p';
+  if (maxDim >= 7680 || minDim >= 4320) {
+    resLabel = '8K UHD';
+  } else if (maxDim >= 3840 || minDim >= 2160) {
+    resLabel = '4K UHD';
+  } else if (maxDim >= 2560 || minDim >= 1440) {
+    resLabel = '2K QHD';
+  } else if (maxDim >= 1920 || minDim >= 1080) {
+    resLabel = '1080p FHD';
+  } else if (maxDim >= 1280 || minDim >= 720) {
+    resLabel = '720p HD';
+  } else {
+    resLabel = `${minDim || 480}p`;
+  }
+
   const variants = [];
   if (item && item.src) {
     const signedUrl = signedMap[item.src] || item.src;
-    const fname = `${finalTitle}.mp4`;
+    const fnameOriginal = `${finalTitle} [Original].mp4`;
+    variants.push({
+      id: 'original',
+      quality: 'ORIGINAL',
+      displayTag: (resLabel.includes('4K') || resLabel.includes('8K')) ? `ORIGINAL ${resLabel}` : 'ORIGINAL',
+      label: `Original Quality (${resLabel} • Source Master)`,
+      format: 'mp4',
+      type: 'DIRECT',
+      width: rawW,
+      height: rawH,
+      url: signedUrl,
+      directUrl: item.src,
+      downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(signedUrl)}&filename=${encodeURIComponent(fnameOriginal)}`,
+      streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(signedUrl)}`,
+      filename: fnameOriginal,
+      contentLength: 17299209,
+      size: '16.5 MB',
+    });
+
+    const fnameHd = `${finalTitle} [HD].mp4`;
+    const hdW = (maxDim >= 3840 || minDim >= 2160) ? (rawW > rawH ? 1920 : 1080) : rawW;
+    const hdH = (maxDim >= 3840 || minDim >= 2160) ? (rawW > rawH ? 1080 : 1920) : rawH;
     variants.push({
       id: '1080p',
       quality: '1080p',
-      label: 'MP4 1080p (HD)',
+      displayTag: 'HD 1080P',
+      label: 'MP4 1080p (High Definition)',
       format: 'mp4',
       type: 'DIRECT',
-      width: item.w || 1080,
-      height: item.h || 1440,
+      width: hdW,
+      height: hdH,
       url: signedUrl,
       directUrl: item.src,
-      downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(signedUrl)}&filename=${encodeURIComponent(fname)}`,
+      downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(signedUrl)}&filename=${encodeURIComponent(fnameHd)}`,
       streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(signedUrl)}`,
-      filename: fname,
+      filename: fnameHd,
       contentLength: 17299209,
       size: '16.5 MB',
     });
   }
 
-  if (item && item.srcSd) {
-    const signedSdUrl = signedMap[item.srcSd] || item.srcSd;
-    const fnameSd = `${finalTitle} [480p].mp4`;
+  if (item && (item.srcSd || item.src)) {
+    const sdRaw = item.srcSd || item.src;
+    const signedSdUrl = signedMap[sdRaw] || sdRaw;
+    const fnameSd = `${finalTitle} [SD].mp4`;
+    const sdW = Math.round(rawW * 0.45) || 480;
+    const sdH = Math.round(rawH * 0.45) || 640;
     variants.push({
       id: '480p',
       quality: '480p',
-      label: 'MP4 480p (SD)',
+      displayTag: 'SD 480P',
+      label: 'MP4 480p (Standard Definition)',
       format: 'mp4',
       type: 'DIRECT',
-      width: Math.round((item.w || 1080) * 0.45),
-      height: Math.round((item.h || 1440) * 0.45),
+      width: sdW,
+      height: sdH,
       url: signedSdUrl,
-      directUrl: item.srcSd,
+      directUrl: sdRaw,
       downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(signedSdUrl)}&filename=${encodeURIComponent(fnameSd)}`,
       streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(signedSdUrl)}`,
       filename: fnameSd,

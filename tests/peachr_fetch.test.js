@@ -31,7 +31,13 @@ test('Downloader Fetch & Peachr.tv Production Suite', async t => {
     assert.equal(data.author, 'jennycosplay');
     assert.equal(data.duration, '0:30');
     assert.ok(data.thumbnail && data.thumbnail.startsWith('https://'), 'thumbnail should be a valid HTTPS URL');
-    assert.ok(Array.isArray(data.variants) && data.variants.length >= 2, 'should contain at least 2 variants');
+    assert.ok(Array.isArray(data.variants) && data.variants.length >= 3, 'should contain at least 3 variants (Original, HD, SD)');
+
+    const origVariant = data.variants.find(v => v.id === 'original');
+    assert.ok(origVariant, 'original variant should exist');
+    assert.equal(origVariant.format, 'mp4');
+    assert.equal(origVariant.quality, 'ORIGINAL');
+    assert.ok(origVariant.url && origVariant.url.startsWith('https://'), 'variant url should be HTTPS');
 
     const hdVariant = data.variants.find(v => v.id === '1080p');
     assert.ok(hdVariant, '1080p variant should exist');
