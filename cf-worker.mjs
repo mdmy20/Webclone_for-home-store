@@ -4213,9 +4213,13 @@ async function handlePornhubAnalyze(rawUrl) {
 
   for (const md of mediaDefs) {
     if (md.videoUrl && md.format === 'hls') {
+      let vUrl = md.videoUrl;
+      if (!vUrl.endsWith('.m3u8')) {
+        vUrl = vUrl.replace(/\/+$/, '') + '/master.m3u8';
+      }
       const q = md.quality ? `${md.quality}p` : 'HLS';
       sources.push({
-        url: md.videoUrl,
+        url: vUrl,
         quality: q,
         label: `${q} (HLS Stream)`,
         format: 'm3u8',
