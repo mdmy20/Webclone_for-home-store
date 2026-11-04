@@ -54,7 +54,7 @@ html[data-theme="obsidian"] {
 html,
 body {
   min-height: 100%;
-  background: #060914 url('/assets/liquid-glass-bg.png') no-repeat center center fixed;
+  background: #060914 url('/assets/Abstract%20Liquid%20Glass%20Waves%20Dark.png') no-repeat center center fixed;
   background-size: cover;
   color: var(--text-primary);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Pro", "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -1833,6 +1833,17 @@ html[data-theme="light"] body::after {
   background: none;
 }
 
+html[data-theme="light"],
+html[data-theme="light"] body {
+  background: #eef2fb url('/assets/Abstract%20Liquid%20Glass%20Waves%20Light.png') no-repeat center center fixed;
+  background-size: cover;
+}
+
+html[data-theme="light"] .liquid-bg-container {
+  background: #eef2fb url('/assets/Abstract%20Liquid%20Glass%20Waves%20Light.png') no-repeat center center;
+  background-size: cover;
+}
+
 html[data-theme="light"] .topbar-inner,
 html[data-theme="light"] .url-input-group,
 html[data-theme="light"] .footer {
@@ -1955,7 +1966,7 @@ body, button, input, select, textarea, .hero-title, .hero-subtitle, .brand-name,
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
-  background: #060914 url('/assets/liquid-glass-bg.png') no-repeat center center;
+  background: #060914 url('/assets/Abstract%20Liquid%20Glass%20Waves%20Dark.png') no-repeat center center;
   background-size: cover;
 }
 

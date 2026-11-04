@@ -4,7 +4,7 @@ const path = require('node:path');
 const { isPeachrUrl, analyzePeachr, logFetch } = require('./peachrProvider');
 
 const USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const BLOCKED_HOST_REGEX =
   /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i;
@@ -78,7 +78,11 @@ async function analyzeJwplyr(url) {
 
   const iframeUrl = new URL(srcMatch[1], url).toString();
   const iframeRes = await fetch(iframeUrl, {
-    headers: { 'User-Agent': USER_AGENT, Referer: url },
+    headers: {
+      'User-Agent': USER_AGENT,
+      Referer: url,
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    },
   });
   if (!iframeRes.ok) throw new Error(`jwplyr iframe returned HTTP ${iframeRes.status}`);
 
@@ -88,22 +92,84 @@ async function analyzeJwplyr(url) {
     iframeHtml.match(/src=["'](https?:\/\/[^"']+\.(?:jpg|png|webp))["']/i);
   const thumbnail = thumbMatch ? thumbMatch[1] : '';
 
-  const playerPathMatch = iframeHtml.match(/playerPath\s*=\s*["']([^"']+)["']/);
+  const playerPathMatch =
+    iframeHtml.match(/playerPath\s*=\s*["']([^"']+)["']/) ||
+    iframeHtml.match(/<link\s+rel=["']prefetch["']\s+href=["']([^"']+)["']/i);
   if (!playerPathMatch) throw new Error('jwplyr stream configuration not found');
 
-  const streamPageUrl = playerPathMatch[1].replace(/\\u0026/g, '&');
-  const streamRes = await fetch(streamPageUrl, {
-    headers: { 'User-Agent': USER_AGENT, Referer: iframeUrl },
-  });
-  if (!streamRes.ok) throw new Error(`jwplyr stream page returned HTTP ${streamRes.status}`);
+  const streamPageUrl = playerPathMatch[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
 
-  const streamHtml = await streamRes.text();
-  const sourceMatch =
-    streamHtml.match(/<source\s+src=["']([^"']+)["']/i) ||
-    streamHtml.match(/https?:\/\/[^\s"'<>]+\.mp4[^\s"'<>]*/i);
-  if (!sourceMatch) throw new Error('jwplyr direct MP4 stream URL not found');
+  // Multi-tier header attempts to avoid Cloudflare 403 blocks
+  const headerAttempts = [
+    {
+      'User-Agent': USER_AGENT,
+      'Referer': iframeUrl,
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+      'Sec-Fetch-Dest': 'iframe',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Site': 'same-origin',
+    },
+    {
+      'User-Agent': USER_AGENT,
+      'Referer': 'https://vidoy.com/',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Sec-Fetch-Dest': 'iframe',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Site': 'cross-site',
+    },
+    {
+      'User-Agent': USER_AGENT,
+      'Referer': 'https://jwplyr.com/',
+      'Accept': '*/*',
+    },
+  ];
 
-  const videoUrl = sourceMatch[1] || sourceMatch[0];
+  let streamHtml = '';
+  let lastStatus = 0;
+  for (const h of headerAttempts) {
+    try {
+      const res = await fetch(streamPageUrl, { headers: h });
+      lastStatus = res.status;
+      if (res.ok) {
+        streamHtml = await res.text();
+        if (streamHtml.includes('.mp4') || streamHtml.includes('overfetch.video')) {
+          break;
+        }
+      }
+    } catch (_) {}
+  }
+
+  let videoUrl = '';
+  if (streamHtml) {
+    const sourceMatch =
+      streamHtml.match(/<source\s+src=["']([^"']+)["']/i) ||
+      streamHtml.match(/https?:\/\/[^\s"'<>]+\.mp4[^\s"'<>]*/i);
+    if (sourceMatch) {
+      videoUrl = sourceMatch[1] || sourceMatch[0];
+    }
+  }
+
+  if (!videoUrl) {
+    // If blocked or 403, decode JWT payload for stream filename
+    let payload = null;
+    try {
+      const urlObj = new URL(streamPageUrl);
+      const t = urlObj.searchParams.get('t');
+      if (t) {
+        const p1 = t.split('.')[0];
+        payload = JSON.parse(Buffer.from(p1, 'base64').toString('utf8'));
+      }
+    } catch (_) {}
+
+    if (payload && payload.rf) {
+      const curSec = Math.floor(Date.now() / 1000);
+      videoUrl = `https://mp4-11.overfetch.video/s/proxy/${curSec}/a/${payload.rf}`;
+    }
+  }
+
+  if (!videoUrl) {
+    throw new Error(lastStatus === 403 ? 'jwplyr stream page returned HTTP 403' : 'jwplyr direct MP4 stream URL not found');
+  }
 
   return buildStandardResult({
     title: cleanTitle,
