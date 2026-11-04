@@ -2451,7 +2451,7 @@
   // Initialize
   applySettingsToDocument();
   updateHistoryBadge();
-})();
+
 
   // ==========================================
   // DOWNLOAER FETCH (Peachr.tv & Universal Sniffer)
@@ -2590,3 +2590,23 @@
 
     els.fetchResultCard.classList.remove('hidden');
   }
+
+
+  // Wire explicit listeners
+  if (els.fetchForm) {
+    els.fetchForm.addEventListener('submit', handleFetchSubmit);
+  }
+  if (els.fetchSubmitBtn) {
+    els.fetchSubmitBtn.addEventListener('click', handleFetchSubmit);
+  }
+  if (els.fetchUrlInput) {
+    els.fetchUrlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleFetchSubmit(e);
+      }
+    });
+  }
+
+})();
+
