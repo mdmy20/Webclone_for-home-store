@@ -6,7 +6,7 @@
   <meta name="description" content="Tiksavegram - Fast, simple media downloading from TikTok, YouTube and more in the quality you want." />
   <meta name="theme-color" content="#080a0f" />
   <title>Tiksavegram - Media Downloader</title>
-  <link rel="stylesheet" href="/styles.css?v=20261104-fetch4" />
+  <link rel="stylesheet" href="/styles.css?v=20261104-mobile1" />
 </head>
 <body>
   <!-- Ambient Liquid Silk Mesh Background (matching reference wallpaper) -->
@@ -707,8 +707,8 @@
           <!-- Fetch Result Card -->
           <div class="fetch-result-card hidden" id="fetchResultCard" style="margin-top: 24px; text-align: left; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 22px; backdrop-filter: blur(20px);">
             <!-- Embedded Video Player Preview -->
-            <div id="fetchVideoWrapper" style="margin-bottom: 20px; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 4px 24px rgba(0,0,0,0.6); position: relative;">
-              <video id="fetchVideoPlayer" controls playsinline preload="metadata" style="width: 100%; max-height: 440px; display: block; margin: 0 auto; background: #000; border-radius: 12px;"></video>
+            <div id="fetchVideoWrapper" style="margin-bottom: 20px; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 4px 24px rgba(0,0,0,0.6); position: relative; min-height: 200px;">
+              <video id="fetchVideoPlayer" controls playsinline webkit-playsinline="true" preload="metadata" style="width: 100%; max-height: 440px; min-height: 200px; display: block; margin: 0 auto; background: #000; border-radius: 12px;"></video>
             </div>
 
             <div style="display: flex; gap: 18px; flex-wrap: wrap;">
@@ -888,6 +888,6 @@
     </aside>
   </div>
 
-  <script src="/app.js?v=20261104-fetch4" defer></script>
+  <script src="/app.js?v=20261104-mobile1" defer></script>
 </body>
 </html>

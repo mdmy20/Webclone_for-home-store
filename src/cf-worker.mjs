@@ -1897,19 +1897,43 @@ async function handlePeachrAnalyze(rawUrl) {
 
   const html = await res.text();
 
-  const ogUrlMatch = html.match(/<meta\s+property=["']og:url["']\s+content=["'](.*?)["']/i);
-  if (ogUrlMatch) {
-    const parts = ogUrlMatch[1].split('/watch/');
-    if (parts.length > 1) {
-      targetId = parts[1].replace(/[^a-zA-Z0-9_-]/g, '');
+  // Extract og:image and exact-case RedGifs ID
+  const imgMatch = html.match(/<meta\s+property=["']og:image["']\s+content=["'](.*?)["']/i);
+  let redgifsId = null;
+  if (imgMatch) {
+    const rawImg = imgMatch[1].trim();
+    htmlPoster = decodeURIComponent(rawImg);
+    const rgMatch = htmlPoster.match(/media\.redgifs\.com\/([a-zA-Z0-9]+)-(?:poster|mobile|thumb)/i) ||
+                    htmlPoster.match(/media\.redgifs\.com\/([a-zA-Z0-9]+)\.(?:jpg|png|webp)/i);
+    if (rgMatch) {
+      redgifsId = rgMatch[1];
+      targetId = redgifsId; // Exact PascalCase ID preserves API lookup!
     }
   }
 
+  // Fallback targetId from og:url
+  if (!targetId) {
+    const ogUrlMatch = html.match(/<meta\s+property=["']og:url["']\s+content=["'](.*?)["']/i);
+    if (ogUrlMatch) {
+      const parts = ogUrlMatch[1].split('/watch/');
+      if (parts.length > 1) {
+        targetId = parts[1].replace(/[^a-zA-Z0-9_-]/g, '');
+      }
+    }
+  }
+
+  // Fallback targetId from URL path
   if (!targetId) {
     const matchWatch = u.pathname.match(/\/watch\/([a-zA-Z0-9_-]+)/);
     if (matchWatch) targetId = matchWatch[1];
   }
 
+  if (!targetId) {
+    const sMatch = u.pathname.match(/\/s\/([a-zA-Z0-9_-]+)/);
+    if (sMatch) targetId = sMatch[1];
+  }
+
+  // Extract meta description: Watch "Big Tits, Boobs, Tits" (by jennycosplay · 0:30 · Big Tits, Boobs, Tits)
   const descMatch = html.match(/<meta\s+name=["']description["']\s+content=["'](.*?)["']/i);
   if (descMatch) {
     const desc = descMatch[1].replace(/&quot;/g, '"');
@@ -1923,21 +1947,12 @@ async function handlePeachrAnalyze(rawUrl) {
     }
   }
 
+  // Extract title tag fallback
   if (!htmlTitle) {
     const tm = html.match(/<title>(.*?)<\/title>/i);
     if (tm) {
       htmlTitle = tm[1].replace(/\s*porn video\s*\|\s*Peachr/i, '').replace(/\s*\|\s*Peachr/i, '').trim();
     }
-  }
-
-  const imgMatch = html.match(/<meta\s+property=["']og:image["']\s+content=["'](.*?)["']/i);
-  if (imgMatch) {
-    htmlPoster = imgMatch[1].trim();
-  }
-
-  if (!targetId) {
-    const sMatch = u.pathname.match(/\/s\/([a-zA-Z0-9_-]+)/);
-    if (sMatch) targetId = sMatch[1];
   }
 
   let item = null;
@@ -1953,6 +1968,23 @@ async function handlePeachrAnalyze(rawUrl) {
         const json = await apiRes.json();
         item = json.item;
       }
+    } catch (_) {}
+  }
+
+  // Robust fallback: if API returned null, synthesize item from redgifsId
+  if (!item && redgifsId) {
+    item = {
+      id: redgifsId,
+      src: `https://media.redgifs.com/${redgifsId}.mp4`,
+      srcSd: `https://media.redgifs.com/${redgifsId}-mobile.mp4`,
+      image: `https://media.redgifs.com/${redgifsId}-poster.jpg`,
+      w: 1080,
+      h: 1440,
+      dur: htmlDuration || '0:30',
+      title: htmlTitle || 'Peachr Video',
+      rgUser: htmlAuthor || 'creator',
+    };
+  }
     } catch (_) {}
   }
 
@@ -2076,6 +2108,15 @@ async function handlePeachrAnalyze(rawUrl) {
       contentLength: 2486110,
       size: '2.4 MB',
     });
+  }
+
+  if (variants.length === 0) {
+    return errorResponse(
+      404,
+      'NO_MEDIA_FOUND',
+      'No media found',
+      'No playable video streams found for this Peachr link. Please verify that the URL points to an active video clip.'
+    );
   }
 
   const previewUrl = variants.length > 0 ? variants[0].streamUrl : '';
@@ -2371,6 +2412,15 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
   });
 
   const proxiedThumb = thumbnail ? `/api/v1/fetch/thumb?url=${encodeURIComponent(thumbnail)}&referer=${encodeURIComponent(sourceUrl)}` : '';
+  if (variants.length === 0) {
+    return errorResponse(
+      404,
+      'NO_MEDIA_FOUND',
+      'No media found',
+      'No playable video streams found for this Peachr link. Please verify that the URL points to an active video clip.'
+    );
+  }
+
   const previewUrl = variants.length > 0 ? variants[0].streamUrl : '';
 
   return jsonResponse(200, {

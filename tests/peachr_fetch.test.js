@@ -49,6 +49,11 @@ test('Downloader Fetch & Peachr.tv Production Suite', async t => {
     assert.ok(sdVariant, '480p variant should exist');
     assert.equal(sdVariant.format, 'mp4');
     assert.equal(sdVariant.quality, '480p');
+
+    // Also test direct watch URL
+    const watchResult = await analyzePeachr('https://peachr.tv/watch/soulfulchillyjaguarundi');
+    assert.equal(watchResult.status, 'success');
+    assert.ok(watchResult.data.variants.length >= 3, 'watch URL must resolve at least 3 variants');
   });
 
   await t.test('Downloader Fetch: Server API /api/v1/fetch/analyze & /api/v1/fetch/download', async () => {

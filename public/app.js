@@ -2512,9 +2512,32 @@
   function renderFetchResult(data, sourceUrl) {
     if (!els.fetchResultCard) return;
 
+    let variants = data.variants || [];
+    if (variants.length === 0 && data.detectedMedia && data.detectedMedia.length > 0) {
+      for (const item of data.detectedMedia) {
+        variants.push({
+          id: item.id,
+          quality: item.format || 'MP4',
+          label: `${item.format} (${item.formattedSize || item.kind})`,
+          format: (item.format || 'mp4').toLowerCase(),
+          url: item.url,
+          filename: item.filename || 'media.mp4',
+          size: item.formattedSize || '',
+        });
+      }
+    }
+
+    if (variants.length === 0) {
+      showFetchError('No playable or downloadable video streams found for this URL. Please verify the link is an active video clip.');
+      els.fetchResultCard.classList.add('hidden');
+      return;
+    }
+
     if (els.fetchVideoPlayer) {
-      const previewSrc = data.previewUrl || (data.variants && data.variants[0] && (data.variants[0].streamUrl || data.variants[0].url)) || '';
+      const previewSrc = data.previewUrl || (variants[0] && (variants[0].streamUrl || variants[0].url)) || '';
       if (previewSrc) {
+        els.fetchVideoPlayer.setAttribute('playsinline', 'true');
+        els.fetchVideoPlayer.setAttribute('webkit-playsinline', 'true');
         els.fetchVideoPlayer.src = previewSrc;
         const posterUrl = data.proxiedThumb || data.thumbnail || '';
         if (posterUrl) {
@@ -2522,6 +2545,8 @@
         }
         els.fetchVideoPlayer.load();
         if (els.fetchVideoWrapper) els.fetchVideoWrapper.style.display = 'block';
+      } else {
+        if (els.fetchVideoWrapper) els.fetchVideoWrapper.style.display = 'none';
       }
     }
 
@@ -2550,22 +2575,6 @@
 
     if (els.fetchVariantsContainer) {
       els.fetchVariantsContainer.innerHTML = '';
-      const variants = data.variants || [];
-
-      if (variants.length === 0 && data.detectedMedia) {
-        // Fallback for detected media list from browser sniffer
-        for (const item of data.detectedMedia) {
-          variants.push({
-            id: item.id,
-            quality: item.format || 'MP4',
-            label: `${item.format} (${item.formattedSize || item.kind})`,
-            format: (item.format || 'mp4').toLowerCase(),
-            url: item.url,
-            filename: item.filename || 'media.mp4',
-            size: item.formattedSize || ''
-          });
-        }
-      }
 
       for (const v of variants) {
         const itemEl = document.createElement('div');
@@ -2616,6 +2625,11 @@
     }
 
     els.fetchResultCard.classList.remove('hidden');
+    setTimeout(() => {
+      try {
+        els.fetchResultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (_) {}
+    }, 60);
   }
 
 
