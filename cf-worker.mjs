@@ -1,3 +1,4 @@
+import { connect } from 'cloudflare:sockets';
 /**
  * MDY (mdy.web.id) — Production Cloudflare Worker Edge Backend (`web-home-buy`)
  *
@@ -8,6 +9,130 @@
  *  - YouTube Video & Audio via AHM7 provider
  *  - Stateless signed stream & thumbnail proxy (`/api/download/stream/:token`, `/api/download/thumb/:token`)
  */
+
+
+/**
+ * Fetch an upstream resource via raw TLS socket to bypass Cloudflare Worker
+ * header injection (e.g. CF-Worker header that triggers 403 on overfetch.video / Nginx CDNs).
+ */
+async function fetchViaRawSocket(urlStr, options = {}) {
+  const target = new URL(urlStr);
+  const isHttps = target.protocol === 'https:';
+  const port = target.port ? parseInt(target.port, 10) : (isHttps ? 443 : 80);
+
+  const socket = connect(
+    { hostname: target.hostname, port },
+    isHttps ? { secureTransport: 'on' } : {}
+  );
+
+  const headers = options.headers || {};
+  const method = (options.method || 'GET').toUpperCase();
+  const pathAndQuery = `${target.pathname || '/'}${target.search || ''}`;
+
+  const requestLines = [
+    `${method} ${pathAndQuery} HTTP/1.1`,
+    `Host: ${target.hostname}`,
+    `User-Agent: ${headers['user-agent'] || headers['User-Agent'] || BROWSER_UA}`,
+    `Accept: ${headers['accept'] || headers['Accept'] || '*/*'}`,
+    `Connection: close`,
+  ];
+
+  const referer = headers['referer'] || headers['Referer'];
+  if (referer) {
+    requestLines.push(`Referer: ${referer}`);
+  }
+
+  const range = headers['range'] || headers['Range'];
+  if (range) {
+    requestLines.push(`Range: ${range}`);
+  }
+
+  requestLines.push('', '');
+
+  const writer = socket.writable.getWriter();
+  await writer.write(new TextEncoder().encode(requestLines.join('\r\n')));
+  writer.releaseLock();
+
+  const reader = socket.readable.getReader();
+  let buffer = new Uint8Array(0);
+  let headerEndIndex = -1;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+
+    const merged = new Uint8Array(buffer.length + value.length);
+    merged.set(buffer, 0);
+    merged.set(value, buffer.length);
+    buffer = merged;
+
+    for (let i = 0; i < buffer.length - 3; i++) {
+      if (buffer[i] === 13 && buffer[i + 1] === 10 && buffer[i + 2] === 13 && buffer[i + 3] === 10) {
+        headerEndIndex = i;
+        break;
+      }
+    }
+    if (headerEndIndex !== -1) break;
+  }
+
+  if (headerEndIndex === -1) {
+    reader.releaseLock();
+    throw new Error('Incomplete HTTP response from raw socket');
+  }
+
+  const rawHeaderBytes = buffer.subarray(0, headerEndIndex);
+  const leftoverBodyBytes = buffer.subarray(headerEndIndex + 4);
+  const headerText = new TextDecoder('iso-8859-1').decode(rawHeaderBytes);
+  const headerLines = headerText.split('\r\n');
+
+  const statusLine = headerLines[0] || '';
+  const statusMatch = statusLine.match(/HTTP\/[\d\.]+\s+(\d+)/i);
+  const statusCode = statusMatch ? parseInt(statusMatch[1], 10) : 200;
+
+  const respHeaders = new Headers();
+  for (let i = 1; i < headerLines.length; i++) {
+    const line = headerLines[i];
+    const colonIdx = line.indexOf(':');
+    if (colonIdx > 0) {
+      const k = line.slice(0, colonIdx).trim().toLowerCase();
+      const v = line.slice(colonIdx + 1).trim();
+      if (k !== 'connection' && k !== 'transfer-encoding') {
+        respHeaders.set(k, v);
+      }
+    }
+  }
+
+  const bodyStream = new ReadableStream({
+    start(controller) {
+      if (leftoverBodyBytes.length > 0) {
+        controller.enqueue(leftoverBodyBytes);
+      }
+    },
+    async pull(controller) {
+      try {
+        const { value, done } = await reader.read();
+        if (done) {
+          controller.close();
+          reader.releaseLock();
+        } else {
+          controller.enqueue(value);
+        }
+      } catch (err) {
+        controller.error(err);
+        reader.releaseLock();
+      }
+    },
+    cancel() {
+      reader.cancel();
+      reader.releaseLock();
+    }
+  });
+
+  return new Response(bodyStream, {
+    status: statusCode,
+    headers: respHeaders
+  });
+}
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -3214,27 +3339,68 @@ export default {
         let upstream = null;
         let lastErrStatus = 502;
 
-        for (const ref of candidateReferers) {
-          try {
-            const upstreamHeaders = {
-              'user-agent': BROWSER_UA,
-              'referer': ref,
-              'Referer': ref,
-              'origin': ref.endsWith('/') ? ref.slice(0, -1) : ref,
-              'accept': '*/*',
-            };
-            if (rangeHdr) upstreamHeaders['range'] = rangeHdr;
+        // Bypass CDNs that block Cloudflare Workers (like overfetch.video) via raw TLS socket
+        if (uParam.includes('overfetch.video')) {
+          for (const ref of candidateReferers) {
+            try {
+              const sRes = await fetchViaRawSocket(uParam, {
+                headers: {
+                  'referer': ref,
+                  'user-agent': BROWSER_UA,
+                  'accept': '*/*',
+                  ...(rangeHdr ? { 'range': rangeHdr } : {})
+                }
+              });
+              if (sRes.ok || sRes.status === 206) {
+                upstream = sRes;
+                break;
+              }
+            } catch (_) {}
+          }
+        }
 
-            const res = await fetch(uParam, {
-              headers: upstreamHeaders,
-            });
-            if (res.ok || res.status === 206) {
-              upstream = res;
-              break;
-            } else {
-              lastErrStatus = res.status;
-            }
-          } catch (_) {}
+        if (!upstream) {
+          for (const ref of candidateReferers) {
+            try {
+              const upstreamHeaders = {
+                'user-agent': BROWSER_UA,
+                'referer': ref,
+                'Referer': ref,
+                'origin': ref.endsWith('/') ? ref.slice(0, -1) : ref,
+                'accept': '*/*',
+              };
+              if (rangeHdr) upstreamHeaders['range'] = rangeHdr;
+
+              const res = await fetch(uParam, {
+                headers: upstreamHeaders,
+              });
+              if (res.ok || res.status === 206) {
+                upstream = res;
+                break;
+              } else {
+                lastErrStatus = res.status;
+              }
+            } catch (_) {}
+          }
+        }
+
+        if (!upstream) {
+          for (const ref of candidateReferers) {
+            try {
+              const sRes = await fetchViaRawSocket(uParam, {
+                headers: {
+                  'referer': ref,
+                  'user-agent': BROWSER_UA,
+                  'accept': '*/*',
+                  ...(rangeHdr ? { 'range': rangeHdr } : {})
+                }
+              });
+              if (sRes.ok || sRes.status === 206) {
+                upstream = sRes;
+                break;
+              }
+            } catch (_) {}
+          }
         }
 
         if (!upstream) {
@@ -3287,27 +3453,68 @@ export default {
         let upstream = null;
         let lastErrStatus = 502;
 
-        for (const ref of candidateReferers) {
-          try {
-            const upstreamHeaders = {
-              'user-agent': BROWSER_UA,
-              'referer': ref,
-              'Referer': ref,
-              'origin': ref.endsWith('/') ? ref.slice(0, -1) : ref,
-              'accept': '*/*',
-            };
-            if (rangeHdr) upstreamHeaders['range'] = rangeHdr;
+        // Bypass CDNs that block Cloudflare Workers (like overfetch.video) via raw TLS socket
+        if (uParam.includes('overfetch.video')) {
+          for (const ref of candidateReferers) {
+            try {
+              const sRes = await fetchViaRawSocket(uParam, {
+                headers: {
+                  'referer': ref,
+                  'user-agent': BROWSER_UA,
+                  'accept': '*/*',
+                  ...(rangeHdr ? { 'range': rangeHdr } : {})
+                }
+              });
+              if (sRes.ok || sRes.status === 206) {
+                upstream = sRes;
+                break;
+              }
+            } catch (_) {}
+          }
+        }
 
-            const res = await fetch(uParam, {
-              headers: upstreamHeaders,
-            });
-            if (res.ok || res.status === 206) {
-              upstream = res;
-              break;
-            } else {
-              lastErrStatus = res.status;
-            }
-          } catch (_) {}
+        if (!upstream) {
+          for (const ref of candidateReferers) {
+            try {
+              const upstreamHeaders = {
+                'user-agent': BROWSER_UA,
+                'referer': ref,
+                'Referer': ref,
+                'origin': ref.endsWith('/') ? ref.slice(0, -1) : ref,
+                'accept': '*/*',
+              };
+              if (rangeHdr) upstreamHeaders['range'] = rangeHdr;
+
+              const res = await fetch(uParam, {
+                headers: upstreamHeaders,
+              });
+              if (res.ok || res.status === 206) {
+                upstream = res;
+                break;
+              } else {
+                lastErrStatus = res.status;
+              }
+            } catch (_) {}
+          }
+        }
+
+        if (!upstream) {
+          for (const ref of candidateReferers) {
+            try {
+              const sRes = await fetchViaRawSocket(uParam, {
+                headers: {
+                  'referer': ref,
+                  'user-agent': BROWSER_UA,
+                  'accept': '*/*',
+                  ...(rangeHdr ? { 'range': rangeHdr } : {})
+                }
+              });
+              if (sRes.ok || sRes.status === 206) {
+                upstream = sRes;
+                break;
+              }
+            } catch (_) {}
+          }
         }
 
         if (!upstream) {
