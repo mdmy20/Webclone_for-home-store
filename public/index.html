@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#080a0f" />
   <meta name="google-adsense-account" content="ca-pub-6711078190397912">
   <title>Tiksavegram - Media Downloader</title>
-  <link rel="stylesheet" href="/styles.css?v=20261105-fixv3" />
+  <link rel="stylesheet" href="/styles.css?v=20261105-v4" />
   <!-- Google AdSense Policy-Compliant Script -->
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6711078190397912"
      crossorigin="anonymous"></script>
@@ -72,11 +72,6 @@
             <span class="nav-label-desktop">Downloader Fetch</span>
             <span class="nav-label-mobile">Fetch</span>
             <span class="badge-new-pill">NEW</span>
-          </button>
-          <button type="button" class="nav-link" data-view="redgifs" id="navRedgifs">
-            <span class="nav-label-desktop">RedGifs Pack</span>
-            <span class="nav-label-mobile">RedGifs</span>
-            <span class="badge-new-pill" style="background: linear-gradient(135deg, #ef4444, #f97316);">PACK</span>
           </button>
           <button type="button" class="nav-link" data-view="history" id="navHistory">
             <span>History</span>
@@ -781,98 +776,7 @@
         </div>
       </section>
 
-      
-      <!-- REDGIFS CREATOR PACK VIEW (Dedicated Pack Downloader) -->
-      <section class="view-section hidden" id="viewRedgifs" aria-labelledby="redgifsHeading">
-        <div class="hero-block glass-main-card">
-          <div class="glass-specular-ray" aria-hidden="true"></div>
-          <div style="display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px;">
-            <h1 class="hero-title" id="redgifsHeading" style="margin: 0;">RedGifs Pack</h1>
-            <span class="badge-new-pill" style="background: linear-gradient(135deg, #ef4444, #f97316);">CREATOR</span>
-          </div>
-          <p class="hero-subtitle">Batch download video clip packs by RedGifs user / creator.</p>
 
-          <form class="url-form" id="redgifsPackForm" novalidate style="margin-top: 20px;">
-            <div class="url-input-group">
-              <input
-                type="text"
-                id="redgifsUserInput"
-                class="url-input"
-                placeholder="Enter RedGifs username or link (e.g. https://www.redgifs.com/users/jennycosplay or jennycosplay)"
-                autocomplete="off"
-                spellcheck="false"
-                required
-              />
-              <button type="submit" class="btn-primary fetch-submit-btn" id="redgifsSubmitBtn">
-                <span class="btn-text">Analyze Pack</span>
-                <span class="btn-spinner hidden" id="redgifsSubmitSpinner" aria-hidden="true"></span>
-              </button>
-            </div>
-            <div style="display: flex; gap: 12px; margin-top: 12px; flex-wrap: wrap; justify-content: center;">
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <label for="redgifsCountSelect" style="font-size: 0.78rem; color: var(--color-text-secondary); font-weight: 600;">COUNT:</label>
-                <select id="redgifsCountSelect" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 4px 10px; color: #fff; font-size: 0.8rem;">
-                  <option value="10">10 clips</option>
-                  <option value="25" selected>25 clips</option>
-                  <option value="50">50 clips</option>
-                  <option value="100">100 clips</option>
-                </select>
-              </div>
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <label for="redgifsOrderSelect" style="font-size: 0.78rem; color: var(--color-text-secondary); font-weight: 600;">ORDER:</label>
-                <select id="redgifsOrderSelect" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 4px 10px; color: #fff; font-size: 0.8rem;">
-                  <option value="new" selected>Newest First</option>
-                  <option value="best">Best / Trending</option>
-                  <option value="views">Most Viewed</option>
-                </select>
-              </div>
-            </div>
-            <div class="form-error hidden" id="redgifsFormError" role="alert" style="margin-top: 8px;"></div>
-          </form>
-
-          <!-- Loading Skeleton -->
-          <div class="fetch-loading hidden" id="redgifsLoadingBox" style="text-align: center; padding: 28px 16px;">
-            <div class="spinner-liquid" style="margin: 0 auto 12px auto;"></div>
-            <p style="font-size: 0.95rem; color: var(--color-text-secondary); margin: 0;">Scanning creator clips and resolving video streams...</p>
-          </div>
-
-          <!-- Creator Result Card -->
-          <div class="fetch-result-card hidden" id="redgifsResultCard" style="margin-top: 24px; text-align: left; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 22px; backdrop-filter: blur(20px);">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);">
-              <div>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <span style="background: linear-gradient(135deg, #ef4444, #f97316); color: #fff; font-size: 0.75rem; font-weight: 800; padding: 3px 9px; border-radius: 9999px;">REDGIFS</span>
-                  <h3 id="redgifsCreatorName" style="margin: 0; font-size: 1.25rem; font-weight: 700; color: #fff;">@username</h3>
-                </div>
-                <p id="redgifsClipsCount" style="margin: 4px 0 0 0; font-size: 0.82rem; color: var(--color-text-secondary);">Showing clips</p>
-              </div>
-            </div>
-
-            <!-- Clips Grid -->
-            <div id="redgifsGridContainer" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px;">
-              <!-- Cards rendered dynamically -->
-            </div>
-          </div>
-
-          <!-- GOOGLE ADSENSE RESPONSIVE SLOT (RedGifs Pack) -->
-          <div class="ads-wrapper" style="margin: 36px auto 16px auto; width: 100%; max-width: 728px; text-align: center;">
-            <div style="font-size: 0.65rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--color-text-secondary); opacity: 0.55; margin-bottom: 8px;">
-              Advertisement
-            </div>
-            <div class="ads-slot-container" style="min-height: 90px; width: 100%; border-radius: 12px; background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.12); display: flex; align-items: center; justify-content: center; overflow: hidden;">
-              <ins class="adsbygoogle"
-                   style="display:block; width:100%; min-height:90px;"
-                   data-ad-client="ca-pub-6711078190397912"
-                   data-ad-slot="XXXXXXXXXX"
-                   data-ad-format="auto"
-                   data-full-width-responsive="true"></ins>
-              <script>
-                   (adsbygoogle = window.adsbygoogle || []).push({});
-              </script>
-            </div>
-          </div>
-        </div>
-      </section>
 
       <!-- HISTORY VIEW -->
       <section class="view-section hidden" id="viewHistory" aria-labelledby="historyHeading">
@@ -1028,6 +932,6 @@
     </aside>
   </div>
 
-  <script src="/app.js?v=20261105-fixv3" defer></script>
+  <script src="/app.js?v=20261105-v4" defer></script>
 </body>
 </html>
