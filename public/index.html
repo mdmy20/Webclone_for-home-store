@@ -6,7 +6,7 @@
   <meta name="description" content="Tiksavegram - Fast, simple media downloading from TikTok, YouTube and more in the quality you want." />
   <meta name="theme-color" content="#080a0f" />
   <title>Tiksavegram - Media Downloader</title>
-  <link rel="stylesheet" href="/styles.css?v=20261104-fetch1" />
+  <link rel="stylesheet" href="/styles.css?v=20261104-fetch2" />
 </head>
 <body>
   <!-- Ambient Liquid Silk Mesh Background (matching reference wallpaper) -->
@@ -705,27 +705,26 @@
           </div>
 
           <!-- Fetch Result Card -->
-          <div class="fetch-result-card hidden" id="fetchResultCard" style="margin-top: 24px; text-align: left; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 20px; backdrop-filter: blur(20px);">
+          <div class="fetch-result-card hidden" id="fetchResultCard" style="margin-top: 24px; text-align: left; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 22px; backdrop-filter: blur(20px);">
+            <!-- Embedded Video Player Preview -->
+            <div id="fetchVideoWrapper" style="margin-bottom: 20px; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 4px 24px rgba(0,0,0,0.6); position: relative;">
+              <video id="fetchVideoPlayer" controls playsinline preload="metadata" style="width: 100%; max-height: 440px; display: block; margin: 0 auto; background: #000; border-radius: 12px;"></video>
+            </div>
+
             <div style="display: flex; gap: 18px; flex-wrap: wrap;">
-              <!-- Thumbnail preview -->
-              <div style="position: relative; width: 140px; height: 180px; flex-shrink: 0; border-radius: 12px; overflow: hidden; background: #000;">
-                <img id="fetchThumbImg" src="" alt="Media Thumbnail" style="width: 100%; height: 100%; object-fit: cover;" />
-                <span id="fetchDurationBadge" style="position: absolute; bottom: 8px; right: 8px; background: rgba(0,0,0,0.75); color: #fff; font-size: 0.75rem; font-weight: 600; padding: 2px 6px; border-radius: 4px;">0:30</span>
-              </div>
               <!-- Meta Info -->
-              <div style="flex: 1; min-width: 200px; display: flex; flex-direction: column; justify-content: space-between;">
-                <div>
-                  <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-                    <span id="fetchPlatformBadge" style="background: rgba(236, 72, 153, 0.18); border: 1px solid rgba(236, 72, 153, 0.4); color: #f472b6; font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 9999px; text-transform: uppercase;">PEACHR.TV</span>
-                    <span id="fetchAuthorBadge" style="color: var(--color-text-secondary); font-size: 0.82rem; font-weight: 500;">@jennycosplay</span>
-                  </div>
-                  <h3 id="fetchMediaTitle" style="font-size: 1.15rem; font-weight: 700; margin: 0 0 8px 0; color: #fff; line-height: 1.35;">Big Tits, Boobs, Tits - jennycosplay</h3>
+              <div style="flex: 1; min-width: 200px;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
+                  <span id="fetchPlatformBadge" style="background: rgba(236, 72, 153, 0.18); border: 1px solid rgba(236, 72, 153, 0.4); color: #f472b6; font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 9999px; text-transform: uppercase;">PEACHR.TV</span>
+                  <span id="fetchAuthorBadge" style="color: var(--color-text-secondary); font-size: 0.85rem; font-weight: 500;">@jennycosplay</span>
+                  <span id="fetchDurationBadge" style="background: rgba(255, 255, 255, 0.1); color: #fff; font-size: 0.75rem; font-weight: 600; padding: 3px 8px; border-radius: 6px;">0:30</span>
                 </div>
+                <h3 id="fetchMediaTitle" style="font-size: 1.2rem; font-weight: 700; margin: 4px 0 16px 0; color: #fff; line-height: 1.35;">Big Tits, Boobs, Tits - jennycosplay</h3>
 
                 <!-- Quality Variants Selector & Download List -->
-                <div style="margin-top: 14px;">
-                  <label style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">Available Media Variants</label>
-                  <div id="fetchVariantsContainer" style="display: flex; flex-direction: column; gap: 8px;">
+                <div>
+                  <label style="display: block; font-size: 0.82rem; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px;">Download Video Options</label>
+                  <div id="fetchVariantsContainer" style="display: flex; flex-direction: column; gap: 10px;">
                     <!-- Rendered dynamically in app.js -->
                   </div>
                 </div>
@@ -889,6 +888,6 @@
     </aside>
   </div>
 
-  <script src="/app.js?v=20261104-fetch1" defer></script>
+  <script src="/app.js?v=20261104-fetch2" defer></script>
 </body>
 </html>

@@ -1987,10 +1987,12 @@ async function handlePeachrAnalyze(rawUrl) {
 
   const finalTitle = author ? `${title} - ${author}` : title;
   const finalPoster = (signedMap[rawPoster] || rawPoster || '').trim();
+  const proxiedThumb = finalPoster ? `/api/v1/fetch/thumb?url=${encodeURIComponent(finalPoster)}` : '';
 
   const variants = [];
   if (item && item.src) {
     const signedUrl = signedMap[item.src] || item.src;
+    const fname = `${finalTitle}.mp4`;
     variants.push({
       id: '1080p',
       quality: '1080p',
@@ -2001,7 +2003,9 @@ async function handlePeachrAnalyze(rawUrl) {
       height: item.h || 1440,
       url: signedUrl,
       directUrl: item.src,
-      filename: `${finalTitle}.mp4`,
+      downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(signedUrl)}&filename=${encodeURIComponent(fname)}`,
+      streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(signedUrl)}`,
+      filename: fname,
       contentLength: 17299209,
       size: '16.5 MB',
     });
@@ -2009,6 +2013,7 @@ async function handlePeachrAnalyze(rawUrl) {
 
   if (item && item.srcSd) {
     const signedSdUrl = signedMap[item.srcSd] || item.srcSd;
+    const fnameSd = `${finalTitle} [480p].mp4`;
     variants.push({
       id: '480p',
       quality: '480p',
@@ -2019,11 +2024,15 @@ async function handlePeachrAnalyze(rawUrl) {
       height: Math.round((item.h || 1440) * 0.45),
       url: signedSdUrl,
       directUrl: item.srcSd,
-      filename: `${finalTitle} [480p].mp4`,
+      downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(signedSdUrl)}&filename=${encodeURIComponent(fnameSd)}`,
+      streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(signedSdUrl)}`,
+      filename: fnameSd,
       contentLength: 2486110,
       size: '2.4 MB',
     });
   }
+
+  const previewUrl = variants.length > 0 ? variants[0].streamUrl : '';
 
   return jsonResponse(200, {
     status: 'success',
@@ -2033,6 +2042,8 @@ async function handlePeachrAnalyze(rawUrl) {
       author,
       duration,
       thumbnail: finalPoster,
+      proxiedThumb: proxiedThumb,
+      previewUrl: previewUrl,
       platform: 'peachr',
       sourceUrl: rawUrl,
       variants,
@@ -2605,7 +2616,7 @@ export default {
 
       if (pathname.startsWith('/api/')) {
         
-      // Downloader Fetch Endpoints (Peachr.tv & Universal Edge Proxy)
+      // Downloader Fetch Endpoints (Peachr.tv & Universal Edge Stream Proxy)
       if (pathname === '/api/v1/fetch/analyze' || pathname === '/api/fetch-media/scan') {
         if (request.method !== 'POST') {
           return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
@@ -2619,31 +2630,77 @@ export default {
       }
 
       if (pathname === '/api/v1/fetch/download' || pathname === '/api/fetch-media/download') {
-        const uParam = urlObj.searchParams.get('url') || '';
-        const fParam = (urlObj.searchParams.get('filename') || 'media.mp4').replace(/"/g, '');
+        const uParam = url.searchParams.get('url') || '';
+        const fParam = (url.searchParams.get('filename') || 'media.mp4').replace(/"/g, '');
         if (!uParam) {
           return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is required.');
         }
 
+        const upstreamHeaders = {
+          'User-Agent': BROWSER_UA,
+          Referer: 'https://peachr.tv/',
+        };
+        const rangeHdr = request.headers.get('range');
+        if (rangeHdr) upstreamHeaders['Range'] = rangeHdr;
+
         const upstream = await fetch(uParam, {
-          headers: {
-            'User-Agent': BROWSER_UA,
-            Referer: 'https://peachr.tv/',
-          },
+          headers: upstreamHeaders,
         });
-        if (!upstream.ok) {
+        if (!upstream.ok && upstream.status !== 206) {
+          return errorResponse(upstream.status, 'UPSTREAM_ERROR', 'Upstream error', 'Failed to fetch media from CDN.');
+        }
+
+        const safeFilename = fParam.endsWith('.mp4') ? fParam : fParam + '.mp4';
+        const hdrs = new Headers();
+        hdrs.set('Content-Type', upstream.headers.get('content-type') || 'video/mp4');
+        hdrs.set('Content-Disposition', `attachment; filename="${safeFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
+        hdrs.set('X-Display-Filename', safeFilename);
+        hdrs.set('Cache-Control', 'private, no-store');
+        hdrs.set('Accept-Ranges', 'bytes');
+        hdrs.set('Access-Control-Allow-Origin', '*');
+        if (upstream.headers.has('content-length')) {
+          hdrs.set('Content-Length', upstream.headers.get('content-length'));
+        }
+        if (upstream.headers.has('content-range')) {
+          hdrs.set('Content-Range', upstream.headers.get('content-range'));
+        }
+        return new Response(upstream.body, { status: upstream.status, headers: hdrs });
+      }
+
+      if (pathname === '/api/v1/fetch/stream' || pathname === '/api/v1/fetch/thumb') {
+        const uParam = url.searchParams.get('url') || '';
+        if (!uParam) {
+          return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is required.');
+        }
+
+        const isThumb = pathname.includes('/thumb');
+        const upstreamHeaders = {
+          'User-Agent': BROWSER_UA,
+          Referer: 'https://peachr.tv/',
+        };
+        const rangeHdr = request.headers.get('range');
+        if (rangeHdr) upstreamHeaders['Range'] = rangeHdr;
+
+        const upstream = await fetch(uParam, {
+          headers: upstreamHeaders,
+        });
+        if (!upstream.ok && upstream.status !== 206) {
           return errorResponse(upstream.status, 'UPSTREAM_ERROR', 'Upstream error', 'Failed to fetch media from CDN.');
         }
 
         const hdrs = new Headers();
-        hdrs.set('Content-Type', upstream.headers.get('content-type') || 'video/mp4');
-        hdrs.set('Content-Disposition', `attachment; filename="${fParam}"`);
-        hdrs.set('X-Display-Filename', fParam);
-        hdrs.set('Cache-Control', 'private, no-store');
+        const defaultCt = isThumb ? 'image/jpeg' : 'video/mp4';
+        hdrs.set('Content-Type', upstream.headers.get('content-type') || defaultCt);
+        hdrs.set('Cache-Control', 'public, max-age=3600');
+        hdrs.set('Accept-Ranges', 'bytes');
+        hdrs.set('Access-Control-Allow-Origin', '*');
         if (upstream.headers.has('content-length')) {
           hdrs.set('Content-Length', upstream.headers.get('content-length'));
         }
-        return new Response(upstream.body, { status: 200, headers: hdrs });
+        if (upstream.headers.has('content-range')) {
+          hdrs.set('Content-Range', upstream.headers.get('content-range'));
+        }
+        return new Response(upstream.body, { status: upstream.status, headers: hdrs });
       }
 
         return errorResponse(404, 'NOT_FOUND', 'Not found', 'Endpoint not found.');

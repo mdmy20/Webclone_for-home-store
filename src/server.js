@@ -1440,6 +1440,48 @@ function createAppServer(options = {}) {
         return res.end(dlResult.buffer);
       }
 
+      if (pathname === '/api/v1/fetch/stream' || pathname === '/api/v1/fetch/thumb') {
+        const mediaUrl = parsedUrl ? parsedUrl.searchParams.get('url') : '';
+        if (!mediaUrl) throw new AppError('INVALID_URL', 'Media URL is required.');
+
+        let refererUrl = parsedUrl ? parsedUrl.searchParams.get('referer') : '';
+        if (!refererUrl && (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com'))) {
+          refererUrl = 'https://peachr.tv/';
+        }
+
+        const isThumb = pathname.includes('/thumb');
+        const headers = {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
+          Referer: refererUrl,
+        };
+        if (req.headers.range) {
+          headers['Range'] = req.headers.range;
+        }
+
+        const upstreamRes = await fetch(mediaUrl, { headers });
+        if (!upstreamRes.ok && upstreamRes.status !== 206) {
+          throw new AppError('UPSTREAM_ERROR', `Upstream returned ${upstreamRes.status}`);
+        }
+
+        res.statusCode = upstreamRes.status;
+        const ct = upstreamRes.headers.get('content-type') || (isThumb ? 'image/jpeg' : 'video/mp4');
+        res.setHeader('Content-Type', ct);
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        if (upstreamRes.headers.has('content-length')) {
+          res.setHeader('Content-Length', upstreamRes.headers.get('content-length'));
+        }
+        if (upstreamRes.headers.has('content-range')) {
+          res.setHeader('Content-Range', upstreamRes.headers.get('content-range'));
+        }
+
+        if (req.method === 'HEAD') return res.end();
+
+        return Readable.fromWeb(upstreamRes.body).pipe(res);
+      }
+
       if (pathname === '/api/account-pack/analyze' || pathname === '/api/account/analyze') {
         if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
         return await handleAccountAnalyze(req, res, clientHash);

@@ -76,6 +76,8 @@
     fetchAuthorBadge: document.getElementById('fetchAuthorBadge'),
     fetchMediaTitle: document.getElementById('fetchMediaTitle'),
     fetchVariantsContainer: document.getElementById('fetchVariantsContainer'),
+    fetchVideoPlayer: document.getElementById('fetchVideoPlayer'),
+    fetchVideoWrapper: document.getElementById('fetchVideoWrapper'),
     navHistory: document.getElementById('navHistory'),
     navSettings: document.getElementById('navSettings'),
     historyCountBadge: document.getElementById('historyCountBadge'),
@@ -2465,6 +2467,9 @@
     }
 
     showFetchError('');
+    if (els.fetchVideoPlayer) {
+      try { els.fetchVideoPlayer.pause(); els.fetchVideoPlayer.removeAttribute('src'); } catch (_) {}
+    }
     if (els.fetchSubmitSpinner) els.fetchSubmitSpinner.classList.remove('hidden');
     if (els.fetchLoadingBox) els.fetchLoadingBox.classList.remove('hidden');
     if (els.fetchResultCard) els.fetchResultCard.classList.add('hidden');
@@ -2507,27 +2512,35 @@
   function renderFetchResult(data, sourceUrl) {
     if (!els.fetchResultCard) return;
 
-    if (els.fetchThumbImg) {
-      els.fetchThumbImg.src = data.thumbnail || data.screenshot || '/favicon.ico';
-      els.fetchThumbImg.style.display = data.thumbnail ? 'block' : 'none';
+    if (els.fetchVideoPlayer) {
+      const previewSrc = data.previewUrl || (data.variants && data.variants[0] && (data.variants[0].streamUrl || data.variants[0].url)) || '';
+      if (previewSrc) {
+        els.fetchVideoPlayer.src = previewSrc;
+        const posterUrl = data.proxiedThumb || data.thumbnail || '';
+        if (posterUrl) {
+          els.fetchVideoPlayer.poster = posterUrl;
+        }
+        els.fetchVideoPlayer.load();
+        if (els.fetchVideoWrapper) els.fetchVideoWrapper.style.display = 'block';
+      }
     }
 
     if (els.fetchDurationBadge) {
       if (data.duration) {
         els.fetchDurationBadge.textContent = data.duration;
-        els.fetchDurationBadge.style.display = 'block';
+        els.fetchDurationBadge.style.display = 'inline-block';
       } else {
         els.fetchDurationBadge.style.display = 'none';
       }
     }
 
     if (els.fetchPlatformBadge) {
-      els.fetchPlatformBadge.textContent = (data.platform || 'UNIVERSAL').toUpperCase();
+      els.fetchPlatformBadge.textContent = (data.platform || 'PEACHR.TV').toUpperCase();
     }
 
     if (els.fetchAuthorBadge) {
       els.fetchAuthorBadge.textContent = data.author ? '@' + data.author : '';
-      els.fetchAuthorBadge.style.display = data.author ? 'inline' : 'none';
+      els.fetchAuthorBadge.style.display = data.author ? 'inline-block' : 'none';
     }
 
     if (els.fetchMediaTitle) {
@@ -2560,24 +2573,25 @@
         const infoLeft = document.createElement('div');
         infoLeft.innerHTML = `
           <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="background: rgba(236,72,153,0.15); border: 1px solid rgba(236,72,153,0.35); color: #ec4899; font-weight: 700; font-size: 0.75rem; padding: 2px 6px; border-radius: 4px;">${v.quality || 'MP4'}</span>
-            <span style="font-size: 0.88rem; font-weight: 600; color: #fff;">${v.label || v.quality || 'Standard Video'}</span>
+            <span style="background: rgba(236,72,153,0.18); border: 1px solid rgba(236,72,153,0.4); color: #ec4899; font-weight: 700; font-size: 0.75rem; padding: 2px 7px; border-radius: 4px;">${v.quality || 'MP4'}</span>
+            <span style="font-size: 0.92rem; font-weight: 600; color: #fff;">${v.label || v.quality || 'Standard Video'}</span>
           </div>
-          <div style="font-size: 0.78rem; color: var(--color-text-secondary); margin-top: 3px;">
+          <div style="font-size: 0.8rem; color: rgba(255,255,255,0.65); margin-top: 4px;">
             ${v.size ? v.size + ' • ' : ''}${v.width && v.height ? v.width + 'x' + v.height + ' • ' : ''}${(v.format || 'mp4').toUpperCase()}
           </div>
         `;
 
         const dlBtn = document.createElement('a');
         dlBtn.className = 'btn-primary';
-        dlBtn.style.padding = '8px 16px';
+        dlBtn.style.padding = '8px 18px';
         dlBtn.style.fontSize = '0.85rem';
         dlBtn.style.textDecoration = 'none';
         dlBtn.style.display = 'inline-flex';
         dlBtn.style.alignItems = 'center';
         dlBtn.style.gap = '6px';
+        dlBtn.style.cursor = 'pointer';
         
-        const dlUrl = `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(v.filename || 'media.mp4')}&referer=${encodeURIComponent(sourceUrl)}`;
+        const dlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(v.filename || 'media.mp4')}&referer=${encodeURIComponent(sourceUrl)}`;
         dlBtn.href = dlUrl;
         dlBtn.setAttribute('download', v.filename || 'media.mp4');
         dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Download`;

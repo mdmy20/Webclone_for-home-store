@@ -173,6 +173,7 @@ async function analyzePeachr(rawUrl) {
 
   if (item && item.src) {
     const signedUrl = signedMap[item.src] || item.src;
+    const fname = `${finalTitle}.mp4`;
     variants.push({
       id: '1080p',
       quality: '1080p',
@@ -183,12 +184,15 @@ async function analyzePeachr(rawUrl) {
       height: item.h || 1440,
       url: signedUrl,
       directUrl: item.src,
-      filename: `${finalTitle}.mp4`
+      downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(signedUrl)}&filename=${encodeURIComponent(fname)}`,
+      streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(signedUrl)}`,
+      filename: fname
     });
   }
 
   if (item && item.srcSd) {
     const signedSdUrl = signedMap[item.srcSd] || item.srcSd;
+    const fnameSd = `${finalTitle} [480p].mp4`;
     variants.push({
       id: '480p',
       quality: '480p',
@@ -199,7 +203,9 @@ async function analyzePeachr(rawUrl) {
       height: Math.round((item.h || 1440) * 0.45),
       url: signedSdUrl,
       directUrl: item.srcSd,
-      filename: `${finalTitle} [480p].mp4`
+      downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(signedSdUrl)}&filename=${encodeURIComponent(fnameSd)}`,
+      streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(signedSdUrl)}`,
+      filename: fnameSd
     });
   }
 
@@ -220,6 +226,9 @@ async function analyzePeachr(rawUrl) {
     } catch (_) {}
   }
 
+  const proxiedThumb = finalPoster ? `/api/v1/fetch/thumb?url=${encodeURIComponent(finalPoster)}` : '';
+  const previewUrl = variants.length > 0 ? variants[0].streamUrl : '';
+
   const result = {
     status: 'success',
     data: {
@@ -228,6 +237,8 @@ async function analyzePeachr(rawUrl) {
       author: author,
       duration: duration,
       thumbnail: finalPoster,
+      proxiedThumb: proxiedThumb,
+      previewUrl: previewUrl,
       platform: 'peachr',
       sourceUrl: rawUrl,
       variants: variants
