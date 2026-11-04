@@ -3731,8 +3731,24 @@ export default {
     }
 
     try {
+      const host = url.hostname.toLowerCase();
+      if (host.startsWith('www.')) {
+        return Response.redirect(`https://${host.replace(/^www\./, '')}${pathname}${url.search}`, 301);
+      }
+
       if (pathname === '/ads.txt') {
         return new Response('google.com, pub-6711078190397912, DIRECT, f08c47fec0942fa0\n', {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+            'Access-Control-Allow-Origin': '*',
+          },
+        });
+      }
+
+      if (pathname === '/robots.txt') {
+        return new Response('User-agent: *\nAllow: /\n\nUser-agent: Mediapartners-Google\nAllow: /\n\nUser-agent: Googlebot\nAllow: /\n', {
           status: 200,
           headers: {
             'Content-Type': 'text/plain; charset=utf-8',
