@@ -19,6 +19,11 @@
  *  Storage:  downloads/@<channel>/<random8>.<ext>
  */
 
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const config = require('../../config');
 const { DownloaderProvider } = require('../interface');
 const {
   generateRandomId8,
@@ -288,6 +293,8 @@ class YouTubeProvider extends DownloaderProvider {
             username: channel,
             mediaKind: 'video',
             quality: tierKey,
+            sourceUrl: rawUrl,
+            targetHeight: height,
           });
           tierMap.set(tierKey, {
             id: tierKey,
@@ -313,6 +320,7 @@ class YouTubeProvider extends DownloaderProvider {
             username: channel,
             mediaKind: 'video',
             quality: 'sd',
+            sourceUrl: rawUrl,
           });
           tierMap.set('sd', {
             id: 'sd',
@@ -356,6 +364,7 @@ class YouTubeProvider extends DownloaderProvider {
         quality: 'mp3',
         targetFormat: 'mp3',
         targetBitrate: 320,
+        sourceUrl: rawUrl,
       });
 
       for (const af of audioFormats) {
@@ -367,6 +376,7 @@ class YouTubeProvider extends DownloaderProvider {
             quality: af.format,
             targetFormat: af.format,
             targetBitrate: br,
+            sourceUrl: rawUrl,
           });
           audioOptions.push({
             format: af.format,
@@ -595,6 +605,146 @@ class YouTubeProvider extends DownloaderProvider {
     } catch (_) {
       return null;
     }
+  }
+
+  async downloadMediaFile(youtubeUrl, requestedQuality = 'auto', requestedFormat = 'mp4') {
+    const tools = detectToolchain();
+    if (!tools.ytDlp) {
+      const err = new Error('yt-dlp is not available on this server environment.');
+      err.code = 'TOOLING_UNAVAILABLE';
+      err.status = 503;
+      throw err;
+    }
+
+    const q = String(requestedQuality || '').toLowerCase().trim();
+    const isAudio = q === 'mp3' || q === 'audio' || requestedFormat === 'mp3';
+    const ext = isAudio ? 'mp3' : 'mp4';
+    const randomId = crypto.randomBytes(4).toString('hex');
+    const tempDir = path.join(config.storagePath || os.tmpdir(), 'tmp');
+    if (!fs.existsSync(tempDir)) {
+      try { fs.mkdirSync(tempDir, { recursive: true }); } catch (_) {}
+    }
+    const tempFile = path.join(tempDir, `yt_${Date.now()}_${randomId}.${ext}`);
+
+    let formatExpr;
+    if (isAudio) {
+      formatExpr = 'bestaudio/best';
+    } else if (q === '4k' || q === '2160p') {
+      formatExpr = 'bestvideo[height<=2160]+bestaudio/best[height<=2160]/best';
+    } else if (q === '2k' || q === '1440p') {
+      formatExpr = 'bestvideo[height<=1440]+bestaudio/best[height<=1440]/best';
+    } else if (q === '1080p' || q === 'fhd') {
+      formatExpr = 'bestvideo[height<=1080]+bestaudio/best[height<=1080]/best';
+    } else if (q === '720p' || q === 'hd') {
+      formatExpr = 'bestvideo[height<=720]+bestaudio/best[height<=720]/best';
+    } else if (q === '480p') {
+      formatExpr = 'bestvideo[height<=480]+bestaudio/best[height<=480]/best';
+    } else if (q === '360p' || q === 'sd') {
+      formatExpr = 'bestvideo[height<=360]+bestaudio/best[height<=360]/best';
+    } else {
+      formatExpr = 'bestvideo+bestaudio/best';
+    }
+
+    const args = [
+      ...(tools.ytDlp.baseArgs || []),
+      '--force-ipv4',
+      '--no-playlist',
+      '--no-warnings',
+      '--socket-timeout',
+      '20',
+      '--max-filesize',
+      String(config.maxFileSize || 100 * 1024 * 1024),
+    ];
+
+    if (tools.ffmpeg) {
+      args.push('--ffmpeg-location', tools.ffmpeg.cmd);
+    }
+
+    if (isAudio) {
+      args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0', '-o', tempFile, '--', youtubeUrl);
+    } else {
+      args.push('-f', formatExpr, '--merge-output-format', 'mp4', '-o', tempFile, '--', youtubeUrl);
+    }
+
+    const res = await runProcess(tools.ytDlp.cmd, args, { timeoutMs: 60_000 });
+    if (res.code !== 0 || !fs.existsSync(tempFile)) {
+      logger.error('youtube_download_process_failed', {
+        code: res.code,
+        stderr: res.stderr ? res.stderr.slice(0, 400) : '',
+      });
+      const err = new Error('Failed to download YouTube media stream.');
+      err.code = 'PROVIDER_ERROR';
+      err.status = 502;
+      throw err;
+    }
+
+    const stat = fs.statSync(tempFile);
+    return {
+      filePath: tempFile,
+      extension: ext,
+      contentType: isAudio ? 'audio/mpeg' : 'video/mp4',
+      size: stat.size,
+    };
+  }
+
+  async prepareStreamEntry(streamEntry) {
+    if (!streamEntry || streamEntry._prepared) return;
+    if (streamEntry.sourceUrl) {
+      try {
+        const dl = await this.downloadMediaFile(
+          streamEntry.sourceUrl,
+          streamEntry.quality,
+          streamEntry.targetFormat || (streamEntry.mediaKind === 'audio' ? 'mp3' : 'mp4')
+        );
+        if (dl && dl.filePath) {
+          streamEntry.localFilePath = dl.filePath;
+          streamEntry.targetFormat = dl.extension;
+          streamEntry._prepared = true;
+        }
+      } catch (err) {
+        logger.warn('youtube_prepare_stream_entry_failed', { error: err.message });
+      }
+    }
+  }
+
+  resolveStreamTokenForRequest(extractedData, requestedQuality) {
+    if (!extractedData) return null;
+    const reqQ = String(requestedQuality || '').toLowerCase().trim();
+
+    const extractTokenFromProxyUrl = proxyUrl => {
+      if (!proxyUrl || typeof proxyUrl !== 'string') return null;
+      const m = proxyUrl.match(/\/api\/download\/stream\/([A-Za-z0-9_-]+)/);
+      return m ? m[1] : null;
+    };
+
+    if (reqQ === 'mp3' || reqQ === 'audio') {
+      const url = extractedData.audio?.url || extractedData.downloads?.mp3;
+      return extractTokenFromProxyUrl(url);
+    }
+
+    if (Array.isArray(extractedData.qualities) && extractedData.qualities.length > 0) {
+      if (reqQ && reqQ !== 'auto') {
+        const match = extractedData.qualities.find(
+          q => q.id === reqQ || q.quality === reqQ || (q.label && q.label.toLowerCase().includes(reqQ))
+        );
+        if (match && match.url) {
+          return extractTokenFromProxyUrl(match.url);
+        }
+      }
+      const def = extractedData.qualities.find(q => q.id === extractedData.defaultQuality) || extractedData.qualities[0];
+      if (def && def.url) {
+        return extractTokenFromProxyUrl(def.url);
+      }
+    }
+
+    if (extractedData.downloads?.hd) {
+      return extractTokenFromProxyUrl(extractedData.downloads.hd);
+    }
+    if (extractedData.downloads?.normal) {
+      return extractTokenFromProxyUrl(extractedData.downloads.normal);
+    }
+
+    return null;
   }
 }
 

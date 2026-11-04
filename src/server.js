@@ -42,6 +42,7 @@ const {
 const { accountProvider: defaultAccountProvider } = require('./providers/account');
 const { instagramProvider: defaultInstagramProvider } = require('./providers/instagram');
 const { youtubeProvider: defaultYoutubeProvider } = require('./providers/youtube');
+const { fetchMediaService } = require('./providers/fetch_media');
 const { AHM7Provider } = require('./providers/ahm7');
 const { Readable } = require('node:stream');
 
@@ -387,6 +388,39 @@ function createAppServer(options = {}) {
    * custom filename `mdy.web.id/<username>/<random8>.<extension>` and chunked streaming.
    */
   async function streamSavetikProxyMedia(req, res, streamEntry) {
+    if (streamEntry && streamEntry.localFilePath && fs.existsSync(streamEntry.localFilePath)) {
+      const stat = fs.statSync(streamEntry.localFilePath);
+      const totalBytes = stat.size;
+      const fileInfo = buildCustomFilename(streamEntry.username || '@youtube', streamEntry.targetFormat || 'mp4');
+      const mimeType = streamEntry.mediaKind === 'audio' ? 'audio/mpeg' : 'video/mp4';
+
+      res.statusCode = 200;
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${fileInfo.displayFilename}"`
+      );
+      res.setHeader('X-Display-Filename', fileInfo.displayFilename);
+      res.setHeader('X-Filesystem-Filename', fileInfo.filesystemFilename || fileInfo.fallbackFilename);
+      res.setHeader('X-Fallback-Filename', fileInfo.fallbackFilename);
+      res.setHeader('X-Storage-Key', fileInfo.storageKey);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Length', String(totalBytes));
+
+      const fileStream = fs.createReadStream(streamEntry.localFilePath);
+      fileStream.pipe(res);
+      const cleanup = () => {
+        try {
+          if (fs.existsSync(streamEntry.localFilePath)) {
+            fs.unlinkSync(streamEntry.localFilePath);
+          }
+        } catch (_) {}
+      };
+      res.on('finish', cleanup);
+      res.on('close', cleanup);
+      return;
+    }
+
     if (!streamEntry || !isAllowedUpstreamMediaUrl(streamEntry.targetUrl)) {
       throw new AppError('PROVIDER_ERROR', 'Unable to process this TikTok URL right now.');
     }
@@ -794,6 +828,9 @@ function createAppServer(options = {}) {
     }
     if (activeInstagramProvider && typeof activeInstagramProvider.prepareStreamEntry === 'function') {
       await activeInstagramProvider.prepareStreamEntry(streamEntry);
+    }
+    if (activeYoutubeProvider && typeof activeYoutubeProvider.prepareStreamEntry === 'function') {
+      await activeYoutubeProvider.prepareStreamEntry(streamEntry);
     }
     return await streamSavetikProxyMedia(req, res, streamEntry);
   }
@@ -1333,6 +1370,50 @@ function createAppServer(options = {}) {
         if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
         const body = await readJsonBody(req);
         return await handleSavetikPhotoZipDownload(res, body.url);
+      }
+
+      if (pathname === '/api/fetch-media/scan') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        const rl = rateLimiter.check(`fetch_media:${clientHash}`, { max: 15, windowMs: 60_000 });
+        if (!rl.allowed) {
+          res.setHeader('Retry-After', String(rl.retryAfterSec));
+          throw new AppError('RATE_LIMITED');
+        }
+        const body = await readJsonBody(req);
+        const scanRes = await fetchMediaService.scanUrl(body.url);
+        return sendJson(res, 200, scanRes);
+      }
+
+      if (pathname === '/api/fetch-media/download') {
+        let mediaUrl = '';
+        let refererUrl = '';
+        let targetFilename = '';
+
+        if (req.method === 'POST') {
+          const body = await readJsonBody(req);
+          mediaUrl = body.url;
+          refererUrl = body.referer;
+          targetFilename = body.filename;
+        } else if (req.method === 'GET') {
+          mediaUrl = urlObj.searchParams.get('url');
+          refererUrl = urlObj.searchParams.get('referer');
+          targetFilename = urlObj.searchParams.get('filename');
+        } else {
+          throw new AppError('METHOD_NOT_ALLOWED');
+        }
+
+        if (!mediaUrl) {
+          throw new AppError('INVALID_URL', 'Media URL is required.');
+        }
+
+        const dlResult = await fetchMediaService.downloadMediaStream(mediaUrl, refererUrl, targetFilename);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', dlResult.contentType || 'application/octet-stream');
+        res.setHeader('Content-Disposition', `attachment; filename="${dlResult.filename}"`);
+        res.setHeader('X-Display-Filename', dlResult.filename);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('Content-Length', String(dlResult.buffer.length));
+        return res.end(dlResult.buffer);
       }
 
       if (pathname === '/api/account-pack/analyze' || pathname === '/api/account/analyze') {

@@ -2083,7 +2083,7 @@ export default {
             400,
             'INVALID_USERNAME',
             'Invalid Username',
-            'Masukkan username TikTok yang valid (contoh: @carlafayyy atau https://www.tiktok.com/@carlafayyy).'
+            'Masukkan username TikTok yang valid (contoh: @username atau https://www.tiktok.com/@username).'
           );
         }
         const mediaType = String(body.mediaType || body.type || 'all').toLowerCase();

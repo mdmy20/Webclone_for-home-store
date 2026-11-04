@@ -71,7 +71,7 @@ const ERROR_CATALOG = {
   INVALID_USERNAME: {
     status: 400,
     title: 'Invalid Username',
-    message: 'Masukkan username TikTok yang valid (contoh: @carlafayyy atau https://www.tiktok.com/@carlafayyy).',
+    message: 'Masukkan username TikTok yang valid (contoh: @username atau https://www.tiktok.com/@username).',
   },
   ACCOUNT_NOT_FOUND: {
     status: 404,

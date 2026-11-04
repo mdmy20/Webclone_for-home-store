@@ -1,7 +1,7 @@
 {
   "name": "tiksavegram",
   "version": "1.0.0",
-  "description": "Tiksavegram \u2014 Production Media Downloader (yt-dlp separated from SaveTik)",
+  "description": "Tiksavegram — Production Media Downloader (yt-dlp separated from SaveTik)",
   "private": true,
   "type": "commonjs",
   "engines": {
@@ -10,16 +10,18 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "worker": "node src/worker.js",
     "worker:youtube": "node src/worker/youtube.worker.js",
     "worker:tiktok": "node src/worker/tiktok.worker.js",
     "cleanup": "node src/cleanup.js",
     "lint": "node scripts/lint.js",
-    "build": "node scripts/build-check.js"
+    "build": "node scripts/build-check.js",
+    "test": "node --test tests/photo_preview_live.test.js tests/savetik.test.js tests/tiksavegram.test.js tests/instagram_youtube.test.js tests/fetch_media.test.js"
   },
   "dependencies": {
-    "better-sqlite3": "^9.0.0"
+    "puppeteer-core": "^25.16.0"
   },
   "devDependencies": {
-    "wrangler": "^4.20.0"
+    "wrangler": "^4.156.0"
   }
 }

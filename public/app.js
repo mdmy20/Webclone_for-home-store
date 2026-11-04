@@ -118,6 +118,22 @@
     ttLastFilename: document.getElementById('ttLastFilename'),
     ttLastStorageKey: document.getElementById('ttLastStorageKey'),
 
+    otherWorkspace: document.getElementById('otherWorkspace'),
+    fetchMediaForm: document.getElementById('fetchMediaForm'),
+    fetchMediaUrlInput: document.getElementById('fetchMediaUrlInput'),
+    fetchMediaSubmitBtn: document.getElementById('fetchMediaSubmitBtn'),
+    fetchMediaBtnLabel: document.getElementById('fetchMediaBtnLabel'),
+    fetchMediaSpinner: document.getElementById('fetchMediaSpinner'),
+    fetchMediaError: document.getElementById('fetchMediaError'),
+    fetchScanStatus: document.getElementById('fetchScanStatus'),
+    fetchResultsWrap: document.getElementById('fetchResultsWrap'),
+    fetchPreviewWrap: document.getElementById('fetchPreviewWrap'),
+    fetchPreviewImg: document.getElementById('fetchPreviewImg'),
+    fetchResultCount: document.getElementById('fetchResultCount'),
+    fetchPageTitleDisplay: document.getElementById('fetchPageTitleDisplay'),
+    fetchPageUrlDisplay: document.getElementById('fetchPageUrlDisplay'),
+    fetchMediaList: document.getElementById('fetchMediaList'),
+
     mediaWorkspace: document.getElementById('mediaWorkspace'),
     mediaThumbImg: document.getElementById('mediaThumbImg'),
     mediaThumbFallback: document.getElementById('mediaThumbFallback'),
@@ -322,6 +338,7 @@
     els.mediaWorkspace.classList.add('hidden');
     els.jobProgressSection.classList.add('hidden');
     els.downloadReadySection.classList.add('hidden');
+    if (els.otherWorkspace) els.otherWorkspace.classList.add('hidden');
   }
 
   const FRIENDLY_ERRORS = {
@@ -388,6 +405,12 @@
         title: 'Invalid URL',
         message: 'Please enter a valid media URL.',
       });
+      return;
+    }
+
+    if (state.platform === 'other') {
+      if (els.fetchMediaUrlInput) els.fetchMediaUrlInput.value = rawUrl;
+      handleFetchMediaScan(rawUrl);
       return;
     }
 
@@ -468,9 +491,10 @@
     els.ttDownloadStatusBanner.classList.add('hidden');
 
     const isInsta = data.platform === 'instagram';
-    els.ttPlatformLabel.textContent = isInsta ? '● Instagram' : '● TikTok';
-    els.ttUsernameDisplay.textContent = `@${(data.username || (isInsta ? 'instagram' : 'tiktok_user')).replace(/^@/, '')}`;
-    els.ttTitleDisplay.textContent = data.title || (isInsta ? 'Instagram Media' : 'TikTok Media');
+    const isYt = data.platform === 'youtube';
+    els.ttPlatformLabel.textContent = isYt ? '● YouTube' : isInsta ? '● Instagram' : '● TikTok';
+    els.ttUsernameDisplay.textContent = `@${(data.username || (isYt ? 'youtube' : isInsta ? 'instagram' : 'tiktok_user')).replace(/^@/, '')}`;
+    els.ttTitleDisplay.textContent = data.title || (isYt ? 'YouTube Video' : isInsta ? 'Instagram Media' : 'TikTok Media');
     els.ttFoundBadge.textContent =
       data.type === 'carousel'
         ? 'Carousel found'
@@ -894,10 +918,11 @@
       els.ttLastStorageKey.textContent = storageKey;
 
       const isCurrentInsta = state.tiktokData && state.tiktokData.platform === 'instagram';
+      const isCurrentYt = state.tiktokData && state.tiktokData.platform === 'youtube';
       addHistoryEntry({
-        jobId: `${isCurrentInsta ? 'ig' : 'tt'}_${Date.now()}`,
+        jobId: `${isCurrentYt ? 'yt' : isCurrentInsta ? 'ig' : 'tt'}_${Date.now()}`,
         title: `@${state.tiktokData.username} — ${customFilename}`,
-        source: isCurrentInsta ? { id: 'instagram', name: 'Instagram' } : { id: 'tiktok', name: 'TikTok' },
+        source: isCurrentYt ? { id: 'youtube', name: 'YouTube' } : isCurrentInsta ? { id: 'instagram', name: 'Instagram' } : { id: 'tiktok', name: 'TikTok' },
         url: state.currentUrl,
         format: customFilename.split('.').pop().toUpperCase(),
         quality: String(quality).toUpperCase(),
@@ -1386,6 +1411,164 @@
     }
     const dict = I18N[state.settings.language] || I18N.en;
     els.urlInput.placeholder = dict.inputPlaceholder || 'Paste your link here...';
+
+    if (platform === 'other') {
+      if (els.otherWorkspace) els.otherWorkspace.classList.remove('hidden');
+    } else {
+      if (els.otherWorkspace) els.otherWorkspace.classList.add('hidden');
+    }
+  }
+
+  async function handleFetchMediaScan(rawTargetUrl) {
+    const url = (rawTargetUrl || (els.fetchMediaUrlInput && els.fetchMediaUrlInput.value) || els.urlInput.value || '').trim();
+    if (!url) {
+      if (els.fetchMediaError) {
+        els.fetchMediaError.textContent = 'Please enter a webpage URL to sniff media.';
+        els.fetchMediaError.classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (els.fetchMediaUrlInput) els.fetchMediaUrlInput.value = url;
+    if (els.fetchMediaError) els.fetchMediaError.classList.add('hidden');
+    if (els.fetchScanStatus) els.fetchScanStatus.classList.remove('hidden');
+    if (els.fetchResultsWrap) els.fetchResultsWrap.classList.add('hidden');
+    if (els.fetchMediaSubmitBtn) els.fetchMediaSubmitBtn.disabled = true;
+    if (els.fetchMediaSpinner) els.fetchMediaSpinner.classList.remove('hidden');
+
+    try {
+      const res = await fetch('/api/fetch-media/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data || !data.success) {
+        throw new Error((data && data.message) || 'Failed to sniff media from this webpage.');
+      }
+
+      renderFetchMediaResults(data);
+    } catch (err) {
+      if (els.fetchMediaError) {
+        els.fetchMediaError.textContent = err.message || 'Error scanning webpage resources.';
+        els.fetchMediaError.classList.remove('hidden');
+      }
+    } finally {
+      if (els.fetchScanStatus) els.fetchScanStatus.classList.add('hidden');
+      if (els.fetchMediaSubmitBtn) els.fetchMediaSubmitBtn.disabled = false;
+      if (els.fetchMediaSpinner) els.fetchMediaSpinner.classList.add('hidden');
+    }
+  }
+
+  function renderFetchMediaResults(data) {
+    if (!els.fetchResultsWrap) return;
+    els.fetchResultsWrap.classList.remove('hidden');
+
+    if (data.screenshot && els.fetchPreviewImg && els.fetchPreviewWrap) {
+      els.fetchPreviewImg.src = data.screenshot;
+      els.fetchPreviewWrap.classList.remove('hidden');
+    } else if (els.fetchPreviewWrap) {
+      els.fetchPreviewWrap.classList.add('hidden');
+    }
+
+    if (els.fetchPageTitleDisplay) els.fetchPageTitleDisplay.textContent = data.pageTitle || 'Webpage';
+    if (els.fetchPageUrlDisplay) els.fetchPageUrlDisplay.textContent = data.pageUrl || '';
+    if (els.fetchResultCount) {
+      const c = data.count || (data.detectedMedia && data.detectedMedia.length) || 0;
+      els.fetchResultCount.textContent = `${c} resource${c === 1 ? '' : 's'} detected`;
+    }
+
+    if (els.fetchMediaList) {
+      els.fetchMediaList.innerHTML = '';
+      const items = Array.isArray(data.detectedMedia) ? data.detectedMedia : [];
+      if (items.length === 0) {
+        els.fetchMediaList.innerHTML = '<p style="color:var(--text-secondary);font-size:0.88rem;padding:12px;">No active media streams or direct video/audio elements detected on this page.</p>';
+        return;
+      }
+
+      items.forEach(item => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px 16px;gap:12px;';
+
+        const left = document.createElement('div');
+        left.style.cssText = 'display:flex;align-items:center;gap:12px;min-width:0;flex:1;';
+
+        const badge = document.createElement('span');
+        badge.className = 'option-badge';
+        const isHls = item.kind === 'hls' || item.format === 'M3U8';
+        const isAud = item.kind === 'audio' || item.format === 'MP3' || item.format === 'M4A';
+        const badgeColor = isHls ? 'rgba(234,179,8,0.2)' : isAud ? 'rgba(168,85,247,0.2)' : 'rgba(56,189,248,0.2)';
+        const badgeBorder = isHls ? 'rgba(234,179,8,0.5)' : isAud ? 'rgba(168,85,247,0.5)' : 'rgba(56,189,248,0.5)';
+        const textColor = isHls ? '#eab308' : isAud ? '#a855f7' : '#38bdf8';
+        badge.style.cssText = `font-weight:700;background:${badgeColor};color:${textColor};border:1px solid ${badgeBorder};padding:4px 8px;border-radius:6px;font-size:0.75rem;`;
+        badge.textContent = item.format || (isHls ? 'HLS' : 'MP4');
+        left.appendChild(badge);
+
+        const info = document.createElement('div');
+        info.style.cssText = 'min-width:0;flex:1;';
+
+        const name = document.createElement('div');
+        name.style.cssText = 'font-weight:600;font-size:0.9rem;color:var(--text-primary);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;';
+        name.textContent = item.filename || 'media.mp4';
+        info.appendChild(name);
+
+        const meta = document.createElement('div');
+        meta.style.cssText = 'font-size:0.75rem;color:var(--text-secondary);display:flex;gap:8px;';
+        const domSpan = document.createElement('span');
+        domSpan.textContent = item.sourceDomain || '';
+        meta.appendChild(domSpan);
+
+        if (item.formattedSize) {
+          const sep = document.createElement('span');
+          sep.textContent = '•';
+          const sizeSpan = document.createElement('span');
+          sizeSpan.textContent = item.formattedSize;
+          meta.appendChild(sep);
+          meta.appendChild(sizeSpan);
+        } else if (isHls) {
+          const sep = document.createElement('span');
+          sep.textContent = '•';
+          const hlsSpan = document.createElement('span');
+          hlsSpan.textContent = 'HLS / Remux to MP4';
+          meta.appendChild(sep);
+          meta.appendChild(hlsSpan);
+        }
+        info.appendChild(meta);
+        left.appendChild(info);
+        row.appendChild(left);
+
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'btn-primary';
+        dlBtn.style.cssText = 'padding:6px 14px;font-size:0.82rem;border-radius:8px;white-space:nowrap;';
+        dlBtn.textContent = isHls ? 'Download (MP4)' : 'Download';
+
+        dlBtn.addEventListener('click', async () => {
+          dlBtn.disabled = true;
+          const origText = dlBtn.textContent;
+          dlBtn.textContent = 'Downloading...';
+          try {
+            const dlUrl = `/api/fetch-media/download?url=${encodeURIComponent(item.url)}&referer=${encodeURIComponent(data.pageUrl)}&filename=${encodeURIComponent(item.filename)}`;
+            const link = document.createElement('a');
+            link.href = dlUrl;
+            link.download = item.filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+          } catch (_) {
+            dlBtn.textContent = 'Failed';
+          } finally {
+            setTimeout(() => {
+              dlBtn.disabled = false;
+              dlBtn.textContent = origText;
+            }, 3000);
+          }
+        });
+
+        row.appendChild(dlBtn);
+        els.fetchMediaList.appendChild(row);
+      });
+    }
   }
 
   if (platformPicker) {
@@ -1410,6 +1593,13 @@
       state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light';
       saveSettings();
       applySettingsToDocument();
+    });
+  }
+
+  if (els.fetchMediaForm) {
+    els.fetchMediaForm.addEventListener('submit', e => {
+      e.preventDefault();
+      handleFetchMediaScan();
     });
   }
 
@@ -2100,7 +2290,7 @@
 
       const username = (accountUsernameInput && accountUsernameInput.value.trim()) || '';
       if (!username) {
-        showAccountError('Masukkan username TikTok (contoh: @carlafayyy atau @odreyyysss).');
+        showAccountError('Masukkan username TikTok (contoh: @username atau https://www.tiktok.com/@username).');
         return;
       }
 
