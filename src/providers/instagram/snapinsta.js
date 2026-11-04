@@ -152,41 +152,62 @@ function parseSnapInstaHtml(html, rawUrl) {
 }
 
 async function extractSnapInsta(rawUrl, timeoutMs = 25_000) {
-  const form = new URLSearchParams({
-    q: rawUrl,
-    scope: 'home',
-    lang: 'id',
-  });
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch('https://snapinsta.lc/process', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-        'User-Agent': SNAPINSTA_UA,
-        Referer: 'https://snapinsta.lc/',
-        Origin: 'https://snapinsta.lc',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      body: form.toString(),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      const err = new Error(`SnapInsta HTTP ${response.status}`);
-      err.code = 'PROVIDER_ERROR';
-      err.status = response.status >= 500 ? 502 : 404;
-      throw err;
+  let candidates = [rawUrl];
+  const shortcodeMatch = String(rawUrl || '').match(/(?:p|reel|reels)\/([a-zA-Z0-9_-]{5,30})/i);
+  if (shortcodeMatch) {
+    const sc = shortcodeMatch[1];
+    const canonical = `https://www.instagram.com/p/${sc}/`;
+    if (!candidates.includes(canonical)) {
+      candidates.push(canonical);
     }
-
-    const html = await response.text();
-    return parseSnapInstaHtml(html, rawUrl);
-  } finally {
-    clearTimeout(timer);
   }
+
+  let lastErr = null;
+  for (const targetUrl of candidates) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) {
+        await new Promise(r => setTimeout(r, 900));
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+      try {
+        const form = new URLSearchParams({
+          q: targetUrl,
+          scope: 'home',
+          lang: 'id',
+        });
+
+        const response = await fetch('https://snapinsta.lc/process', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            'User-Agent': SNAPINSTA_UA,
+            Referer: 'https://snapinsta.lc/',
+            Origin: 'https://snapinsta.lc',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          body: form.toString(),
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          const err = new Error(`SnapInsta HTTP ${response.status}`);
+          err.code = 'PROVIDER_ERROR';
+          err.status = response.status >= 500 ? 502 : 404;
+          throw err;
+        }
+
+        const html = await response.text();
+        return parseSnapInstaHtml(html, rawUrl);
+      } catch (err) {
+        lastErr = err;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+  throw lastErr || new Error('SnapInsta extraction failed');
 }
 
 async function createMediaJob(collection, kind, index = 0, timeoutMs = 15_000) {

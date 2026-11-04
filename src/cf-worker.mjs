@@ -703,24 +703,47 @@ function parseEdgeSnapInstaHtml(html, rawUrl) {
 }
 
 async function fetchEdgeSnapInsta(rawUrl) {
-  const form = new URLSearchParams({ q: rawUrl, scope: 'home', lang: 'id' });
-  const res = await fetch('https://snapinsta.lc/process', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      'User-Agent': BROWSER_UA,
-      Referer: 'https://snapinsta.lc/',
-      Origin: 'https://snapinsta.lc',
-      'X-Requested-With': 'XMLHttpRequest',
-    },
-    body: form.toString(),
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) {
-    throw new Error(`SnapInsta HTTP ${res.status}`);
+  let candidates = [rawUrl];
+  const shortcodeMatch = String(rawUrl || '').match(/(?:p|reel|reels)\/([a-zA-Z0-9_-]{5,30})/i);
+  if (shortcodeMatch) {
+    const sc = shortcodeMatch[1];
+    const canonical = `https://www.instagram.com/p/${sc}/`;
+    if (!candidates.includes(canonical)) {
+      candidates.push(canonical);
+    }
   }
-  const html = await res.text();
-  return parseEdgeSnapInstaHtml(html, rawUrl);
+
+  let lastErr = null;
+  for (const targetUrl of candidates) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) {
+        await new Promise(r => setTimeout(r, 900));
+      }
+      try {
+        const form = new URLSearchParams({ q: targetUrl, scope: 'home', lang: 'id' });
+        const res = await fetch('https://snapinsta.lc/process', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            'User-Agent': BROWSER_UA,
+            Referer: 'https://snapinsta.lc/',
+            Origin: 'https://snapinsta.lc',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          body: form.toString(),
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!res.ok) {
+          throw new Error(`SnapInsta HTTP ${res.status}`);
+        }
+        const html = await res.text();
+        return parseEdgeSnapInstaHtml(html, rawUrl);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+  }
+  throw lastErr || new Error('SnapInsta extraction failed');
 }
 
 async function fetchEdgeSnapInstaJob(collection, kind, index = 0) {
