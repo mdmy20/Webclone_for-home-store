@@ -2459,13 +2459,33 @@ async function handleJwplyrAnalyze(url) {
     } catch (_) {}
   }
 
+  // If Cloudflare WAF blocked streamPageUrl, bypass via raw socket
+  if (!streamHtml || !streamHtml.includes('.mp4')) {
+    try {
+      const sRes = await fetchViaRawSocket(streamPageUrl, {
+        headers: {
+          'user-agent': BROWSER_UA,
+          'referer': iframeUrl,
+          'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        }
+      });
+      if (sRes && (sRes.ok || sRes.status === 200)) {
+        const rawText = await sRes.text();
+        if (rawText.includes('.mp4') || rawText.includes('overfetch.video')) {
+          streamHtml = rawText;
+        }
+      }
+    } catch (_) {}
+  }
+
   let videoUrl = '';
   if (streamHtml) {
     const sourceMatch =
-      streamHtml.match(/<source\s+src=["']([^"']+)["']/i) ||
+      streamHtml.match(/<source\s+[^>]*src=["']([^"']+)["']/i) ||
+      streamHtml.match(/<video[^>]*src=["']([^"']+)["']/i) ||
       streamHtml.match(/https?:\/\/[^\s"'<>]+\.mp4[^\s"'<>]*/i);
     if (sourceMatch) {
-      videoUrl = sourceMatch[1] || sourceMatch[0];
+      videoUrl = (sourceMatch[1] || sourceMatch[0]).replace(/&amp;/g, '&');
     }
   }
 
@@ -3226,7 +3246,7 @@ async function handleRedgifsUserPack(rawInput, count = 40, order = 'new') {
 }
 
 async function handleRedgifsAnalyze(rawUrl) {
-  const clipId = extractRedgifsClipId(rawUrl);
+  let clipId = extractRedgifsClipId(rawUrl);
   if (!clipId) {
     const username = extractRedgifsUsername(rawUrl);
     if (username) {
@@ -3256,27 +3276,47 @@ async function handleRedgifsAnalyze(rawUrl) {
   const token = await getRedgifsToken();
   let gif = null;
   if (token) {
-    try {
-      const gRes = await fetch(`https://api.redgifs.com/v2/gifs/${encodeURIComponent(clipId.toLowerCase())}`, {
-        headers: {
-          'User-Agent': BROWSER_UA,
-          'Authorization': `Bearer ${token}`,
-        },
-      });
-      if (gRes.ok) {
-        const gData = await gRes.json();
-        gif = gData.gif;
-      }
-    } catch (_) {}
+    const candidateIds = [clipId.toLowerCase()];
+    // If the ID has an accidental trailing character (like 'anotherweeferretm' -> 'anotherweeferret')
+    if (clipId.length > 5) {
+      candidateIds.push(clipId.toLowerCase().slice(0, -1));
+    }
+    if (clipId !== clipId.toLowerCase()) {
+      candidateIds.push(clipId);
+    }
+
+    for (const cid of candidateIds) {
+      try {
+        const gRes = await fetch(`https://api.redgifs.com/v2/gifs/${encodeURIComponent(cid)}`, {
+          headers: {
+            'User-Agent': BROWSER_UA,
+            'Authorization': `Bearer ${token}`,
+          },
+        });
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          if (gData && gData.gif) {
+            gif = gData.gif;
+            clipId = cid;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
   }
 
-  const hdUrl = (gif && gif.urls && gif.urls.hd) || `https://media.redgifs.com/${clipId}.mp4`;
-  const sdUrl = (gif && gif.urls && gif.urls.sd) || `https://media.redgifs.com/${clipId}-mobile.mp4`;
-  const poster = (gif && gif.urls && (gif.urls.poster || gif.urls.thumbnail)) || `https://media.redgifs.com/${clipId}-poster.jpg`;
-  const author = (gif && gif.userName) || 'creator';
-  const durSec = (gif && Number(gif.duration)) || 0;
+  if (!gif) {
+    return errorResponse(404, 'NOT_FOUND', 'Not found', 'RedGifs clip was not found or is no longer available. Please verify the URL.');
+  }
+
+  const hdUrl = (gif.urls && (gif.urls.hd || gif.urls.sd)) || `https://media.redgifs.com/${clipId}.mp4`;
+  const sdUrl = (gif.urls && (gif.urls.sd || gif.urls.hd)) || `https://media.redgifs.com/${clipId}-mobile.mp4`;
+  const poster = (gif.urls && (gif.urls.poster || gif.urls.thumbnail)) || `https://media.redgifs.com/${clipId}-poster.jpg`;
+  const author = gif.userName || 'creator';
+  const durSec = Number(gif.duration) || 0;
   const duration = durSec > 0 ? `${Math.floor(durSec / 60)}:${String(Math.round(durSec % 60)).padStart(2, '0')}` : '0:30';
-  const title = `RedGifs ${clipId} - ${author}`;
+  const displayId = gif.id || clipId;
+  const title = `@${author} - RedGifs ${displayId}`;
 
   return buildStandardFetchResult({
     title,
@@ -3286,7 +3326,7 @@ async function handleRedgifsAnalyze(rawUrl) {
     platform: 'redgifs',
     sourceUrl: rawUrl,
     sources: [
-      { url: hdUrl, quality: 'Original', label: 'Original Quality (HD Master)', format: 'mp4' },
+      { url: hdUrl, quality: 'Original', label: `Original HD (${gif.width || 1080}x${gif.height || 1920})`, format: 'mp4' },
       { url: hdUrl, quality: '1080p', label: 'MP4 1080p (High Definition)', format: 'mp4' },
       { url: sdUrl, quality: '480p', label: 'MP4 480p (Standard Definition)', format: 'mp4' },
     ],
@@ -3336,8 +3376,13 @@ async function handlePimpbunnyAnalyze(rawUrl) {
     } catch (_) {}
   }
 
-  if (!html) {
-    return errorResponse((pageRes && pageRes.status) || 502, 'PROVIDER_ERROR', 'PimpBunny Error', 'PimpBunny webpage could not be loaded.');
+  if (!html || html.includes('bunny-shield') || html.includes('data-pow')) {
+    return errorResponse(
+      403,
+      'PROTECTED_RESOURCE',
+      'Protection Challenge Active',
+      'PimpBunny is currently protected by Bunny.net Shield anti-bot challenge (Under Attack Mode). If you have the direct video stream URL, paste it into Fetch Media directly.'
+    );
   }
   const finalUrl = pageRes.url || rawUrl;
 
@@ -4268,7 +4313,9 @@ export default {
         let upstreamReferer = url.searchParams.get('referer') || '';
         if (uParam.includes('overfetch.video') || uParam.includes('jwplyr.com')) {
           upstreamReferer = 'https://jwplyr.com/';
-        } else if (uParam.includes('peachr.tv') || uParam.includes('redgifs.com')) {
+        } else if (uParam.includes('redgifs.com')) {
+          upstreamReferer = 'https://www.redgifs.com/';
+        } else if (uParam.includes('peachr.tv')) {
           upstreamReferer = 'https://peachr.tv/';
         } else if (uParam.includes('pimpbunny.com')) {
           upstreamReferer = 'https://pimpbunny.com/';
@@ -4282,6 +4329,8 @@ export default {
         const candidateReferers = [
           upstreamReferer,
           '',
+          'https://www.redgifs.com/',
+          'https://redgifs.com/',
           'https://pimpbunny.com/',
           'https://jwplyr.com/',
           'https://vidoy.com/',
@@ -4397,7 +4446,9 @@ export default {
         let upstreamReferer = url.searchParams.get('referer') || '';
         if (uParam.includes('overfetch.video') || uParam.includes('jwplyr.com')) {
           upstreamReferer = 'https://jwplyr.com/';
-        } else if (uParam.includes('peachr.tv') || uParam.includes('redgifs.com')) {
+        } else if (uParam.includes('redgifs.com')) {
+          upstreamReferer = 'https://www.redgifs.com/';
+        } else if (uParam.includes('peachr.tv')) {
           upstreamReferer = 'https://peachr.tv/';
         } else if (!upstreamReferer) {
           try {
@@ -4409,8 +4460,11 @@ export default {
         const isThumb = pathname.includes('/thumb');
         const candidateReferers = [
           upstreamReferer,
+          'https://www.redgifs.com/',
+          'https://redgifs.com/',
           'https://jwplyr.com/',
           'https://vidoy.com/',
+          '',
         ];
 
         const rangeHdr = request.headers.get('range');
