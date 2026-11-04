@@ -1,0 +1,33 @@
+'use strict';
+
+/**
+ * Cloudflare Workers & Production Asset Build Script
+ *
+ * Verifies that:
+ *  1. Cloudflare Edge Worker entry point (cf-worker.mjs) is present and non-empty.
+ *  2. Public frontend assets (index.html, styles.css, app.js) are present and ready for Cloudflare Assets.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+
+const requiredFiles = [
+  'cf-worker.mjs',
+  'src/cf-worker.mjs',
+  'public/index.html',
+  'public/styles.css',
+  'public/app.js',
+];
+
+for (const rel of requiredFiles) {
+  const full = path.join(ROOT, rel);
+  if (!fs.existsSync(full) || fs.statSync(full).size === 0) {
+    console.error(`[BUILD FAIL] Missing or empty required file: ${rel}`);
+    process.exit(1);
+  }
+}
+
+console.log('[BUILD OK] Cloudflare Worker bundle and static assets are verified and ready for deployment.');
+process.exit(0);

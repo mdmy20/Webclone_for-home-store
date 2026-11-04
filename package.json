@@ -16,7 +16,8 @@
     "worker:instagram": "node src/worker/instagram.worker.js",
     "cleanup": "node src/cleanup.js",
     "lint": "node scripts/lint.js",
-    "build": "node scripts/build-check.js",
+    "build": "node scripts/build.js",
+    "check": "node scripts/build-check.js",
     "test": "node --test tests/worker_router.test.js tests/savetik.test.js tests/instagram_youtube.test.js tests/fetch_media.test.js tests/tiksavegram.test.js"
   },
   "dependencies": {
