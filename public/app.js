@@ -447,9 +447,24 @@
       return;
     }
 
-    if (state.platform === 'other') {
-      if (els.fetchMediaUrlInput) els.fetchMediaUrlInput.value = rawUrl;
-      handleFetchMediaScan(rawUrl);
+    const detected = detectPlatformFromUrl(rawUrl);
+    if (detected === 'redgifs_pack') {
+      switchView('redgifs');
+      if (els.redgifsUserInput) {
+        els.redgifsUserInput.value = rawUrl;
+      }
+      if (els.redgifsPackForm) {
+        els.redgifsPackForm.dispatchEvent(new Event('submit', { cancelable: true }));
+      }
+      return;
+    }
+
+    if (detected === 'fetch' || state.platform === 'other') {
+      switchView('fetch');
+      if (els.fetchUrlInput) {
+        els.fetchUrlInput.value = rawUrl;
+      }
+      handleFetchSubmit();
       return;
     }
 
@@ -1437,6 +1452,12 @@
       if (h === 'twitter.com' || h === 'x.com' || h.endsWith('.twitter.com') || h.endsWith('.x.com')) return 'x';
       if (h === 'reddit.com' || h === 'redd.it' || h.endsWith('.reddit.com')) return 'reddit';
       if (h === 'facebook.com' || h === 'fb.watch' || h.endsWith('.facebook.com')) return 'facebook';
+      if (h === 'redgifs.com' || h.endsWith('.redgifs.com') || h === 'refgifs.com' || h.endsWith('.refgifs.com')) {
+        return trimmed.includes('/users/') ? 'redgifs_pack' : 'fetch';
+      }
+      if (h === 'pimpbunny.com' || h.endsWith('.pimpbunny.com') || h === 'peachr.tv' || h.endsWith('.peachr.tv') || h === 'jwplyr.com' || h.endsWith('.jwplyr.com')) {
+        return 'fetch';
+      }
       return 'other';
     } catch (_) {
       return null;
@@ -2670,7 +2691,12 @@
         const dlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(v.filename || 'media.mp4')}&referer=${encodeURIComponent(effectiveRef)}`;
         dlBtn.href = dlUrl;
         dlBtn.setAttribute('download', v.filename || 'media.mp4');
+        dlBtn.setAttribute('target', '_blank');
+        dlBtn.setAttribute('rel', 'noopener noreferrer');
         dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Download`;
+        dlBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+        });
 
         itemEl.appendChild(infoLeft);
         itemEl.appendChild(dlBtn);
@@ -2703,10 +2729,6 @@
     });
   }
 
-})();
-
-
-
   // RedGifs Creator Pack Downloader Controller
   function showRedgifsError(msg) {
     if (!els.redgifsFormError) return;
@@ -2726,11 +2748,11 @@
     hideRedgifsError();
 
     const username = packData.username || 'creator';
-    const total = packData.total || packData.items?.length || 0;
+    const total = packData.total || (packData.items ? packData.items.length : 0);
     const items = packData.items || [];
 
     if (els.redgifsCreatorName) els.redgifsCreatorName.textContent = '@' + username;
-    if (els.redgifsClipsCount) els.redgifsClipsCount.textContent = `Showing ${items.length} of ${total.toLocaleString()} clips`;
+    if (els.redgifsClipsCount) els.redgifsClipsCount.textContent = `Showing ${items.length} of ${Number(total).toLocaleString()} clips`;
 
     els.redgifsGridContainer.innerHTML = '';
 
@@ -2763,7 +2785,7 @@
       }
 
       const resBadge = document.createElement('span');
-      resBadge.textContent = `${item.width}p`;
+      resBadge.textContent = `${item.width || 1080}p`;
       resBadge.style.cssText = 'position: absolute; top: 8px; left: 8px; background: rgba(239, 68, 68, 0.85); color: #fff; font-size: 0.68rem; font-weight: 800; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;';
       thumbWrap.appendChild(resBadge);
 
@@ -2783,16 +2805,24 @@
       const btnHd = document.createElement('a');
       btnHd.href = item.downloadHd;
       btnHd.target = '_blank';
-      btnHd.rel = 'noopener';
+      btnHd.rel = 'noopener noreferrer';
+      btnHd.setAttribute('download', `${item.title} [HD].mp4`);
       btnHd.textContent = 'Download HD';
       btnHd.style.cssText = 'flex: 1; text-align: center; text-decoration: none; background: linear-gradient(135deg, #ef4444, #f97316); color: #fff; font-size: 0.76rem; font-weight: 700; padding: 7px 10px; border-radius: 8px; transition: opacity 0.2s ease;';
+      btnHd.addEventListener('click', (e) => {
+        e.stopPropagation();
+      });
 
       const btnSd = document.createElement('a');
       btnSd.href = item.downloadSd;
       btnSd.target = '_blank';
-      btnSd.rel = 'noopener';
+      btnSd.rel = 'noopener noreferrer';
+      btnSd.setAttribute('download', `${item.title} [SD].mp4`);
       btnSd.textContent = 'SD (Mobile)';
       btnSd.style.cssText = 'flex: 1; text-align: center; text-decoration: none; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); color: var(--color-text-secondary); font-size: 0.76rem; font-weight: 600; padding: 7px 8px; border-radius: 8px;';
+      btnSd.addEventListener('click', (e) => {
+        e.stopPropagation();
+      });
 
       btnRow.appendChild(btnHd);
       btnRow.appendChild(btnSd);
@@ -2807,7 +2837,10 @@
 
   if (els.redgifsPackForm) {
     els.redgifsPackForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
       hideRedgifsError();
 
       const userVal = String(els.redgifsUserInput ? els.redgifsUserInput.value : '').trim();
@@ -2829,7 +2862,7 @@
         const json = await resp.json().catch(() => ({}));
 
         if (!resp.ok || json.status !== 'success') {
-          showRedgifsError(json.error?.message || json.message || `RedGifs request failed (HTTP ${resp.status})`);
+          showRedgifsError((json.error && json.error.message) || json.message || `RedGifs request failed (HTTP ${resp.status})`);
           return;
         }
 
@@ -2843,3 +2876,17 @@
       }
     });
   }
+
+  if (els.redgifsSubmitBtn) {
+    els.redgifsSubmitBtn.addEventListener('click', (e) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (els.redgifsPackForm) {
+        els.redgifsPackForm.dispatchEvent(new Event('submit', { cancelable: true }));
+      }
+    });
+  }
+
+})();
