@@ -2435,6 +2435,9 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
   let sdSource = sources.find(s => s.quality === '480p' || s.quality === '360p' || s.quality === 'SD') || sources[sources.length - 1];
 
   const ext = originalSource.format || 'mp4';
+  const effectiveReferer = (sourceUrl.includes('jwplyr.com') || originalSource.url.includes('overfetch.video'))
+    ? 'https://jwplyr.com/'
+    : sourceUrl;
 
   const fnameOriginal = `${cleanTitle} [Original].${ext}`;
   variants.push({
@@ -2445,8 +2448,8 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
     format: ext,
     type: ext === 'm3u8' ? 'HLS' : 'DIRECT',
     url: originalSource.url,
-    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(originalSource.url)}&filename=${encodeURIComponent(fnameOriginal)}&referer=${encodeURIComponent(sourceUrl)}`,
-    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(originalSource.url)}&referer=${encodeURIComponent(sourceUrl)}`,
+    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(originalSource.url)}&filename=${encodeURIComponent(fnameOriginal)}&referer=${encodeURIComponent(effectiveReferer)}`,
+    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(originalSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
     filename: fnameOriginal,
   });
 
@@ -2459,8 +2462,8 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
     format: hdSource.format || 'mp4',
     type: (hdSource.format || 'mp4') === 'm3u8' ? 'HLS' : 'DIRECT',
     url: hdSource.url,
-    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(hdSource.url)}&filename=${encodeURIComponent(fnameHd)}&referer=${encodeURIComponent(sourceUrl)}`,
-    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(hdSource.url)}&referer=${encodeURIComponent(sourceUrl)}`,
+    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(hdSource.url)}&filename=${encodeURIComponent(fnameHd)}&referer=${encodeURIComponent(effectiveReferer)}`,
+    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(hdSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
     filename: fnameHd,
   });
 
@@ -2473,12 +2476,12 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
     format: sdSource.format || 'mp4',
     type: (sdSource.format || 'mp4') === 'm3u8' ? 'HLS' : 'DIRECT',
     url: sdSource.url,
-    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(sdSource.url)}&filename=${encodeURIComponent(fnameSd)}&referer=${encodeURIComponent(sourceUrl)}`,
-    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(sdSource.url)}&referer=${encodeURIComponent(sourceUrl)}`,
+    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(sdSource.url)}&filename=${encodeURIComponent(fnameSd)}&referer=${encodeURIComponent(effectiveReferer)}`,
+    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(sdSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
     filename: fnameSd,
   });
 
-  const proxiedThumb = thumbnail ? `/api/v1/fetch/thumb?url=${encodeURIComponent(thumbnail)}&referer=${encodeURIComponent(sourceUrl)}` : '';
+  const proxiedThumb = thumbnail ? `/api/v1/fetch/thumb?url=${encodeURIComponent(thumbnail)}&referer=${encodeURIComponent(effectiveReferer)}` : '';
   if (variants.length === 0) {
     return errorResponse(
       404,
@@ -3190,31 +3193,52 @@ export default {
         }
 
         let upstreamReferer = url.searchParams.get('referer') || '';
-        if (!upstreamReferer) {
+        if (uParam.includes('overfetch.video') || uParam.includes('jwplyr.com')) {
+          upstreamReferer = 'https://jwplyr.com/';
+        } else if (uParam.includes('peachr.tv') || uParam.includes('redgifs.com')) {
+          upstreamReferer = 'https://peachr.tv/';
+        } else if (!upstreamReferer) {
           try {
             const mHost = new URL(uParam).hostname.toLowerCase();
-            if (uParam.includes('peachr.tv') || uParam.includes('redgifs.com')) {
-              upstreamReferer = 'https://peachr.tv/';
-            } else if (uParam.includes('overfetch.video') || uParam.includes('jwplyr.com')) {
-              upstreamReferer = 'https://jwplyr.com/';
+            upstreamReferer = `https://${mHost}/`;
+          } catch (_) {}
+        }
+
+        const candidateReferers = [
+          upstreamReferer,
+          'https://jwplyr.com/',
+          'https://vidoy.com/',
+        ];
+
+        const rangeHdr = request.headers.get('range');
+        let upstream = null;
+        let lastErrStatus = 502;
+
+        for (const ref of candidateReferers) {
+          try {
+            const upstreamHeaders = {
+              'user-agent': BROWSER_UA,
+              'referer': ref,
+              'Referer': ref,
+              'origin': ref.endsWith('/') ? ref.slice(0, -1) : ref,
+              'accept': '*/*',
+            };
+            if (rangeHdr) upstreamHeaders['range'] = rangeHdr;
+
+            const res = await fetch(uParam, {
+              headers: upstreamHeaders,
+            });
+            if (res.ok || res.status === 206) {
+              upstream = res;
+              break;
             } else {
-              upstreamReferer = `https://${mHost}/`;
+              lastErrStatus = res.status;
             }
           } catch (_) {}
         }
 
-        const upstreamHeaders = {
-          'User-Agent': BROWSER_UA,
-          Referer: upstreamReferer,
-        };
-        const rangeHdr = request.headers.get('range');
-        if (rangeHdr) upstreamHeaders['Range'] = rangeHdr;
-
-        const upstream = await fetch(uParam, {
-          headers: upstreamHeaders,
-        });
-        if (!upstream.ok && upstream.status !== 206) {
-          return errorResponse(upstream.status, 'UPSTREAM_ERROR', 'Upstream error', 'Failed to fetch media from CDN.');
+        if (!upstream) {
+          return errorResponse(lastErrStatus, 'UPSTREAM_ERROR', 'Upstream error', 'Failed to fetch media from CDN.');
         }
 
         const safeFilename = fParam.endsWith('.mp4') ? fParam : fParam + '.mp4';
@@ -3241,32 +3265,53 @@ export default {
         }
 
         let upstreamReferer = url.searchParams.get('referer') || '';
-        if (!upstreamReferer) {
+        if (uParam.includes('overfetch.video') || uParam.includes('jwplyr.com')) {
+          upstreamReferer = 'https://jwplyr.com/';
+        } else if (uParam.includes('peachr.tv') || uParam.includes('redgifs.com')) {
+          upstreamReferer = 'https://peachr.tv/';
+        } else if (!upstreamReferer) {
           try {
             const mHost = new URL(uParam).hostname.toLowerCase();
-            if (uParam.includes('peachr.tv') || uParam.includes('redgifs.com')) {
-              upstreamReferer = 'https://peachr.tv/';
-            } else if (uParam.includes('overfetch.video') || uParam.includes('jwplyr.com')) {
-              upstreamReferer = 'https://jwplyr.com/';
-            } else {
-              upstreamReferer = `https://${mHost}/`;
-            }
+            upstreamReferer = `https://${mHost}/`;
           } catch (_) {}
         }
 
         const isThumb = pathname.includes('/thumb');
-        const upstreamHeaders = {
-          'User-Agent': BROWSER_UA,
-          Referer: upstreamReferer,
-        };
-        const rangeHdr = request.headers.get('range');
-        if (rangeHdr) upstreamHeaders['Range'] = rangeHdr;
+        const candidateReferers = [
+          upstreamReferer,
+          'https://jwplyr.com/',
+          'https://vidoy.com/',
+        ];
 
-        const upstream = await fetch(uParam, {
-          headers: upstreamHeaders,
-        });
-        if (!upstream.ok && upstream.status !== 206) {
-          return errorResponse(upstream.status, 'UPSTREAM_ERROR', 'Upstream error', 'Failed to fetch media from CDN.');
+        const rangeHdr = request.headers.get('range');
+        let upstream = null;
+        let lastErrStatus = 502;
+
+        for (const ref of candidateReferers) {
+          try {
+            const upstreamHeaders = {
+              'user-agent': BROWSER_UA,
+              'referer': ref,
+              'Referer': ref,
+              'origin': ref.endsWith('/') ? ref.slice(0, -1) : ref,
+              'accept': '*/*',
+            };
+            if (rangeHdr) upstreamHeaders['range'] = rangeHdr;
+
+            const res = await fetch(uParam, {
+              headers: upstreamHeaders,
+            });
+            if (res.ok || res.status === 206) {
+              upstream = res;
+              break;
+            } else {
+              lastErrStatus = res.status;
+            }
+          } catch (_) {}
+        }
+
+        if (!upstream) {
+          return errorResponse(lastErrStatus, 'UPSTREAM_ERROR', 'Upstream error', 'Failed to fetch media from CDN.');
         }
 
         const hdrs = new Headers();

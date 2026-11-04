@@ -1427,16 +1427,14 @@ function createAppServer(options = {}) {
           throw new AppError('INVALID_URL', 'Media URL is required.');
         }
 
-        if (!refererUrl) {
+        if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
+          refererUrl = 'https://jwplyr.com/';
+        } else if (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com')) {
+          refererUrl = 'https://peachr.tv/';
+        } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;
-            if (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com')) {
-              refererUrl = 'https://peachr.tv/';
-            } else if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
-              refererUrl = 'https://jwplyr.com/';
-            } else {
-              refererUrl = `https://${mHost}/`;
-            }
+            refererUrl = `https://${mHost}/`;
           } catch (_) {}
         }
 
@@ -1459,23 +1457,21 @@ function createAppServer(options = {}) {
         if (!mediaUrl) throw new AppError('INVALID_URL', 'Media URL is required.');
 
         let refererUrl = parsedUrl ? parsedUrl.searchParams.get('referer') : '';
-        if (!refererUrl) {
+        if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
+          refererUrl = 'https://jwplyr.com/';
+        } else if (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com')) {
+          refererUrl = 'https://peachr.tv/';
+        } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;
-            if (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com')) {
-              refererUrl = 'https://peachr.tv/';
-            } else if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
-              refererUrl = 'https://jwplyr.com/';
-            } else {
-              refererUrl = `https://${mHost}/`;
-            }
+            refererUrl = `https://${mHost}/`;
           } catch (_) {}
         }
 
         const isThumb = pathname.includes('/thumb');
         const headers = {
           'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
           Referer: refererUrl,
         };
         if (req.headers.range) {

@@ -380,6 +380,9 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
   let sdSource = sources.find(s => s.quality === '480p' || s.quality === '360p' || s.quality === 'SD') || sources[sources.length - 1];
 
   const ext = originalSource.format || 'mp4';
+  const effectiveReferer = (sourceUrl.includes('jwplyr.com') || originalSource.url.includes('overfetch.video'))
+    ? 'https://jwplyr.com/'
+    : sourceUrl;
 
   // 1. ORIGINAL
   const fnameOriginal = `${cleanTitle} [Original].${ext}`;
@@ -391,8 +394,8 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
     format: ext,
     type: ext === 'm3u8' ? 'HLS' : 'DIRECT',
     url: originalSource.url,
-    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(originalSource.url)}&filename=${encodeURIComponent(fnameOriginal)}&referer=${encodeURIComponent(sourceUrl)}`,
-    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(originalSource.url)}&referer=${encodeURIComponent(sourceUrl)}`,
+    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(originalSource.url)}&filename=${encodeURIComponent(fnameOriginal)}&referer=${encodeURIComponent(effectiveReferer)}`,
+    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(originalSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
     filename: fnameOriginal,
   });
 
@@ -406,8 +409,8 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
     format: hdSource.format || 'mp4',
     type: (hdSource.format || 'mp4') === 'm3u8' ? 'HLS' : 'DIRECT',
     url: hdSource.url,
-    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(hdSource.url)}&filename=${encodeURIComponent(fnameHd)}&referer=${encodeURIComponent(sourceUrl)}`,
-    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(hdSource.url)}&referer=${encodeURIComponent(sourceUrl)}`,
+    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(hdSource.url)}&filename=${encodeURIComponent(fnameHd)}&referer=${encodeURIComponent(effectiveReferer)}`,
+    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(hdSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
     filename: fnameHd,
   });
 
@@ -421,8 +424,8 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
     format: sdSource.format || 'mp4',
     type: (sdSource.format || 'mp4') === 'm3u8' ? 'HLS' : 'DIRECT',
     url: sdSource.url,
-    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(sdSource.url)}&filename=${encodeURIComponent(fnameSd)}&referer=${encodeURIComponent(sourceUrl)}`,
-    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(sdSource.url)}&referer=${encodeURIComponent(sourceUrl)}`,
+    downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(sdSource.url)}&filename=${encodeURIComponent(fnameSd)}&referer=${encodeURIComponent(effectiveReferer)}`,
+    streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(sdSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
     filename: fnameSd,
   });
 

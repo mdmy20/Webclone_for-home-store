@@ -3026,7 +3026,8 @@ button[disabled].is-analyzing::after {
 /* Downloader Fetch & Quality Variant Badges */
 .badge-new-pill {
   display: inline-block;
-  background: linear-gradient(135deg, #ec4899, #8b5cf6);
+  background: linear-gradient(135deg, #ec4899, #8b5cf6, #3b82f6, #ec4899);
+  background-size: 300% 300%;
   color: #ffffff;
   font-size: 0.65rem;
   font-weight: 800;
@@ -3036,22 +3037,292 @@ button[disabled].is-analyzing::after {
   text-transform: uppercase;
   margin-left: 6px;
   vertical-align: middle;
-  box-shadow: 0 2px 8px rgba(236, 72, 153, 0.4);
+  box-shadow: 0 2px 10px rgba(236, 72, 153, 0.45);
+  animation: holographicGradient 4s linear infinite;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.badge-new-pill:hover {
+  transform: scale(1.12);
+}
+
+@keyframes holographicGradient {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* ==========================================================================
+   AWWWARDS SITE-OF-THE-DAY UX/UI ANIMATION SUITE
+   - Fluid Apple VisionOS spring curves: cubic-bezier(0.16, 1, 0.3, 1)
+   - Staggered materialization with kinetic blur-to-focus
+   - Dynamic chromatic border halos & specular liquid sweeps
+   - Tactile interactive magnetic physics on buttons and cards
+   ========================================================================== */
+
+/* 1. Global View Section Staggered Entrance */
+.view-section:not(.hidden) {
+  animation: awwwardsViewIn 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+@keyframes awwwardsViewIn {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.98);
+    filter: blur(12px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+/* 2. Glass Main Cards Ambient Breathing */
+.glass-main-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s ease;
+}
+
+.glass-main-card::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.08) 0%, transparent 60%);
+  pointer-events: none;
+  opacity: 0.5;
+  animation: glassRadialBreathe 8s ease-in-out infinite alternate;
+  will-change: opacity, transform;
+}
+
+@keyframes glassRadialBreathe {
+  0% { opacity: 0.3; transform: scale(0.95); }
+  50% { opacity: 0.75; transform: scale(1.04); }
+  100% { opacity: 0.3; transform: scale(0.95); }
+}
+
+/* 3. Hero Titles Kinetic Shimmer Entrance */
+.view-section:not(.hidden) .hero-title {
+  animation: heroTitleFloat 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both;
+}
+
+@keyframes heroTitleFloat {
+  0% { opacity: 0; transform: translateY(16px); filter: blur(6px); }
+  100% { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+.view-section:not(.hidden) .hero-subtitle {
+  animation: heroSubtitleFloat 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
+}
+
+@keyframes heroSubtitleFloat {
+  0% { opacity: 0; transform: translateY(14px); filter: blur(4px); }
+  100% { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+/* 4. Brand Mark Kinetic Pulse */
+.brand-mark {
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s ease;
+  animation: brandOrbPulse 4s ease-in-out infinite;
+}
+
+@keyframes brandOrbPulse {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(99, 102, 241, 0.6), 0 0 30px rgba(236, 72, 153, 0.3);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(236, 72, 153, 0.8), 0 0 45px rgba(139, 92, 246, 0.5);
+    transform: scale(1.1);
+  }
+}
+
+/* 5. Navigation Bar & Tabs Hover Physics */
+.topbar-inner {
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.36), inset 0 1px 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.nav-link {
+  position: relative;
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+}
+
+.nav-link:hover {
+  transform: translateY(-2px) scale(1.02);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.nav-link.active {
+  box-shadow: 0 0 20px rgba(139, 92, 246, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.4);
+  animation: activePillAura 3s ease-in-out infinite alternate;
+}
+
+@keyframes activePillAura {
+  0% { box-shadow: 0 0 16px rgba(139, 92, 246, 0.3), inset 0 1px 1px rgba(255, 255, 255, 0.35); }
+  100% { box-shadow: 0 0 26px rgba(236, 72, 153, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.6); }
+}
+
+/* 6. Input Group Chromatic Expansion on Focus */
+.url-input-group {
+  position: relative;
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.url-input-group:focus-within {
+  transform: translateY(-2px) scale(1.008);
+  border-color: rgba(236, 72, 153, 0.6) !important;
+  box-shadow: 0 12px 35px -8px rgba(236, 72, 153, 0.35), 0 0 0 2px rgba(139, 92, 246, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.4) !important;
+}
+
+/* 7. Interactive Primary Buttons (Fetch & Download) */
+.btn-primary {
+  position: relative;
+  overflow: hidden;
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, box-shadow;
+}
+
+.btn-primary::after {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -75%;
+  width: 50%;
+  height: 200%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  transform: rotate(25deg);
+  transition: none;
+  pointer-events: none;
+}
+
+.btn-primary:hover {
+  transform: translateY(-2px) scale(1.025);
+  box-shadow: 0 8px 25px -4px rgba(236, 72, 153, 0.65), 0 0 15px rgba(139, 92, 246, 0.4);
+}
+
+.btn-primary:hover::after {
+  left: 150%;
+  transition: left 0.75s ease-in-out;
+}
+
+.btn-primary:active {
+  transform: scale(0.96);
+  transition: transform 0.1s ease;
+}
+
+/* 8. Fetch Result Card & Video Backlight Aura */
+.fetch-result-card:not(.hidden) {
+  animation: resultCardPopIn 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes resultCardPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(32px) scale(0.96);
+    filter: blur(10px);
+  }
+  60% {
+    transform: translateY(-4px) scale(1.006);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+#fetchVideoWrapper {
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: videoWrapperAura 6s ease-in-out infinite alternate;
+}
+
+#fetchVideoWrapper:hover {
+  transform: scale(1.012);
+  box-shadow: 0 25px 65px -10px rgba(0, 0, 0, 0.95), 0 0 50px rgba(236, 72, 153, 0.4) !important;
+}
+
+@keyframes videoWrapperAura {
+  0% { box-shadow: 0 15px 45px -10px rgba(0,0,0,0.85), 0 0 25px rgba(99,102,241,0.25); }
+  50% { box-shadow: 0 20px 55px -10px rgba(0,0,0,0.9), 0 0 40px rgba(236,72,153,0.35); }
+  100% { box-shadow: 0 15px 45px -10px rgba(0,0,0,0.85), 0 0 25px rgba(139,92,246,0.3); }
+}
+
+/* 9. Quality Variant Cards Cascading Staggered Drift */
 .variant-card-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  transition: all 0.2s ease;
+  backdrop-filter: blur(12px);
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: variantDriftIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.variant-card-item:nth-child(1) { animation-delay: 0.06s; }
+.variant-card-item:nth-child(2) { animation-delay: 0.14s; }
+.variant-card-item:nth-child(3) { animation-delay: 0.22s; }
+.variant-card-item:nth-child(4) { animation-delay: 0.30s; }
+
+@keyframes variantDriftIn {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.97);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
 }
 
 .variant-card-item:hover {
+  transform: translateY(-4px) scale(1.015);
   background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(236, 72, 153, 0.4);
+  border-color: rgba(236, 72, 153, 0.45);
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.6), 0 0 20px rgba(236, 72, 153, 0.2), inset 0 1px 1px rgba(255, 255, 255, 0.25);
+}
+
+/* 10. Theme Toggle Icon Interactive 3D Flip */
+.theme-toggle {
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.theme-toggle:hover {
+  transform: rotate(18deg) scale(1.12);
+  box-shadow: 0 0 20px rgba(255, 255, 255, 0.35);
+}
+
+.theme-toggle:active {
+  transform: rotate(180deg) scale(0.9);
+}
+
+/* 11. Liquid Loading Spinner with Morphing Hue */
+.spinner-liquid {
+  width: 44px;
+  height: 44px;
+  border: 3px solid rgba(255, 255, 255, 0.12);
+  border-top-color: #ec4899;
+  border-right-color: #8b5cf6;
+  border-radius: 50%;
+  animation: liquidSpinMorph 1s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
+}
+
+@keyframes liquidSpinMorph {
+  0% { transform: rotate(0deg); filter: hue-rotate(0deg); }
+  50% { transform: rotate(180deg); filter: hue-rotate(90deg); }
+  100% { transform: rotate(360deg); filter: hue-rotate(180deg); }
 }

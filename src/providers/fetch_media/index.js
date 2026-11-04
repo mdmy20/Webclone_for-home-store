@@ -111,7 +111,7 @@ class FetchMediaService {
 
       page = await browser.newPage();
       await page.setUserAgent(
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36'
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
       );
 
       // Network response listener
@@ -358,8 +358,9 @@ class FetchMediaService {
     const upstreamRes = await fetch(mediaUrl, {
       headers: {
         'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
-        Referer: refererUrl || mediaUrl,
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'referer': (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) ? 'https://jwplyr.com/' : (refererUrl || mediaUrl),
+        'Referer': (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) ? 'https://jwplyr.com/' : (refererUrl || mediaUrl),
         Accept: '*/*',
       },
     });

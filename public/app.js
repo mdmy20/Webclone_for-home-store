@@ -2576,9 +2576,11 @@
     if (els.fetchVariantsContainer) {
       els.fetchVariantsContainer.innerHTML = '';
 
-      for (const v of variants) {
+      for (let i = 0; i < variants.length; i++) {
+        const v = variants[i];
         const itemEl = document.createElement('div');
         itemEl.className = 'variant-card-item';
+        itemEl.style.animationDelay = `${(i + 1) * 0.08}s`;
         
         const qUpper = String(v.displayTag || v.quality || '').toUpperCase();
         let badgeStyle = 'background: rgba(236,72,153,0.18); border: 1px solid rgba(236,72,153,0.4); color: #ec4899;';
@@ -2613,7 +2615,10 @@
         dlBtn.style.gap = '6px';
         dlBtn.style.cursor = 'pointer';
         
-        const dlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(v.filename || 'media.mp4')}&referer=${encodeURIComponent(sourceUrl)}`;
+        const effectiveRef = (sourceUrl.includes('jwplyr.com') || (v.url && v.url.includes('overfetch.video')))
+          ? 'https://jwplyr.com/'
+          : sourceUrl;
+        const dlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(v.filename || 'media.mp4')}&referer=${encodeURIComponent(effectiveRef)}`;
         dlBtn.href = dlUrl;
         dlBtn.setAttribute('download', v.filename || 'media.mp4');
         dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Download`;
