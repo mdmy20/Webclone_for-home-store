@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#080a0f" />
   <meta name="google-adsense-account" content="ca-pub-6711078190397912">
   <title>Tiksavegram - Media Downloader</title>
-  <link rel="stylesheet" href="/styles.css?v=20261105-v4" />
+  <link rel="stylesheet" href="/styles.css?v=20261105-v5" />
   <!-- Google AdSense Policy-Compliant Script -->
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6711078190397912"
      crossorigin="anonymous"></script>
@@ -108,15 +108,28 @@
                 aria-label="Paste your link here..."
                 required
               />
-              <button
-                type="button"
-                class="icon-btn hidden"
-                id="clearUrlBtn"
-                title="Clear URL"
-                aria-label="Clear URL"
-              >
-                ✕
-              </button>
+              <div class="input-actions-wrapper">
+                <button
+                  type="button"
+                  class="input-action-btn btn-paste"
+                  id="pasteUrlBtn"
+                  title="Paste link from clipboard"
+                  aria-label="Paste link"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                  <span>Paste</span>
+                </button>
+                <button
+                  type="button"
+                  class="input-action-btn btn-delete hidden"
+                  id="clearUrlBtn"
+                  title="Delete URL"
+                  aria-label="Delete URL"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  <span>Delete</span>
+                </button>
+              </div>
             </div>
             <div class="url-action-row">
               <button type="submit" class="btn-glass btn-download-gradient analyze-btn" id="analyzeBtn">
@@ -415,6 +428,28 @@
                 spellcheck="false"
                 aria-label="Webpage URL to sniff"
               />
+              <div class="input-actions-wrapper">
+                <button
+                  type="button"
+                  class="input-action-btn btn-paste"
+                  id="fetchMediaPasteUrlBtn"
+                  title="Paste link from clipboard"
+                  aria-label="Paste link"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                  <span>Paste</span>
+                </button>
+                <button
+                  type="button"
+                  class="input-action-btn btn-delete hidden"
+                  id="fetchMediaClearUrlBtn"
+                  title="Delete URL"
+                  aria-label="Delete URL"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  <span>Delete</span>
+                </button>
+              </div>
               <button type="submit" class="btn-primary analyze-btn" id="fetchMediaSubmitBtn">
                 <span class="btn-label" id="fetchMediaBtnLabel">Sniff Media</span>
                 <span class="spinner hidden" id="fetchMediaSpinner" aria-hidden="true"></span>
@@ -714,6 +749,28 @@
                 aria-label="Paste link Peachr.tv, etc..."
                 required
               />
+              <div class="input-actions-wrapper">
+                <button
+                  type="button"
+                  class="input-action-btn btn-paste"
+                  id="fetchPasteUrlBtn"
+                  title="Paste link from clipboard"
+                  aria-label="Paste link"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                  <span>Paste</span>
+                </button>
+                <button
+                  type="button"
+                  class="input-action-btn btn-delete hidden"
+                  id="fetchClearUrlBtn"
+                  title="Delete URL"
+                  aria-label="Delete URL"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  <span>Delete</span>
+                </button>
+              </div>
               <button type="submit" class="btn-primary fetch-submit-btn" id="fetchSubmitBtn">
                 <span class="btn-text">Fetch</span>
                 <span class="btn-spinner hidden" id="fetchSubmitSpinner" aria-hidden="true"></span>
@@ -932,6 +989,6 @@
     </aside>
   </div>
 
-  <script src="/app.js?v=20261105-v4" defer></script>
+  <script src="/app.js?v=20261105-v5" defer></script>
 </body>
 </html>

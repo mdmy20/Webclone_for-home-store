@@ -65,6 +65,8 @@
     viewFetch: document.getElementById('viewFetch'),
     fetchForm: document.getElementById('fetchForm'),
     fetchUrlInput: document.getElementById('fetchUrlInput'),
+    fetchPasteUrlBtn: document.getElementById('fetchPasteUrlBtn'),
+    fetchClearUrlBtn: document.getElementById('fetchClearUrlBtn'),
     fetchSubmitBtn: document.getElementById('fetchSubmitBtn'),
     fetchSubmitSpinner: document.getElementById('fetchSubmitSpinner'),
     fetchFormError: document.getElementById('fetchFormError'),
@@ -90,6 +92,7 @@
     heroSubheadline: document.getElementById('heroSubheadline'),
     analyzeForm: document.getElementById('analyzeForm'),
     urlInput: document.getElementById('urlInput'),
+    pasteUrlBtn: document.getElementById('pasteUrlBtn'),
     clearUrlBtn: document.getElementById('clearUrlBtn'),
     analyzeBtn: document.getElementById('analyzeBtn'),
     analyzeBtnText: document.getElementById('analyzeBtnText'),
@@ -138,6 +141,8 @@
     otherWorkspace: document.getElementById('otherWorkspace'),
     fetchMediaForm: document.getElementById('fetchMediaForm'),
     fetchMediaUrlInput: document.getElementById('fetchMediaUrlInput'),
+    fetchMediaPasteUrlBtn: document.getElementById('fetchMediaPasteUrlBtn'),
+    fetchMediaClearUrlBtn: document.getElementById('fetchMediaClearUrlBtn'),
     fetchMediaSubmitBtn: document.getElementById('fetchMediaSubmitBtn'),
     fetchMediaBtnLabel: document.getElementById('fetchMediaBtnLabel'),
     fetchMediaSpinner: document.getElementById('fetchMediaSpinner'),
@@ -1629,10 +1634,29 @@
   }
 
   els.urlInput.addEventListener('input', () => {
-    els.clearUrlBtn.classList.toggle('hidden', !els.urlInput.value);
+    if (els.clearUrlBtn) els.clearUrlBtn.classList.toggle('hidden', !els.urlInput.value);
     const detected = detectPlatformFromUrl(els.urlInput.value.trim());
     if (detected) selectPlatform(detected);
   });
+
+  if (els.pasteUrlBtn) {
+    els.pasteUrlBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+          const text = await navigator.clipboard.readText();
+          if (text) {
+            els.urlInput.value = text.trim();
+            if (els.clearUrlBtn) els.clearUrlBtn.classList.remove('hidden');
+            els.urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+            els.urlInput.focus();
+            return;
+          }
+        }
+      } catch (_) {}
+      els.urlInput.focus();
+    });
+  }
 
   const themeToggleBtn = document.getElementById('themeToggleBtn');
   if (themeToggleBtn) {
@@ -1650,11 +1674,52 @@
     });
   }
 
-  els.clearUrlBtn.addEventListener('click', () => {
-    els.urlInput.value = '';
-    els.clearUrlBtn.classList.add('hidden');
-    els.urlInput.focus();
-  });
+  if (els.fetchMediaUrlInput) {
+    els.fetchMediaUrlInput.addEventListener('input', () => {
+      if (els.fetchMediaClearUrlBtn) {
+        els.fetchMediaClearUrlBtn.classList.toggle('hidden', !els.fetchMediaUrlInput.value);
+      }
+    });
+  }
+
+  if (els.fetchMediaPasteUrlBtn) {
+    els.fetchMediaPasteUrlBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+          const text = await navigator.clipboard.readText();
+          if (text) {
+            els.fetchMediaUrlInput.value = text.trim();
+            if (els.fetchMediaClearUrlBtn) els.fetchMediaClearUrlBtn.classList.remove('hidden');
+            els.fetchMediaUrlInput.dispatchEvent(new Event('input', { bubbles: true }));
+            els.fetchMediaUrlInput.focus();
+            return;
+          }
+        }
+      } catch (_) {}
+      els.fetchMediaUrlInput.focus();
+    });
+  }
+
+  if (els.fetchMediaClearUrlBtn) {
+    els.fetchMediaClearUrlBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      els.fetchMediaUrlInput.value = '';
+      els.fetchMediaClearUrlBtn.classList.add('hidden');
+      els.fetchMediaUrlInput.dispatchEvent(new Event('input', { bubbles: true }));
+      els.fetchMediaUrlInput.focus();
+    });
+  }
+
+  if (els.clearUrlBtn) {
+    els.clearUrlBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      els.urlInput.value = '';
+      els.clearUrlBtn.classList.add('hidden');
+      els.urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+      els.urlInput.focus();
+    });
+  }
 
   els.analyzeForm.addEventListener('submit', handleAnalyzeSubmit);
 
@@ -2705,11 +2770,43 @@
     els.fetchSubmitBtn.addEventListener('click', handleFetchSubmit);
   }
   if (els.fetchUrlInput) {
+    els.fetchUrlInput.addEventListener('input', () => {
+      if (els.fetchClearUrlBtn) {
+        els.fetchClearUrlBtn.classList.toggle('hidden', !els.fetchUrlInput.value);
+      }
+    });
     els.fetchUrlInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
         handleFetchSubmit(e);
       }
+    });
+  }
+  if (els.fetchPasteUrlBtn) {
+    els.fetchPasteUrlBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+          const text = await navigator.clipboard.readText();
+          if (text) {
+            els.fetchUrlInput.value = text.trim();
+            if (els.fetchClearUrlBtn) els.fetchClearUrlBtn.classList.remove('hidden');
+            els.fetchUrlInput.dispatchEvent(new Event('input', { bubbles: true }));
+            els.fetchUrlInput.focus();
+            return;
+          }
+        }
+      } catch (_) {}
+      els.fetchUrlInput.focus();
+    });
+  }
+  if (els.fetchClearUrlBtn) {
+    els.fetchClearUrlBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      els.fetchUrlInput.value = '';
+      els.fetchClearUrlBtn.classList.add('hidden');
+      els.fetchUrlInput.dispatchEvent(new Event('input', { bubbles: true }));
+      els.fetchUrlInput.focus();
     });
   }
 

@@ -294,6 +294,107 @@ body::after {
   background: rgba(255, 255, 255, 0.18);
 }
 
+/* In-Input Quick Action Buttons (Paste & Delete) */
+.input-actions-wrapper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.input-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 11px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.input-action-btn svg {
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.input-action-btn.btn-paste {
+  color: #60a5fa;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  background: rgba(59, 130, 246, 0.12);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.15);
+}
+
+.input-action-btn.btn-paste:hover {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.6);
+  color: #93c5fd;
+  transform: translateY(-1px);
+}
+
+.input-action-btn.btn-paste:active {
+  transform: translateY(0) scale(0.96);
+  background: rgba(59, 130, 246, 0.3);
+}
+
+.input-action-btn.btn-delete {
+  color: #f87171;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(239, 68, 68, 0.12);
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.15);
+}
+
+.input-action-btn.btn-delete:hover {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.6);
+  color: #fca5a5;
+  transform: translateY(-1px);
+}
+
+.input-action-btn.btn-delete:active {
+  transform: translateY(0) scale(0.96);
+  background: rgba(239, 68, 68, 0.3);
+}
+
+html[data-theme="light"] .input-action-btn.btn-paste {
+  color: #1d4ed8;
+  border-color: rgba(29, 78, 216, 0.35);
+  background: rgba(37, 99, 235, 0.08);
+}
+
+html[data-theme="light"] .input-action-btn.btn-delete {
+  color: #b91c1c;
+  border-color: rgba(185, 28, 28, 0.35);
+  background: rgba(220, 38, 38, 0.08);
+}
+
+@media (max-width: 480px) {
+  .input-actions-wrapper {
+    gap: 4px;
+  }
+  .input-action-btn {
+    padding: 4px 8px;
+    height: 28px;
+    font-size: 0.72rem;
+    gap: 3px;
+  }
+  .input-action-btn svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+
 /* Liquid Glass Pill Buttons */
 .btn-primary {
   background: linear-gradient(180deg, #ffffff 0%, #e4ecff 100%);
