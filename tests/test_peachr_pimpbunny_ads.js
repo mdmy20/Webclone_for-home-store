@@ -60,13 +60,18 @@ async function testSuite() {
   assert(disposition.includes("filename*=UTF-8''Citra%20Ukhty%20Viral%203%20%5BOriginal%5D.mp4"));
   console.log('✔ Test 3 Passed: Content-Disposition adheres to RFC 5987/6266 standards.');
 
-  // Test 4: Google Ads Compliance in index.html
-  console.log('Testing 4: Google Ads slots compliance...');
+  // Test 4: Google Ads Compliance in index.html & ads.txt
+  console.log('Testing 4: Google Ads slots & AdSense verification compliance...');
   const indexHtml = readFileSync(path.resolve('public/index.html'), 'utf8');
+  assert(indexHtml.includes('ca-pub-6711078190397912'), 'Must contain exact AdSense client ID ca-pub-6711078190397912');
+  assert(indexHtml.includes('<meta name="google-adsense-account" content="ca-pub-6711078190397912">'), 'Must contain verification meta tag');
   assert(indexHtml.includes('adsbygoogle.js'), 'Must contain AdSense library in head');
   assert(indexHtml.includes('Advertisement'), 'Must contain clear policy-compliant "Advertisement" disclosure');
   assert(indexHtml.includes('class="adsbygoogle"'), 'Must contain standard responsive adsbygoogle tags');
-  console.log('✔ Test 4 Passed: Google Ads containers verified with disclosures and responsive layout.');
+
+  const adsTxt = readFileSync(path.resolve('public/ads.txt'), 'utf8').trim();
+  assert.strictEqual(adsTxt, 'google.com, pub-6711078190397912, DIRECT, f08c47fec0942fa0', 'ads.txt must contain the exact single line required');
+  console.log('✔ Test 4 Passed: Google AdSense verification meta, script, and ads.txt verified.');
 
   // Test 5: RedGifs URL & Typo Normalization
   console.log('Testing 5: RedGifs URL and username extraction...');
