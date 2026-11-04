@@ -2535,7 +2535,8 @@
     }
 
     if (els.fetchPlatformBadge) {
-      els.fetchPlatformBadge.textContent = (data.platform || 'PEACHR.TV').toUpperCase();
+      const p = String(data.platform || 'UNIVERSAL').toUpperCase();
+      els.fetchPlatformBadge.textContent = p === 'HTML5' ? 'HTML5 VIDEO' : p === 'PEACHR' ? 'PEACHR.TV' : p;
     }
 
     if (els.fetchAuthorBadge) {

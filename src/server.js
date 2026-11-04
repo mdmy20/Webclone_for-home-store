@@ -44,6 +44,7 @@ const { instagramProvider: defaultInstagramProvider } = require('./providers/ins
 const { youtubeProvider: defaultYoutubeProvider } = require('./providers/youtube');
 const { fetchMediaService } = require('./providers/fetch_media');
 const { isPeachrUrl, analyzePeachr, logFetch } = require('./providers/peachrProvider');
+const { analyzeUniversalFetch } = require('./providers/universalFetchProvider');
 const { AHM7Provider } = require('./providers/ahm7');
 const { Readable } = require('node:stream');
 
@@ -1388,16 +1389,20 @@ function createAppServer(options = {}) {
 
         logFetch('info', 'Analyzing target media URL', { url: targetUrl });
 
-        if (isPeachrUrl(targetUrl)) {
-          const peachrRes = await analyzePeachr(targetUrl);
-          return sendJson(res, 200, peachrRes);
+        try {
+          const fetchRes = await analyzeUniversalFetch(targetUrl);
+          return sendJson(res, 200, fetchRes);
+        } catch (fetchErr) {
+          logFetch('warn', 'Universal passive fetch failed, trying browser sniffer fallback', { error: fetchErr.message });
+          if (fetchMediaService.isAvailable()) {
+            const scanRes = await fetchMediaService.scanUrl(targetUrl);
+            return sendJson(res, 200, {
+              status: 'success',
+              data: scanRes,
+            });
+          }
+          throw new AppError(fetchErr.code || 'NO_MEDIA_FOUND', fetchErr.message);
         }
-
-        const scanRes = await fetchMediaService.scanUrl(targetUrl);
-        return sendJson(res, 200, {
-          status: 'success',
-          data: scanRes,
-        });
       }
 
       if (pathname === '/api/v1/fetch/download' || pathname === '/api/fetch-media/download') {
@@ -1422,8 +1427,17 @@ function createAppServer(options = {}) {
           throw new AppError('INVALID_URL', 'Media URL is required.');
         }
 
-        if (!refererUrl && (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com'))) {
-          refererUrl = 'https://peachr.tv/';
+        if (!refererUrl) {
+          try {
+            const mHost = new URL(mediaUrl).hostname;
+            if (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com')) {
+              refererUrl = 'https://peachr.tv/';
+            } else if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
+              refererUrl = 'https://jwplyr.com/';
+            } else {
+              refererUrl = `https://${mHost}/`;
+            }
+          } catch (_) {}
         }
 
         logFetch('info', 'Download stream requested', { url: mediaUrl, filename: targetFilename });
@@ -1445,8 +1459,17 @@ function createAppServer(options = {}) {
         if (!mediaUrl) throw new AppError('INVALID_URL', 'Media URL is required.');
 
         let refererUrl = parsedUrl ? parsedUrl.searchParams.get('referer') : '';
-        if (!refererUrl && (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com'))) {
-          refererUrl = 'https://peachr.tv/';
+        if (!refererUrl) {
+          try {
+            const mHost = new URL(mediaUrl).hostname;
+            if (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com')) {
+              refererUrl = 'https://peachr.tv/';
+            } else if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
+              refererUrl = 'https://jwplyr.com/';
+            } else {
+              refererUrl = `https://${mHost}/`;
+            }
+          } catch (_) {}
         }
 
         const isThumb = pathname.includes('/thumb');
