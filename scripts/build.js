@@ -19,6 +19,7 @@ const requiredFiles = [
   'public/index.html',
   'public/styles.css',
   'public/app.js',
+  'public/assets/tiksavegram-logo.gif',
 ];
 
 for (const rel of requiredFiles) {

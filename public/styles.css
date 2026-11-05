@@ -96,8 +96,9 @@ body::after {
 .topbar-inner {
   max-width: 820px;
   margin: 0 auto;
-  padding: 8px 14px 8px 20px;
-  height: 58px;
+  padding: 6px 14px 6px 16px;
+  min-height: 58px;
+  height: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -117,12 +118,39 @@ body::after {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   text-decoration: none;
-  color: var(--text-primary);
-  font-weight: 600;
-  font-size: 1.05rem;
-  letter-spacing: -0.02em;
+  cursor: pointer;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+}
+
+.brand:hover {
+  transform: translateY(-1px);
+}
+
+.brand:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.brand-logo-gif {
+  display: block;
+  width: 195px; /* Desktop: 180–220px */
+  height: auto;
+  aspect-ratio: 720 / 237;
+  object-fit: contain;
+  background: transparent;
+  border: none;
+  outline: none;
+  border-radius: 8px;
+  filter: drop-shadow(0 2px 10px rgba(99, 102, 241, 0.35));
+  transition: filter 0.25s ease, transform 0.25s ease;
+  pointer-events: auto;
+}
+
+.brand:hover .brand-logo-gif {
+  filter: drop-shadow(0 3px 16px rgba(168, 85, 247, 0.55));
 }
 
 .brand-mark {
@@ -1478,7 +1506,13 @@ html[data-theme="light"] .input-action-btn.btn-delete {
   .brand {
     order: 1;
     font-size: 0.95rem;
-    gap: 8px;
+    gap: 0;
+  }
+
+  .brand-logo-gif {
+    width: 145px; /* Mobile: 135–160px */
+    height: auto;
+    aspect-ratio: 720 / 237;
   }
 
   .brand-mark {
@@ -2084,10 +2118,11 @@ html[data-theme="light"] .hero-title {
   background-clip: text;
 }
 
-html[data-theme="light"] .brand-name {
-  background: linear-gradient(135deg, #0b1020 0%, #4338ca 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
+html[data-theme="light"] .brand-logo-gif {
+  background: rgba(8, 10, 15, 0.94);
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
 }
 
 html[data-theme="light"] .url-input {
