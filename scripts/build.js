@@ -19,6 +19,7 @@ const requiredFiles = [
   'public/index.html',
   'public/styles.css',
   'public/app.js',
+  'public/assets/tiksavegram-logo.webp',
   'public/assets/tiksavegram-logo.gif',
 ];
 

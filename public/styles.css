@@ -134,23 +134,30 @@ body::after {
   transform: translateY(0) scale(0.98);
 }
 
+.brand picture {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+}
+
 .brand-logo-gif {
   display: block;
   width: 195px; /* Desktop: 180–220px */
   height: auto;
   aspect-ratio: 720 / 237;
   object-fit: contain;
-  background: transparent;
+  background: transparent !important;
   border: none;
   outline: none;
-  border-radius: 8px;
-  filter: drop-shadow(0 2px 10px rgba(99, 102, 241, 0.35));
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 2px 10px rgba(99, 102, 241, 0.45));
   transition: filter 0.25s ease, transform 0.25s ease;
   pointer-events: auto;
 }
 
 .brand:hover .brand-logo-gif {
-  filter: drop-shadow(0 3px 16px rgba(168, 85, 247, 0.55));
+  filter: drop-shadow(0 3px 18px rgba(168, 85, 247, 0.65));
 }
 
 .brand-mark {
@@ -1513,6 +1520,7 @@ html[data-theme="light"] .input-action-btn.btn-delete {
     width: 145px; /* Mobile: 135–160px */
     height: auto;
     aspect-ratio: 720 / 237;
+    background: transparent !important;
   }
 
   .brand-mark {
@@ -2119,10 +2127,15 @@ html[data-theme="light"] .hero-title {
 }
 
 html[data-theme="light"] .brand-logo-gif {
-  background: rgba(8, 10, 15, 0.94);
-  padding: 2px 6px;
-  border-radius: var(--radius-pill);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  background: transparent !important;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 2px 8px rgba(99, 102, 241, 0.5));
+}
+
+html[data-theme="light"] .brand:hover .brand-logo-gif {
+  filter: drop-shadow(0 3px 14px rgba(168, 85, 247, 0.6));
 }
 
 html[data-theme="light"] .url-input {
