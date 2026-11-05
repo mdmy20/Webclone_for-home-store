@@ -15,21 +15,21 @@
   const ROUTES = {
     '/': {
       view: 'home',
-      category: 'home',
-      title: 'MDY — All-in-One Media Studio & Downloader',
+      category: 'downloader',
+      title: 'Tiksavegram - Media Downloader',
       description: 'Professional media processing and high-speed social downloader in your browser.'
     },
     '/downloader': {
-      view: 'downloader',
+      view: 'home',
       category: 'downloader',
-      title: 'Media Downloader — MDY',
-      description: 'Download media from TikTok, Instagram, YouTube, X, Reddit, and web streams.'
+      title: 'Media Downloader — Tiksavegram',
+      description: 'Download media from TikTok, Instagram, YouTube, X, Reddit, and more.'
     },
     '/fetch-media': {
       view: 'fetch',
-      category: 'downloader',
-      title: 'Downloader Fetch (Media Sniffer) — MDY',
-      description: 'Fast media sniffer for Peachr.tv, external videos, and HLS/M3U8 streams.'
+      category: 'fetch',
+      title: 'Downloader Fetch (Media Sniffer) — Tiksavegram',
+      description: 'Universal media sniffer for Peachr.tv, RedGIFs, SpankBang, Pornhub, 1024Tera, and web streams.'
     },
 
     // Video Studio
@@ -500,16 +500,22 @@
       if (title) document.title = title;
 
       // 2. Sync Top Navigation Active Classes
-      document.querySelectorAll('.topnav .nav-link, .nav-dropdown, .mobile-nav-link').forEach(btn => {
+      document.querySelectorAll('.topnav .nav-link, .nav-dropdown, .mobile-nav-item, .topbar-quick-pill').forEach(btn => {
         const v = btn.dataset.view;
         const c = btn.dataset.category;
         const p = btn.dataset.route || btn.getAttribute('href');
 
-        const isExactMatch = p === path;
-        const isCatMatch = c && c === category;
-        const isViewMatch = v && (v === view || (v === 'home' && view === 'home') || (v === 'downloader' && view === 'downloader'));
+        let isActive = false;
+        if (p === path) {
+          isActive = true;
+        } else if (category === 'downloader' && (p === '/downloader' || p === '/' || v === 'home' || v === 'downloader')) {
+          isActive = true;
+        } else if (category === 'fetch' && (p === '/fetch-media' || v === 'fetch')) {
+          isActive = true;
+        } else if (c && c === category) {
+          isActive = true;
+        }
 
-        const isActive = isExactMatch || isCatMatch || isViewMatch;
         btn.classList.toggle('active', Boolean(isActive));
       });
 
