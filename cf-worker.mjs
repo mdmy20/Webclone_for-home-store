@@ -1558,13 +1558,17 @@ async function downloadEdgePostFiles(post, prefix, uname) {
 }
 
 async function handleTikTokIndividualAnalyze(rawUrl) {
-  const html = await fetchSaveTikWithRetry(rawUrl);
-  const parsed = parseSaveTikHtml(html, rawUrl);
+  try {
+    const html = await fetchSaveTikWithRetry(rawUrl);
+    const parsed = parseSaveTikHtml(html, rawUrl);
 
-  if (!parsed.hdUrl && !parsed.normalUrl && parsed.photos.length === 0) {
-    return errorResponse(404, 'TIKTOK_NO_MEDIA', 'Media Tidak Ditemukan', 'Media TikTok tidak ditemukan atau akun bersifat privat.');
+    if (!parsed.hdUrl && !parsed.normalUrl && parsed.photos.length === 0) {
+      return errorResponse(404, 'TIKTOK_NO_MEDIA', 'Media Tidak Ditemukan', 'Media TikTok tidak ditemukan atau akun bersifat privat.');
+    }
+    return jsonResponse(200, buildTikTokPublicResponse(parsed, rawUrl));
+  } catch (err) {
+    return errorResponse(502, 'TIKTOK_UPSTREAM_ERROR', 'Provider Error', 'Gagal memproses media TikTok dari provider saat ini.');
   }
-  return jsonResponse(200, buildTikTokPublicResponse(parsed, rawUrl));
 }
 
 // Stateless download for individual TikTok URLs: { url, quality, index }
