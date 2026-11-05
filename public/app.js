@@ -310,11 +310,18 @@
 
   function switchView(viewName) {
     state.currentView = viewName;
-    document.querySelectorAll('.topnav .nav-link').forEach(btn => {
-      const match = btn.dataset.view === viewName;
+    document.querySelectorAll('.topnav .nav-link, .mobile-cat-pill').forEach(btn => {
+      let match = false;
+      if (btn.dataset.view) {
+        match = (btn.dataset.view === viewName || (viewName === 'downloader' && btn.dataset.view === 'home'));
+      } else if (btn.dataset.category) {
+        match = (btn.dataset.category === viewName);
+      }
       btn.classList.toggle('active', match);
-      if (match && typeof btn.scrollIntoView === 'function' && window.innerWidth <= 768) {
-        btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      if (match && typeof btn.scrollIntoView === 'function') {
+        try {
+          btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        } catch (_) {}
       }
     });
 

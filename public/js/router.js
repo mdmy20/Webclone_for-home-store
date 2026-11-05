@@ -381,9 +381,55 @@
         this.resolveRoute(window.location.pathname, false, true);
       });
 
-      // 3. Resolve initial URL on page load
+      // 3. Setup Mobile Category Bar Touch & Drag momentum
+      this.initMobileCategoryScroll();
+
+      // 4. Resolve initial URL on page load
       const initialPath = window.location.pathname || '/';
       this.resolveRoute(initialPath, true, false);
+    },
+
+    /**
+     * Initializes drag-to-scroll & momentum for mobile category bar
+     */
+    initMobileCategoryScroll() {
+      const scrollEl = document.getElementById('mobileCategoryScroll');
+      if (!scrollEl) return;
+
+      let isDown = false;
+      let startX = 0;
+      let scrollLeft = 0;
+      let dragged = false;
+
+      scrollEl.addEventListener('mousedown', (e) => {
+        isDown = true;
+        dragged = false;
+        startX = e.pageX - scrollEl.offsetLeft;
+        scrollLeft = scrollEl.scrollLeft;
+      });
+
+      window.addEventListener('mouseup', () => {
+        isDown = false;
+      });
+
+      scrollEl.addEventListener('mousemove', (e) => {
+        if (!isDown) return;
+        e.preventDefault();
+        const x = e.pageX - scrollEl.offsetLeft;
+        const walk = (x - startX) * 1.6;
+        if (Math.abs(walk) > 5) {
+          dragged = true;
+        }
+        scrollEl.scrollLeft = scrollLeft - walk;
+      });
+
+      scrollEl.addEventListener('click', (e) => {
+        if (dragged) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          dragged = false;
+        }
+      }, true);
     },
 
     /**
@@ -500,7 +546,7 @@
       if (title) document.title = title;
 
       // 2. Sync Top Navigation Active Classes
-      document.querySelectorAll('.topnav .nav-link, .nav-dropdown, .mobile-nav-item, .topbar-quick-pill').forEach(btn => {
+      document.querySelectorAll('.topnav .nav-link, .nav-dropdown, .mobile-nav-item, .mobile-cat-pill, .topbar-quick-pill').forEach(btn => {
         const v = btn.dataset.view;
         const c = btn.dataset.category;
         const p = btn.dataset.route || btn.getAttribute('href');
@@ -517,6 +563,12 @@
         }
 
         btn.classList.toggle('active', Boolean(isActive));
+
+        if (isActive && btn.classList.contains('mobile-cat-pill')) {
+          try {
+            btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+          } catch (_) {}
+        }
       });
 
       // 3. Switch Category Views
