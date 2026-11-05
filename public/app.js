@@ -2416,7 +2416,7 @@
       if (analyzeAccountSpinner) analyzeAccountSpinner.classList.remove('hidden');
       if (accountPackResult) accountPackResult.classList.remove('hidden');
       if (accountPackStatusText) {
-        accountPackStatusText.textContent = `Scanning @${username.replace(/^@/, '')} via tt-dlp...`;
+        accountPackStatusText.textContent = `Scanning @${username.replace(/^@/, '')}...`;
       }
 
       try {

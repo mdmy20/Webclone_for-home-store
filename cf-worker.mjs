@@ -179,9 +179,62 @@ function encodeStreamToken(payload) {
   return `st_${toBase64Url(JSON.stringify(payload))}`;
 }
 
+const BLOCKED_HOST_REGEX =
+  /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i;
+
+function isSafeUrl(rawUrl) {
+  try {
+    const str = String(rawUrl || '').trim();
+    if (str.length < 8 || str.length > 2048) return false;
+    const p = new URL(str);
+    if (p.protocol !== 'http:' && p.protocol !== 'https:') return false;
+    const h = p.hostname.toLowerCase();
+    if (
+      BLOCKED_HOST_REGEX.test(h) ||
+      h.endsWith('.local') ||
+      h.endsWith('.internal') ||
+      h.endsWith('.lan') ||
+      h === 'metadata.google.internal' ||
+      h === '169.254.169.254'
+    ) {
+      return false;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+const rateLimitMap = new Map();
+const RATE_LIMIT_WINDOW = 60000; // 1 minute window
+
+function checkRateLimit(ip, bucket, maxRequests) {
+  if (!ip || ip === 'unknown') return true;
+  const key = `${bucket}:${ip}`;
+  const now = Date.now();
+  let record = rateLimitMap.get(key);
+  if (!record || now - record.start > RATE_LIMIT_WINDOW) {
+    rateLimitMap.set(key, { count: 1, start: now });
+    if (rateLimitMap.size > 10000) {
+      for (const [k, v] of rateLimitMap.entries()) {
+        if (now - v.start > RATE_LIMIT_WINDOW) {
+          rateLimitMap.delete(k);
+        }
+      }
+    }
+    return true;
+  }
+  record.count++;
+  return record.count <= maxRequests;
+}
+
 function decodeStreamToken(token) {
-  const clean = String(token || '').startsWith('st_') ? token.slice(3) : token;
-  return JSON.parse(fromBase64Url(clean));
+  try {
+    const clean = String(token || '').startsWith('st_') ? token.slice(3) : token;
+    return JSON.parse(fromBase64Url(clean));
+  } catch (_) {
+    return null;
+  }
 }
 
 function jsonResponse(status, data, extraHeaders = {}) {
@@ -189,8 +242,11 @@ function jsonResponse(status, data, extraHeaders = {}) {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
       'Access-Control-Allow-Origin': '*',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
       ...extraHeaders,
     },
   });
@@ -4532,6 +4588,70 @@ export default {
     }
 
     try {
+      // 1. Strict Security Gate: Block access to dotfiles, internal source code, and path traversal
+      const lowerPath = pathname.toLowerCase();
+      if (
+        pathname.includes('..') ||
+        lowerPath.startsWith('/.') ||
+        lowerPath.includes('/.') ||
+        lowerPath.endsWith('.mjs') ||
+        lowerPath.endsWith('.json') ||
+        lowerPath.endsWith('.env') ||
+        lowerPath.endsWith('.toml') ||
+        lowerPath.endsWith('.yml') ||
+        lowerPath.endsWith('.yaml') ||
+        lowerPath.endsWith('.md') ||
+        lowerPath.endsWith('.lock') ||
+        lowerPath.startsWith('/src') ||
+        lowerPath.startsWith('/scripts') ||
+        lowerPath.startsWith('/node_modules') ||
+        lowerPath.startsWith('/tests') ||
+        lowerPath.startsWith('/vendor') ||
+        lowerPath.startsWith('/storage')
+      ) {
+        if (lowerPath !== '/ads.txt' && lowerPath !== '/robots.txt') {
+          return new Response('Not Found', { status: 404 });
+        }
+      }
+
+      // 2. Request Size Limit (Protect against buffer overflow and DoS via oversized payloads)
+      if (request.method === 'POST') {
+        const cl = request.headers.get('content-length');
+        if (cl && parseInt(cl, 10) > 65536) { // 64 KB max
+          return errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Payload Too Large', 'Request payload exceeds maximum allowed size.');
+        }
+      }
+
+      // 3. Edge Rate Limiting (Protect against brute-force and scraping abuse)
+      const clientIp = request.headers.get('cf-connecting-ip') ||
+                       (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() ||
+                       'unknown';
+
+      if (pathname.startsWith('/api/')) {
+        const isStreaming = pathname.includes('/stream') || pathname.includes('/download') || pathname.includes('/thumb');
+        const maxReqs = isStreaming ? 300 : 60;
+        if (!checkRateLimit(clientIp, isStreaming ? 'stream' : 'api', maxReqs)) {
+          return new Response(JSON.stringify({
+            success: false,
+            code: 'RATE_LIMIT_EXCEEDED',
+            message: 'Terlalu banyak permintaan. Silakan tunggu beberapa saat sebelum mencoba kembali.',
+            error: {
+              code: 'RATE_LIMIT_EXCEEDED',
+              title: 'Too Many Requests',
+              message: 'Rate limit exceeded. Please wait a moment before trying again.',
+            },
+          }), {
+            status: 429,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Retry-After': '60',
+              'Access-Control-Allow-Origin': '*',
+              'X-Content-Type-Options': 'nosniff',
+            },
+          });
+        }
+      }
+
       const host = url.hostname.toLowerCase();
       if (host.startsWith('www.')) {
         return Response.redirect(`https://${host.replace(/^www\./, '')}${pathname}${url.search}`, 301);
@@ -4562,8 +4682,7 @@ export default {
       if (pathname === '/api/v1/health') {
         return jsonResponse(200, {
           status: 'ok',
-          service: 'mdy.web.id',
-          engine: 'tt-dlp',
+          service: 'MDY Stream',
           timestamp: new Date().toISOString(),
         });
       }
@@ -4585,9 +4704,13 @@ export default {
 
       if (pathname === '/api/health/providers') {
         return jsonResponse(200, {
-          tiktok: { provider: 'savetik', configured: true, reachable: true },
-          tiktokAccountPack: { provider: 'tt-dlp', configured: true, ttDlpVersion: '1.4.0' },
-          youtube: { provider: 'ahm7', configured: true },
+          status: 'operational',
+          services: {
+            tiktok: { status: 'operational' },
+            youtube: { status: 'operational' },
+            instagram: { status: 'operational' },
+            fetch: { status: 'operational' },
+          },
         });
       }
 
@@ -4602,7 +4725,7 @@ export default {
         }
         const body = await request.json().catch(() => ({}));
         const rawUrl = String(body.url || '').trim();
-        if (!rawUrl) {
+        if (!rawUrl || !isSafeUrl(rawUrl)) {
           return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Please enter a valid media URL.');
         }
         try {
@@ -4630,6 +4753,7 @@ export default {
       const thumbMatch = pathname.match(/^\/api\/download\/thumb\/([^/]+)$/);
       if (thumbMatch) {
         const info = decodeStreamToken(decodeURIComponent(thumbMatch[1]));
+        if (!info || !info.u || !isSafeUrl(info.u)) return new Response('Not found', { status: 404 });
         let referer = 'https://www.tiktok.com/';
         try {
           const upHost = new URL(info.u).hostname.toLowerCase();
@@ -4648,6 +4772,7 @@ export default {
           headers: {
             'Content-Type': up.headers.get('content-type') || 'image/jpeg',
             'Cache-Control': 'public, max-age=3600',
+            'X-Content-Type-Options': 'nosniff',
           },
         });
       }
@@ -4655,6 +4780,9 @@ export default {
       const streamMatch = pathname.match(/^\/api\/download\/stream\/([^/]+)$/);
       if (streamMatch) {
         const info = decodeStreamToken(decodeURIComponent(streamMatch[1]));
+        if (!info || !info.u || !isSafeUrl(info.u)) {
+          return errorResponse(400, 'INVALID_TOKEN', 'Invalid Token', 'Invalid or expired stream token.');
+        }
         let targetUrl = info.u;
         if (info.k === 'video' && info.c) {
           try {
@@ -4758,7 +4886,6 @@ export default {
         return jsonResponse(200, {
           success: true,
           platform: 'tiktok',
-          engine: 'tt-dlp',
           username: res.profile.username,
           profile: res.profile,
           posts: res.posts,
@@ -5125,7 +5252,7 @@ export default {
         }
         const body = await request.json().catch(() => ({}));
         const rawUrl = String(body.url || '').trim();
-        if (!rawUrl) {
+        if (!rawUrl || !isSafeUrl(rawUrl)) {
           return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Please enter a valid media URL.');
         }
         return await handleUniversalFetchAnalyze(rawUrl);
@@ -5134,8 +5261,8 @@ export default {
       if (pathname === '/api/v1/fetch/download' || pathname === '/api/fetch-media/download') {
         const uParam = url.searchParams.get('url') || '';
         const fParam = (url.searchParams.get('filename') || 'media.mp4').replace(/"/g, '');
-        if (!uParam) {
-          return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is required.');
+        if (!uParam || !isSafeUrl(uParam)) {
+          return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is invalid or restricted.');
         }
 
         let upstreamReferer = url.searchParams.get('referer') || '';
@@ -5282,8 +5409,8 @@ export default {
 
       if (pathname === '/api/v1/fetch/stream' || pathname === '/api/v1/fetch/thumb') {
         const uParam = url.searchParams.get('url') || '';
-        if (!uParam) {
-          return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is required.');
+        if (!uParam || !isSafeUrl(uParam)) {
+          return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is invalid or restricted.');
         }
 
         let upstreamReferer = url.searchParams.get('referer') || '';
@@ -5404,6 +5531,9 @@ export default {
       if (env && env.ASSETS) {
         const assetResp = await env.ASSETS.fetch(request);
         const headers = new Headers(assetResp.headers);
+        headers.set('X-Content-Type-Options', 'nosniff');
+        headers.set('X-Frame-Options', 'SAMEORIGIN');
+        headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
         headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
         return new Response(assetResp.body, {
           status: assetResp.status,
@@ -5413,11 +5543,12 @@ export default {
 
       return new Response('Not found', { status: 404 });
     } catch (err) {
+      console.error('Unhandled server error:', err);
       return errorResponse(
         500,
-        'INTERNAL_ERROR',
+        'SERVER_ERROR',
         'Server Error',
-        (err && err.message) || 'Terjadi kesalahan pada server.'
+        'An unexpected error occurred while processing your request. Please try again later.'
       );
     }
   },
