@@ -1311,20 +1311,23 @@ function createAppServer(options = {}) {
   }
 
   function serveStaticFile(req, res, pathname) {
-    const spaRoutes = new Set([
-      '/',
-      '/history',
-      '/settings',
-      '/downloader',
-      '/video',
-      '/audio',
-      '/image',
-      '/media-tools',
-      '/pdf',
-      '/file-tools',
-      '/workspace',
-    ]);
-    const relativeTarget = spaRoutes.has(pathname) ? '/index.html' : pathname;
+    const isSpaRoute = !pathname.startsWith('/api/') && (
+      pathname === '/' ||
+      !path.extname(pathname) ||
+      pathname.startsWith('/video') ||
+      pathname.startsWith('/audio') ||
+      pathname.startsWith('/image') ||
+      pathname.startsWith('/media-tools') ||
+      pathname.startsWith('/pdf') ||
+      pathname.startsWith('/file-tools') ||
+      pathname.startsWith('/workspace') ||
+      pathname.startsWith('/fetch-media') ||
+      pathname.startsWith('/downloader') ||
+      pathname.startsWith('/downloads') ||
+      pathname.startsWith('/history') ||
+      pathname.startsWith('/settings')
+    );
+    const relativeTarget = isSpaRoute ? '/index.html' : pathname;
     const safePath = path.normalize(relativeTarget).replace(/^(\.\.(\/|\\|$))+/, '');
     const fullPath = path.resolve(PUBLIC_DIR, `.${safePath}`);
 

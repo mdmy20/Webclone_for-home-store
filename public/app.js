@@ -1410,11 +1410,28 @@
     e.preventDefault();
     switchView('home');
   });
-  document.querySelectorAll('.topnav .nav-link').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const v = btn.dataset.view;
-      if (v) switchView(v);
+  // Mobile Navigation Drawer Toggle
+  const mobileToggle = document.getElementById('mobileMenuToggle');
+  const mobileDrawer = document.getElementById('mobileNavDrawer');
+  const mobileClose = document.getElementById('mobileNavCloseBtn');
+  const mobileBackdrop = document.getElementById('mobileNavBackdrop');
+
+  if (mobileToggle && mobileDrawer) {
+    mobileToggle.addEventListener('click', () => {
+      mobileDrawer.classList.remove('hidden');
+      setTimeout(() => mobileDrawer.classList.add('open'), 10);
     });
+  }
+  const closeMobileNav = () => {
+    if (mobileDrawer) {
+      mobileDrawer.classList.remove('open');
+      setTimeout(() => mobileDrawer.classList.add('hidden'), 300);
+    }
+  };
+  if (mobileClose) mobileClose.addEventListener('click', closeMobileNav);
+  if (mobileBackdrop) mobileBackdrop.addEventListener('click', closeMobileNav);
+  document.querySelectorAll('.mobile-nav-item').forEach(item => {
+    item.addEventListener('click', closeMobileNav);
   });
   if (els.fetchForm) els.fetchForm.addEventListener('submit', handleFetchSubmit);
 

@@ -5533,7 +5533,11 @@ export default {
 
       // Serve static files from ./public via ASSETS binding
       if (env && env.ASSETS) {
-        const assetResp = await env.ASSETS.fetch(request);
+        let assetResp = await env.ASSETS.fetch(request);
+        if (assetResp.status === 404 && !pathname.startsWith('/api/') && (!pathname.includes('.') || pathname.endsWith('.html'))) {
+          const indexUrl = new URL('/', request.url);
+          assetResp = await env.ASSETS.fetch(new Request(indexUrl, request));
+        }
         const headers = new Headers(assetResp.headers);
         headers.set('X-Content-Type-Options', 'nosniff');
         headers.set('X-Frame-Options', 'SAMEORIGIN');

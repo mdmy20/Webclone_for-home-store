@@ -27,6 +27,7 @@ const requiredFiles = [
   'public/js/pdf-documents.js',
   'public/js/file-tools.js',
   'public/js/workspace.js',
+  'public/js/router.js',
   'public/assets/tiksavegram-logo.webp',
   'public/assets/tiksavegram-logo.gif',
 ];
