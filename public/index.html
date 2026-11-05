@@ -77,18 +77,135 @@
             />
           </picture>
         </a>
-        <nav class="topnav" aria-label="Primary Navigation">
+                <nav class="topnav" aria-label="Primary Navigation">
           <button type="button" class="nav-link active" data-view="home" id="navHome">Home</button>
-          <button type="button" class="nav-link" data-view="fetch" id="navFetch">
-            <span class="nav-label-desktop">Downloader Fetch</span>
-            <span class="nav-label-mobile">Fetch</span>
-            <span class="badge-new-pill">NEW</span>
+          <div class="nav-dropdown">
+            <button type="button" class="nav-link" data-view="downloader" id="navDownloader">
+              <span>Downloader</span>
+              <span class="badge-new-pill">PRO</span>
+            </button>
+            <div class="nav-dropdown-menu">
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.switchCategory('downloader')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg></div>
+                <div><span class="mega-menu-title">Social Downloader</span><span class="mega-menu-desc">TikTok, YouTube, IG, X, Reddit</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="switchView('fetch')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg></div>
+                <div><span class="mega-menu-title">Downloader Fetch</span><span class="mega-menu-desc">Sniffer for Peachr, HLS, Web video</span></div>
+              </a>
+            </div>
+          </div>
+          <div class="nav-dropdown">
+            <button type="button" class="nav-link" data-view="video" id="navVideo">Video</button>
+            <div class="nav-dropdown-menu">
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('video', 'compress')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg></div>
+                <div><span class="mega-menu-title">Video Compressor</span><span class="mega-menu-desc">H.264/H.265/VP9 compression</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('video', 'convert')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg></div>
+                <div><span class="mega-menu-title">Video Converter</span><span class="mega-menu-desc">MP4, MOV, MKV, WebM</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('video', 'editor')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></div>
+                <div><span class="mega-menu-title">Timeline Video Editor</span><span class="mega-menu-desc">Multi-track clips & text overlays</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('video', 'trim')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z"></path></svg></div>
+                <div><span class="mega-menu-title">Video Trimmer</span><span class="mega-menu-desc">Fast frame-accurate cuts</span></div>
+              </a>
+            </div>
+          </div>
+          <div class="nav-dropdown">
+            <button type="button" class="nav-link" data-view="audio" id="navAudio">Audio</button>
+            <div class="nav-dropdown-menu">
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('audio', 'editor')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"></path></svg></div>
+                <div><span class="mega-menu-title">Waveform Audio Editor</span><span class="mega-menu-desc">Trim, gain, fade & normalize</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('audio', 'extract')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 100-6 3 3 0 000 6z"></path></svg></div>
+                <div><span class="mega-menu-title">Extract Audio from Video</span><span class="mega-menu-desc">Rip MP3, WAV, AAC, FLAC</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('audio', 'convert')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></div>
+                <div><span class="mega-menu-title">Audio Converter</span><span class="mega-menu-desc">Convert formats & bitrates</span></div>
+              </a>
+            </div>
+          </div>
+          <div class="nav-dropdown">
+            <button type="button" class="nav-link" data-view="image" id="navImage">Image</button>
+            <div class="nav-dropdown-menu">
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('image', 'compress')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg></div>
+                <div><span class="mega-menu-title">Image Compressor</span><span class="mega-menu-desc">Split before/after slider</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('image', 'bg_remove')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></div>
+                <div><span class="mega-menu-title">Background Remover</span><span class="mega-menu-desc">Instant alpha transparency</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('image', 'color_picker')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4 4 4 0 014-4c1.1 0 2.05.45 2.73 1.17l5.96-5.96a2 2 0 112.83 2.83l-5.96 5.96A4 4 0 017 21z"></path></svg></div>
+                <div><span class="mega-menu-title">Color Picker & Palette</span><span class="mega-menu-desc">Extract dominant hex colors</span></div>
+              </a>
+            </div>
+          </div>
+          <div class="nav-dropdown">
+            <button type="button" class="nav-link" data-view="media-tools" id="navMediaTools">Media Tools</button>
+            <div class="nav-dropdown-menu">
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('media-tools', 'thumbnail')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg></div>
+                <div><span class="mega-menu-title">Thumbnail Canvas Editor</span><span class="mega-menu-desc">YouTube, TikTok, IG presets</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('media-tools', 'gif')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path></svg></div>
+                <div><span class="mega-menu-title">GIF Studio & Maker</span><span class="mega-menu-desc">Compress, speed, frame extract</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('media-tools', 'aspect')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg></div>
+                <div><span class="mega-menu-title">Aspect Ratio Calculator</span><span class="mega-menu-desc">16:9, 9:16, 1:1 dimension scaler</span></div>
+              </a>
+            </div>
+          </div>
+          <div class="nav-dropdown">
+            <button type="button" class="nav-link" data-view="pdf" id="navPdf">PDF & Docs</button>
+            <div class="nav-dropdown-menu">
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('pdf', 'compress')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg></div>
+                <div><span class="mega-menu-title">PDF Tools</span><span class="mega-menu-desc">Compress, merge, watermark</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('pdf', 'docx')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg></div>
+                <div><span class="mega-menu-title">Document Converter</span><span class="mega-menu-desc">DOCX to TXT, CSV to Table</span></div>
+              </a>
+            </div>
+          </div>
+          <div class="nav-dropdown">
+            <button type="button" class="nav-link" data-view="file-tools" id="navFileTools">File Tools</button>
+            <div class="nav-dropdown-menu">
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('file-tools', 'zip')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"></path></svg></div>
+                <div><span class="mega-menu-title">ZIP Creator & Inspector</span><span class="mega-menu-desc">Pure JS safe PKZip unpacker</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('file-tools', 'hash')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg></div>
+                <div><span class="mega-menu-title">Hash Generator (SHA-256)</span><span class="mega-menu-desc">SHA-256, SHA-512, MD5, CRC32</span></div>
+              </a>
+              <a class="mega-menu-item" onclick="window.MDY_STUDIO.openTool('file-tools', 'json')">
+                <div class="mega-menu-icon"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg></div>
+                <div><span class="mega-menu-title">Developer Utilities</span><span class="mega-menu-desc">JSON, Base64, Diff, Hex viewer</span></div>
+              </a>
+            </div>
+          </div>
+          <button type="button" class="nav-link" data-view="workspace" id="navWorkspace">
+            <span>Workspace</span>
+            <span class="studio-tag studio-tag-blue text-[10px] ml-1">CONSOLE</span>
           </button>
-          <button type="button" class="nav-link" data-view="history" id="navHistory">
+          <button type="button" class="nav-link" data-view="history" id="navHistory" title="Download History">
             <span>History</span>
             <span class="nav-count hidden" id="historyCountBadge">0</span>
           </button>
-          <button type="button" class="nav-link" data-view="settings" id="navSettings">Settings</button>
+          <button type="button" class="nav-link" data-view="settings" id="navSettings" title="Preferences">Settings</button>
         </nav>
           <button type="button" class="theme-toggle" id="themeToggleBtn" aria-label="Toggle light / dark theme" title="Light / Dark">
             <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
@@ -941,6 +1058,738 @@
           </div>
         </div>
       </section>
+      <!-- ==========================================
+           3. VIDEO STUDIO VIEW
+           ========================================== -->
+      <section class="view-section hidden" id="viewVideo" data-category="video" aria-labelledby="videoStudioHeading">
+        <div class="hero-block glass-main-card">
+          <div class="glass-specular-ray" aria-hidden="true"></div>
+          <h1 class="hero-title" id="videoStudioHeading">Video Studio</h1>
+          <p class="hero-subtitle">Production-ready video processing: compress, convert, edit, trim, and upscale.</p>
+        </div>
+
+        <!-- Video Category Landing Tools Grid -->
+        <div id="landing_video" class="studio-landing-container">
+          <div class="studio-tools-grid">
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('video', 'compress')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg></div>
+                <h3 class="tool-card-title">Video Compressor</h3>
+                <p class="tool-card-desc">Shrink video filesize using H.264, H.265 or VP9 with customizable CRF quality targets.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Compressor</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('video', 'convert')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg></div>
+                <h3 class="tool-card-title">Video Converter</h3>
+                <p class="tool-card-desc">Convert between MP4, WebM, MOV, MKV, and AVI with fast stream copying or transcoding.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Converter</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('video', 'editor')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></div>
+                <h3 class="tool-card-title">Timeline Video Editor</h3>
+                <p class="tool-card-desc">Multi-track timeline with video clips, background audio, text overlays, and split cuts.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Editor</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('video', 'trim')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z"></path></svg></div>
+                <h3 class="tool-card-title">Video Trimmer</h3>
+                <p class="tool-card-desc">Accurate start/end time trimming with instant HTML5 scrubber preview.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Trimmer</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('video', 'crop')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg></div>
+                <h3 class="tool-card-title">Video Cropper</h3>
+                <p class="tool-card-desc">Crop video dimensions to 16:9, 9:16 vertical TikTok/Reels, 1:1 square or custom box.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Cropper</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('video', 'to_gif')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg></div>
+                <h3 class="tool-card-title">Video to GIF</h3>
+                <p class="tool-card-desc">High-quality animated GIF export with custom framerates and palette generation.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch to GIF</span><span>→</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Video Tool 1: Compressor Workspace -->
+        <div class="studio-tool-workspace hidden surface-card" data-category="video" data-tool="compress" id="tool_video_compress">
+          <div class="studio-workspace-header">
+            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('video')">← Back to Video Studio</button>
+            <span class="studio-tag studio-tag-blue">VIDEO COMPRESSOR</span>
+          </div>
+          
+          <div class="studio-dropzone" id="vcompDropZone" onclick="document.getElementById('vcompFileInput').click()">
+            <input type="file" id="vcompFileInput" accept="video/*" class="hidden" />
+            <div class="dropzone-icon"><svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg></div>
+            <h4 class="font-bold text-white mb-1">Click or Drop Video File Here</h4>
+            <p class="text-xs text-white/50">Supports MP4, MOV, MKV, WebM, AVI (up to 2GB)</p>
+          </div>
+
+          <div id="vcompFileInfo" class="hidden p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between">
+            <div>
+              <span id="vcompFileName" class="text-white font-bold block text-sm truncate max-w-[280px]">video.mp4</span>
+              <span id="vcompFileSize" class="text-xs text-white/50">0 MB</span>
+            </div>
+            <video id="vcompSourcePreview" controls class="max-h-24 rounded border border-white/10"></video>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+            <div class="selector-block">
+              <label class="selector-label">Compression Preset</label>
+              <select id="vcompPreset" class="setting-select w-full mt-1">
+                <option value="recommended" selected>Balanced (Quality & Size)</option>
+                <option value="extreme">Extreme Small (High compression)</option>
+                <option value="minimal">Minimal Loss (Visually lossless)</option>
+              </select>
+            </div>
+            <div class="selector-block">
+              <label class="selector-label">Target Resolution</label>
+              <select id="vcompResolution" class="setting-select w-full mt-1">
+                <option value="original" selected>Keep Original</option>
+                <option value="1080">1080P Full HD</option>
+                <option value="720">720P HD</option>
+                <option value="480">480P SD</option>
+              </select>
+            </div>
+            <div class="selector-block">
+              <label class="selector-label">Video Codec</label>
+              <select id="vcompCodec" class="setting-select w-full mt-1">
+                <option value="h264" selected>H.264 / AVC (Universally compatible)</option>
+                <option value="hevc">H.265 / HEVC (Best size reduction)</option>
+                <option value="vp9">VP9 (WebM streaming)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="pt-2">
+            <button type="button" class="action-btn action-btn-primary w-full py-3" id="vcompBtnStart">Compress Video Now</button>
+          </div>
+
+          <div id="vcompProgressBox" class="hidden space-y-2 p-4 rounded-xl bg-sky-950/40 border border-sky-500/20">
+            <div class="flex justify-between text-xs text-sky-400 font-bold">
+              <span id="vcompProgressLabel">Compressing...</span>
+              <span id="vcompProgressPercent">0%</span>
+            </div>
+            <div class="progress-track"><div id="vcompProgressBar" class="progress-fill" style="width: 0%"></div></div>
+          </div>
+
+          <div id="vcompResultCard" class="hidden p-4 rounded-xl bg-emerald-950/30 border border-emerald-500/30 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-emerald-400 font-bold text-sm">✓ Compression Complete!</span>
+              <span id="vcompResSavedPct" class="studio-tag studio-tag-green">Saved 0%</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div><span class="text-white/40 block">Original</span><span id="vcompResOrigSize" class="text-white font-medium">0 MB</span></div>
+              <div><span class="text-white/40 block">Compressed</span><span id="vcompResNewSize" class="text-emerald-400 font-bold">0 MB</span></div>
+            </div>
+            <video id="vcompOutPreview" controls class="w-full max-h-56 rounded-lg bg-black"></video>
+            <div class="flex gap-2 pt-2">
+              <a id="vcompDownloadBtn" href="#" class="action-btn action-btn-primary flex-1" download>Download Video</a>
+              <button class="action-btn action-btn-secondary" onclick="window.MDY_STUDIO.switchCategory('workspace')">View in Workspace</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Video Tool 2: Converter Workspace -->
+        <div class="studio-tool-workspace hidden surface-card" data-category="video" data-tool="convert" id="tool_video_convert">
+          <div class="studio-workspace-header">
+            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('video')">← Back to Video Studio</button>
+            <span class="studio-tag studio-tag-blue">VIDEO CONVERTER</span>
+          </div>
+
+          <div class="studio-dropzone" id="vconvDropZone" onclick="document.getElementById('vconvFileInput').click()">
+            <input type="file" id="vconvFileInput" accept="video/*" class="hidden" />
+            <div class="dropzone-icon"><svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg></div>
+            <h4 class="font-bold text-white mb-1">Select Video to Convert</h4>
+            <p class="text-xs text-white/50">MP4, WebM, MOV, MKV, AVI, TS</p>
+          </div>
+
+          <div id="vconvFileInfo" class="hidden p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between">
+            <span id="vconvFileName" class="text-white font-bold text-sm truncate max-w-[280px]">video.mov</span>
+            <span id="vconvFileSize" class="text-xs text-white/50">0 MB</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="selector-block">
+              <label class="selector-label">Target Format</label>
+              <select id="vconvFormat" class="setting-select w-full mt-1">
+                <option value="mp4" selected>MP4 (MPEG-4)</option>
+                <option value="webm">WebM (VP9 / Opus)</option>
+                <option value="mov">MOV (QuickTime)</option>
+                <option value="mkv">MKV (Matroska)</option>
+              </select>
+            </div>
+            <div class="selector-block">
+              <label class="selector-label">Video Encoder</label>
+              <select id="vconvVCodec" class="setting-select w-full mt-1">
+                <option value="h264" selected>libx264 (Standard)</option>
+                <option value="hevc">libx265 (High Efficiency)</option>
+                <option value="vp9">libvpx-vp9</option>
+              </select>
+            </div>
+          </div>
+
+          <button type="button" class="action-btn action-btn-primary w-full py-3" id="vconvBtnStart">Convert Format</button>
+        </div>
+
+        <!-- Video Tool 3: Timeline Video Editor -->
+        <div class="studio-tool-workspace hidden surface-card" data-category="video" data-tool="editor" id="tool_video_editor">
+          <div class="studio-workspace-header">
+            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('video')">← Back to Video Studio</button>
+            <span class="studio-tag studio-tag-blue">TIMELINE VIDEO EDITOR</span>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2 space-y-3">
+              <div class="relative aspect-video bg-black rounded-xl overflow-hidden border border-white/10 shadow-2xl">
+                <video id="editorPreviewVideo" controls class="w-full h-full object-contain"></video>
+                <div id="editorTextOverlay" class="absolute inset-0 pointer-events-none flex items-center justify-center p-4"></div>
+              </div>
+
+              <!-- Multi-track Timeline -->
+              <div class="timeline-container">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs font-bold text-white/60">TRACKS TIMELINE</span>
+                  <div class="flex gap-2">
+                    <button type="button" class="action-btn action-btn-secondary !p-1 text-xs" id="editorBtnSplit">Cut / Split</button>
+                    <button type="button" class="action-btn action-btn-secondary !p-1 text-xs" id="editorBtnAddText">+ Text</button>
+                  </div>
+                </div>
+                <div class="timeline-track relative">
+                  <span class="timeline-track-label">VIDEO</span>
+                  <div class="timeline-clip" id="editorVideoClip" style="left: 0%; width: 100%;">Video Clip</div>
+                </div>
+                <div class="timeline-track relative">
+                  <span class="timeline-track-label">AUDIO</span>
+                  <div class="timeline-clip !bg-cyan-500/30 !border-cyan-400" id="editorAudioClip" style="left: 0%; width: 100%;">Audio Track</div>
+                </div>
+                <div class="timeline-track relative">
+                  <span class="timeline-track-label">TEXT</span>
+                  <div class="timeline-clip !bg-pink-500/30 !border-pink-400" id="editorTextClip" style="left: 10%; width: 50%;">Title Overlay</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Controls Panel -->
+            <div class="space-y-3 p-3 rounded-xl bg-white/5 border border-white/10">
+              <h4 class="font-bold text-white text-sm">Editor Controls</h4>
+              <div>
+                <label class="text-xs text-white/50 block">Load Main Video</label>
+                <input type="file" id="editorFileInput" accept="video/*" class="w-full text-xs text-white/70 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-white/10 file:text-white" />
+              </div>
+              <div>
+                <label class="text-xs text-white/50 block">Overlay Text</label>
+                <input type="text" id="editorTextInput" class="url-input !py-1 text-xs" placeholder="Headline text..." />
+              </div>
+              <button type="button" class="action-btn action-btn-primary w-full mt-2" id="editorBtnExport">Export Edited Video</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           4. AUDIO STUDIO VIEW
+           ========================================== -->
+      <section class="view-section hidden" id="viewAudio" data-category="audio" aria-labelledby="audioStudioHeading">
+        <div class="hero-block glass-main-card">
+          <div class="glass-specular-ray" aria-hidden="true"></div>
+          <h1 class="hero-title" id="audioStudioHeading">Audio Studio</h1>
+          <p class="hero-subtitle">High-fidelity waveform editing, MP3 ripping, gain normalization, and batch conversion.</p>
+        </div>
+
+        <div id="landing_audio" class="studio-landing-container">
+          <div class="studio-tools-grid">
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('audio', 'editor')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"></path></svg></div>
+                <h3 class="tool-card-title">Waveform Audio Editor</h3>
+                <p class="tool-card-desc">Visual waveform scrubbing with Web Audio API, selection trimming, and volume fade.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Editor</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('audio', 'extract')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 100-6 3 3 0 000 6z"></path></svg></div>
+                <h3 class="tool-card-title">Extract Audio from Video</h3>
+                <p class="tool-card-desc">Extract high-bitrate MP3, WAV, AAC, or M4A soundtracks from any video file.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Extractor</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('audio', 'convert')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></div>
+                <h3 class="tool-card-title">Audio Converter</h3>
+                <p class="tool-card-desc">Convert formats: MP3, WAV, AAC, M4A, FLAC, OGG, OPUS with custom bitrate.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Converter</span><span>→</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Audio Tool: Waveform Editor Workspace -->
+        <div class="studio-tool-workspace hidden surface-card" data-category="audio" data-tool="editor" id="tool_audio_editor">
+          <div class="studio-workspace-header">
+            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('audio')">← Back to Audio Studio</button>
+            <span class="studio-tag studio-tag-blue">WAVEFORM AUDIO EDITOR</span>
+          </div>
+
+          <div class="studio-dropzone" id="aeditorDropZone" onclick="document.getElementById('aeditorFileInput').click()">
+            <input type="file" id="aeditorFileInput" accept="audio/*,video/*" class="hidden" />
+            <div class="dropzone-icon"><svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"></path></svg></div>
+            <h4 class="font-bold text-white mb-1">Upload Audio or Video Track</h4>
+            <p class="text-xs text-white/50">Instant waveform analysis via Web Audio API</p>
+          </div>
+
+          <!-- Waveform Canvas Viewport -->
+          <div class="waveform-canvas-box" id="waveformBox">
+            <canvas id="waveformCanvas"></canvas>
+            <div id="waveformSelection" class="waveform-selection hidden"></div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <button type="button" class="action-btn action-btn-primary" id="aeditorBtnPlay">▶ Play</button>
+              <button type="button" class="action-btn action-btn-secondary" id="aeditorBtnTrim">Trim Selection</button>
+              <button type="button" class="action-btn action-btn-secondary" id="aeditorBtnNormalize">Normalize Gain</button>
+            </div>
+            <span id="aeditorTimeDisplay" class="text-xs font-mono text-white/70">00:00 / 00:00</span>
+          </div>
+
+          <div class="pt-3 border-t border-white/10 flex justify-end">
+            <button type="button" class="action-btn action-btn-primary" id="aeditorBtnExport">Export Audio File (WAV/MP3)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           5. IMAGE STUDIO VIEW
+           ========================================== -->
+      <section class="view-section hidden" id="viewImage" data-category="image" aria-labelledby="imageStudioHeading">
+        <div class="hero-block glass-main-card">
+          <div class="glass-specular-ray" aria-hidden="true"></div>
+          <h1 class="hero-title" id="imageStudioHeading">Image Studio</h1>
+          <p class="hero-subtitle">Interactive split comparison compression, background remover, palette extractor, and EXIF tools.</p>
+        </div>
+
+        <div id="landing_image" class="studio-landing-container">
+          <div class="studio-tools-grid">
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('image', 'compress')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg></div>
+                <h3 class="tool-card-title">Image Compressor</h3>
+                <p class="tool-card-desc">Lossy & lossless image compression with interactive before/after split slider.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Compressor</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('image', 'bg_remove')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></div>
+                <h3 class="tool-card-title">Background Remover</h3>
+                <p class="tool-card-desc">Color distance matting & threshold transparency in high-definition PNG.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Remover</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('image', 'color_picker')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4 4 4 0 014-4c1.1 0 2.05.45 2.73 1.17l5.96-5.96a2 2 0 112.83 2.83l-5.96 5.96A4 4 0 017 21z"></path></svg></div>
+                <h3 class="tool-card-title">Color Picker & Palette</h3>
+                <p class="tool-card-desc">Extract top dominant color palette and precise pixel hex codes from any photo.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Color Picker</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('image', 'exif')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></div>
+                <h3 class="tool-card-title">EXIF Metadata Remover</h3>
+                <p class="tool-card-desc">Inspect camera models, GPS coordinates, exposure, and strip all EXIF for privacy.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch EXIF Tool</span><span>→</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Image Tool 1: Compressor with Before/After Slider -->
+        <div class="studio-tool-workspace hidden surface-card" data-category="image" data-tool="compress" id="tool_image_compress">
+          <div class="studio-workspace-header">
+            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('image')">← Back to Image Studio</button>
+            <span class="studio-tag studio-tag-blue">IMAGE COMPRESSOR</span>
+          </div>
+
+          <div class="studio-dropzone" id="icompDropZone" onclick="document.getElementById('icompFileInput').click()">
+            <input type="file" id="icompFileInput" accept="image/*" class="hidden" />
+            <div class="dropzone-icon"><svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg></div>
+            <h4 class="font-bold text-white mb-1">Select Image to Compress</h4>
+            <p class="text-xs text-white/50">JPEG, PNG, WebP, AVIF</p>
+          </div>
+
+          <!-- Interactive Split Compare Slider -->
+          <div class="compare-slider-container hidden" id="compSliderContainer">
+            <img id="compAfterImg" class="compare-after-img" alt="Compressed" />
+            <div class="compare-before-wrapper" id="compBeforeWrapper">
+              <img id="compBeforeImg" class="compare-before-img" alt="Original" />
+            </div>
+            <div class="compare-handle" id="compSliderHandle">⇄</div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            <div>
+              <label class="text-xs text-white/60 block">Quality Target (<span id="icompQualityVal">80</span>%)</label>
+              <input type="range" id="icompQualitySlider" min="10" max="100" value="80" class="w-full mt-2" />
+            </div>
+            <div class="flex items-end gap-2">
+              <a id="icompDownloadBtn" href="#" class="action-btn action-btn-primary flex-1" download>Download Image</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           6. MEDIA TOOLS VIEW
+           ========================================== -->
+      <section class="view-section hidden" id="viewMediaTools" data-category="media-tools" aria-labelledby="mediaToolsHeading">
+        <div class="hero-block glass-main-card">
+          <div class="glass-specular-ray" aria-hidden="true"></div>
+          <h1 class="hero-title" id="mediaToolsHeading">Media Tools Studio</h1>
+          <p class="hero-subtitle">Custom thumbnail designer, GIF studio, contact sheets, and aspect ratio solver.</p>
+        </div>
+
+        <div id="landing_media-tools" class="studio-landing-container">
+          <div class="studio-tools-grid">
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('media-tools', 'thumbnail')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg></div>
+                <h3 class="tool-card-title">Thumbnail Canvas Editor</h3>
+                <p class="tool-card-desc">Create high-CTR YouTube, TikTok, and Instagram thumbnails with text and badges.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Canvas</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('media-tools', 'gif')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path></svg></div>
+                <h3 class="tool-card-title">GIF Studio & Maker</h3>
+                <p class="tool-card-desc">Compress GIF, extract frames, adjust speed, or transcode to MP4 video.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch GIF Studio</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('media-tools', 'aspect')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg></div>
+                <h3 class="tool-card-title">Aspect Ratio Calculator</h3>
+                <p class="tool-card-desc">Solve target width/height dimensions across 16:9, 9:16, 4:3, 1:1, and 21:9.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Calculator</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('media-tools', 'contact_sheet')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg></div>
+                <h3 class="tool-card-title">Contact Sheet Generator</h3>
+                <p class="tool-card-desc">Generate a 12-frame thumbnail contact sheet overview of any video.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Generator</span><span>→</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Thumbnail Editor Tool Workspace -->
+        <div class="studio-tool-workspace hidden surface-card" data-category="media-tools" data-tool="thumbnail" id="tool_media_tools_thumbnail">
+          <div class="studio-workspace-header">
+            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('media-tools')">← Back to Media Tools</button>
+            <span class="studio-tag studio-tag-blue" id="thumbnailPresetLabel">YouTube Thumbnail (1280×720)</span>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2">
+              <canvas id="thumbnailCanvas" class="w-full rounded-xl bg-slate-900 border border-white/10 shadow-2xl"></canvas>
+            </div>
+            <div class="space-y-3 p-3 rounded-xl bg-white/5 border border-white/10 text-xs">
+              <div>
+                <label class="text-white/50 block mb-1">Preset Template</label>
+                <div class="grid grid-cols-2 gap-1">
+                  <button class="action-btn action-btn-secondary !text-[11px] !p-1" onclick="MDY_MEDIA_TOOLS.setCanvasPreset(1280, 720, 'YouTube')">YouTube (16:9)</button>
+                  <button class="action-btn action-btn-secondary !text-[11px] !p-1" onclick="MDY_MEDIA_TOOLS.setCanvasPreset(1080, 1920, 'TikTok')">TikTok (9:16)</button>
+                  <button class="action-btn action-btn-secondary !text-[11px] !p-1" onclick="MDY_MEDIA_TOOLS.setCanvasPreset(1080, 1080, 'Instagram')">IG Post (1:1)</button>
+                  <button class="action-btn action-btn-secondary !text-[11px] !p-1" onclick="MDY_MEDIA_TOOLS.setCanvasPreset(1200, 675, 'Twitter')">X / Twitter</button>
+                </div>
+              </div>
+              <div>
+                <label class="text-white/50 block mb-1">Upload Background Image</label>
+                <input type="file" accept="image/*" onchange="MDY_MEDIA_TOOLS.handleThumbnailImageUpload(event)" class="w-full text-[11px]" />
+              </div>
+              <div>
+                <label class="text-white/50 block mb-1">Headline Text</label>
+                <input type="text" id="thumbHeadlineInput" value="BEST STREAM MOMENTS" oninput="MDY_MEDIA_TOOLS.updateCanvasParam('headline', this.value)" class="url-input !py-1 text-xs" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="text-white/50 block mb-1">Badge Text</label>
+                  <input type="text" value="4K ULTRA" oninput="MDY_MEDIA_TOOLS.updateCanvasParam('badge', this.value)" class="url-input !py-1 text-xs" />
+                </div>
+                <div>
+                  <label class="text-white/50 block mb-1">Badge Color</label>
+                  <input type="color" value="#ec4899" onchange="MDY_MEDIA_TOOLS.updateCanvasParam('badgeColor', this.value)" class="w-full h-8 rounded bg-transparent cursor-pointer" />
+                </div>
+              </div>
+              <button type="button" class="action-btn action-btn-primary w-full py-2.5 mt-2" onclick="MDY_MEDIA_TOOLS.downloadThumbnail()">Download Thumbnail (PNG)</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           7. PDF & DOCUMENTS VIEW
+           ========================================== -->
+      <section class="view-section hidden" id="viewPdf" data-category="pdf" aria-labelledby="pdfStudioHeading">
+        <div class="hero-block glass-main-card">
+          <div class="glass-specular-ray" aria-hidden="true"></div>
+          <h1 class="hero-title" id="pdfStudioHeading">PDF & Documents</h1>
+          <p class="hero-subtitle">Universal PDF tools: compress, watermark, text extraction, images to PDF, and DOCX parser.</p>
+        </div>
+
+        <div id="landing_pdf" class="studio-landing-container">
+          <div class="studio-tools-grid">
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('pdf', 'compress')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg></div>
+                <h3 class="tool-card-title">PDF Watermark & Page Numberer</h3>
+                <p class="tool-card-desc">Inject custom watermarks, stamps, and page numbers into PDF documents.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Watermark</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('pdf', 'docx')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg></div>
+                <h3 class="tool-card-title">DOCX to Text & Document Converter</h3>
+                <p class="tool-card-desc">Parse Microsoft Word DOCX XML streams and convert text/CSV to PDF.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Converter</span><span>→</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PDF Watermark Tool Workspace -->
+        <div class="studio-tool-workspace hidden surface-card" data-category="pdf" data-tool="compress" id="tool_pdf_compress">
+          <div class="studio-workspace-header">
+            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('pdf')">← Back to PDF Tools</button>
+            <span class="studio-tag studio-tag-blue">PDF WATERMARK & TOOLS</span>
+          </div>
+
+          <div class="studio-dropzone" onclick="document.getElementById('pdfFileInput').click()">
+            <input type="file" id="pdfFileInput" accept="application/pdf" class="hidden" />
+            <div class="dropzone-icon"><svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg></div>
+            <h4 class="font-bold text-white mb-1">Select PDF File</h4>
+            <p class="text-xs text-white/50">Add watermark, extract text, or compress</p>
+          </div>
+          <div id="pdfSelectedFiles"></div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            <div>
+              <label class="text-xs text-white/50 block mb-1">Watermark Stamp Text</label>
+              <input type="text" id="pdfWatermarkText" value="MDY CONFIDENTIAL" class="url-input !py-1.5 text-xs" />
+            </div>
+            <div class="flex items-end gap-2">
+              <button type="button" class="action-btn action-btn-primary flex-1" onclick="MDY_PDF_STUDIO.applyWatermark()">Apply Watermark & Download</button>
+              <button type="button" class="action-btn action-btn-secondary" onclick="MDY_PDF_STUDIO.extractTextFromPdf()">Extract Text</button>
+            </div>
+          </div>
+          <textarea id="pdfExtractedText" class="w-full h-32 p-3 rounded-xl bg-black/40 border border-white/10 text-xs font-mono text-white/80 mt-2" placeholder="Extracted plain text will appear here..."></textarea>
+        </div>
+
+        <!-- DOCX Tool Workspace -->
+        <div class="studio-tool-workspace hidden surface-card" data-category="pdf" data-tool="docx" id="tool_pdf_docx">
+          <div class="studio-workspace-header">
+            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('pdf')">← Back to PDF Tools</button>
+            <span class="studio-tag studio-tag-blue">DOCX XML CONVERTER</span>
+          </div>
+
+          <div class="studio-dropzone" onclick="document.getElementById('docxInput').click()">
+            <input type="file" id="docxInput" accept=".docx" class="hidden" onchange="MDY_PDF_STUDIO.convertDocxToText(this)" />
+            <div class="dropzone-icon"><svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg></div>
+            <h4 class="font-bold text-white mb-1">Upload Microsoft Word (.docx) File</h4>
+            <p class="text-xs text-white/50">Parses raw XML body tags directly in browser</p>
+          </div>
+          <div id="docxStatus"></div>
+          <textarea id="docxTextOutput" class="w-full h-48 p-3 rounded-xl bg-black/40 border border-white/10 text-xs font-mono text-white/80 mt-2" placeholder="Unpacked DOCX text content will appear here..."></textarea>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           8. FILE TOOLS VIEW
+           ========================================== -->
+      <section class="view-section hidden" id="viewFileTools" data-category="file-tools" aria-labelledby="fileToolsHeading">
+        <div class="hero-block glass-main-card">
+          <div class="glass-specular-ray" aria-hidden="true"></div>
+          <h1 class="hero-title" id="fileToolsHeading">File Tools & Utilities</h1>
+          <p class="hero-subtitle">PKZip creator, safe archive unpacker, SHA-256 hash generator, and developer file tools.</p>
+        </div>
+
+        <div id="landing_file-tools" class="studio-landing-container">
+          <div class="studio-tools-grid">
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('file-tools', 'zip')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"></path></svg></div>
+                <h3 class="tool-card-title">ZIP Creator & Inspector</h3>
+                <p class="tool-card-desc">Pack files into ZIP in-browser, inspect archive entries, and check path safety.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch ZIP Studio</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('file-tools', 'hash')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg></div>
+                <h3 class="tool-card-title">Hash Generator & Verifier</h3>
+                <p class="tool-card-desc">Calculate SHA-256, SHA-512, SHA-1, CRC-32 checksums instantly using Web Crypto.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Hashes</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('file-tools', 'calc')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></div>
+                <h3 class="tool-card-title">File Size & Speed Estimator</h3>
+                <p class="tool-card-desc">Estimate transfer times across 3G, 4G, 5G, and Gigabit Fiber networks.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Estimator</span><span>→</span></div>
+            </div>
+
+            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('file-tools', 'json')">
+              <div>
+                <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg></div>
+                <h3 class="tool-card-title">JSON & Developer Utilities</h3>
+                <p class="tool-card-desc">Format & validate JSON, Base64 encoder/decoder, diff checker, and hex viewer.</p>
+              </div>
+              <div class="tool-card-footer"><span>Launch Utilities</span><span>→</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ZIP Tool Workspace -->
+        <div class="studio-tool-workspace hidden surface-card" data-category="file-tools" data-tool="zip" id="tool_file_tools_zip">
+          <div class="studio-workspace-header">
+            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('file-tools')">← Back to File Tools</button>
+            <span class="studio-tag studio-tag-blue">ZIP ARCHIVE STUDIO</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Create ZIP -->
+            <div class="p-4 rounded-xl bg-white/5 border border-white/10 space-y-3">
+              <h4 class="font-bold text-white text-sm">1. Create New ZIP</h4>
+              <div class="studio-dropzone !p-6" onclick="document.getElementById('zipFilesInput').click()">
+                <input type="file" id="zipFilesInput" multiple class="hidden" />
+                <p class="text-xs text-white/60">Click or Drop multiple files to pack</p>
+              </div>
+              <div id="zipFilesList"></div>
+              <button type="button" class="action-btn action-btn-primary w-full" onclick="MDY_FILE_TOOLS.createZipArchive()">Create ZIP Archive</button>
+              <div id="zipCreateStatus"></div>
+            </div>
+
+            <!-- Inspect ZIP -->
+            <div class="p-4 rounded-xl bg-white/5 border border-white/10 space-y-3">
+              <h4 class="font-bold text-white text-sm">2. Inspect Existing ZIP</h4>
+              <div class="studio-dropzone !p-6" onclick="document.getElementById('zipInspectInput').click()">
+                <input type="file" id="zipInspectInput" accept=".zip" class="hidden" onchange="MDY_FILE_TOOLS.inspectZipFile(this)" />
+                <p class="text-xs text-white/60">Upload ZIP to inspect entries & check safety</p>
+              </div>
+              <div id="zipInspectOutput"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hash Generator Workspace -->
+        <div class="studio-tool-workspace hidden surface-card" data-category="file-tools" data-tool="hash" id="tool_file_tools_hash">
+          <div class="studio-workspace-header">
+            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('file-tools')">← Back to File Tools</button>
+            <span class="studio-tag studio-tag-blue">HASH GENERATOR</span>
+          </div>
+
+          <div class="studio-dropzone" onclick="document.getElementById('hashFileInput').click()">
+            <input type="file" id="hashFileInput" class="hidden" onchange="MDY_FILE_TOOLS.calculateHashes(this)" />
+            <div class="dropzone-icon"><svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg></div>
+            <h4 class="font-bold text-white mb-1">Select Any File to Calculate Checksums</h4>
+            <p class="text-xs text-white/50">SHA-256, SHA-512, SHA-1, CRC-32 (Processed in memory)</p>
+          </div>
+          <div id="hashResults"></div>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           9. WORKSPACE CENTRAL CONSOLE
+           ========================================== -->
+      <section class="view-section hidden" id="viewWorkspace" data-category="workspace" aria-labelledby="workspaceHeading">
+        <div class="hero-block glass-main-card">
+          <div class="glass-specular-ray" aria-hidden="true"></div>
+          <div class="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h1 class="hero-title" id="workspaceHeading" style="margin: 0; text-align: left;">Workspace Console</h1>
+              <p class="hero-subtitle" style="text-align: left; margin-top: 4px;">Central console for session media, active processing jobs, and batch downloads.</p>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" class="action-btn action-btn-secondary" onclick="window.MDY_WORKSPACE.refresh()">↻ Refresh</button>
+              <button type="button" class="action-btn action-btn-secondary hover:!text-rose-400" onclick="window.MDY_WORKSPACE.clearWorkspace()">Clear All</button>
+            </div>
+          </div>
+
+          <!-- Storage Gauge Meter -->
+          <div class="mt-4 p-3 rounded-xl bg-white/5 border border-white/10 space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <span class="text-white/60">Temporary Storage Usage</span>
+              <span id="workspaceStorageText" class="text-sky-400 font-mono font-medium">0 MB of 1000 MB (0 files)</span>
+            </div>
+            <div class="progress-track"><div id="workspaceStorageMeter" class="progress-fill" style="width: 0%"></div></div>
+          </div>
+        </div>
+
+        <!-- Drag & Dropzone to Workspace -->
+        <div class="studio-dropzone mt-4" id="workspaceDropzone" onclick="document.getElementById('workspaceUploadInput').click()">
+          <input type="file" id="workspaceUploadInput" multiple class="hidden" />
+          <div class="dropzone-icon"><svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg></div>
+          <h4 class="font-bold text-white mb-1">Drag & Drop Files Anywhere into Workspace</h4>
+          <p class="text-xs text-white/50">Auto-routes to Video, Audio, Image, or Document tools</p>
+        </div>
+
+        <!-- Active Jobs -->
+        <div id="workspaceActiveJobs" class="hidden mt-4"></div>
+
+        <!-- Workspace Tabs -->
+        <div class="flex items-center gap-2 border-b border-white/10 pb-3 mt-6">
+          <button type="button" class="ws-tab-btn active border-b-2 border-sky-500 text-sky-400 text-xs font-bold pb-1" data-tab="all" onclick="MDY_WORKSPACE.setTab('all')">All Files</button>
+          <button type="button" class="ws-tab-btn text-white/60 text-xs font-bold pb-1 hover:text-white" data-tab="uploaded" onclick="MDY_WORKSPACE.setTab('uploaded')">Uploaded</button>
+          <button type="button" class="ws-tab-btn text-white/60 text-xs font-bold pb-1 hover:text-white" data-tab="processed" onclick="MDY_WORKSPACE.setTab('processed')">Processed Outputs</button>
+        </div>
+
+        <!-- Files Grid -->
+        <div class="studio-tools-grid mt-4" id="workspaceFilesGrid"></div>
+
+        <div id="workspaceEmptyState" class="surface-card empty-state mt-4">
+          <p class="empty-title">Workspace is empty</p>
+          <p class="empty-subtitle">Upload files above or download media to organize and process them here.</p>
+        </div>
+      </section>
+
     </main>
 
     <footer class="footer" role="contentinfo">
@@ -978,6 +1827,25 @@
       </div>
     </div>
 
+    <!-- WORKSPACE FILE PREVIEW LIGHTBOX MODAL -->
+    <div class="photo-lightbox-modal hidden" id="workspacePreviewModal" role="dialog" aria-modal="true" aria-label="Workspace Preview">
+      <div class="lightbox-backdrop" onclick="window.MDY_WORKSPACE.closePreview()"></div>
+      <div class="lightbox-container" style="max-width: 860px; width: 92%;">
+        <div class="lightbox-header">
+          <div class="font-bold text-white text-sm" id="previewModalTitle">Preview</div>
+          <button type="button" class="lightbox-close-btn" onclick="window.MDY_WORKSPACE.closePreview()" aria-label="Close preview">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="lightbox-body" id="previewModalContent" style="padding: 16px;">
+          <!-- Dynamically populated video/audio/image/text preview -->
+        </div>
+      </div>
+    </div>
+
+    <!-- TOAST CONTAINER -->
+    <div id="studioToastContainer" class="studio-toast-container"></div>
+
     <!-- FLOATING DOWNLOAD PANEL -->
     <aside class="floating-download-dock hidden" id="floatingDownloadDock" role="status" aria-live="polite">
       <div class="dock-glass-body">
@@ -1000,6 +1868,14 @@
     </aside>
   </div>
 
-  <script src="/app.js?v=20261105-v8" defer></script>
+    <script src="/js/studio-core.js?v=20261105-v9"></script>
+  <script src="/js/video-studio.js?v=20261105-v9"></script>
+  <script src="/js/audio-studio.js?v=20261105-v9"></script>
+  <script src="/js/image-studio.js?v=20261105-v9"></script>
+  <script src="/js/media-tools.js?v=20261105-v9"></script>
+  <script src="/js/pdf-documents.js?v=20261105-v9"></script>
+  <script src="/js/file-tools.js?v=20261105-v9"></script>
+  <script src="/js/workspace.js?v=20261105-v9"></script>
+  <script src="/app.js?v=20261105-v9" defer></script>
 </body>
 </html>

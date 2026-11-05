@@ -20,6 +20,7 @@ const requiredAssets = [
   'public/styles.css',
   'public/app.js',
   'src/migrations/001_init.sql',
+  'src/migrations/002_media_studio.sql',
   '.env.example',
 ];
 

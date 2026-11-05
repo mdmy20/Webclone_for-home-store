@@ -14,7 +14,7 @@ const ROOT = path.resolve(__dirname, '..');
 
 function collectJsFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', 'storage', '.git', '.tools'].includes(entry.name)) continue;
+    if (['node_modules', 'storage', '.git', '.tools', '.wrangler'].includes(entry.name)) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       collectJsFiles(full, out);

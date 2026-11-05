@@ -47,6 +47,7 @@ const { isPeachrUrl, analyzePeachr, logFetch } = require('./providers/peachrProv
 const { analyzeUniversalFetch } = require('./providers/universalFetchProvider');
 const { AHM7Provider } = require('./providers/ahm7');
 const { Readable } = require('node:stream');
+const studioHandlers = require('./media-studio/api-handlers');
 
 const PUBLIC_DIR = path.join(config.rootDir, 'public');
 
@@ -1310,7 +1311,19 @@ function createAppServer(options = {}) {
   }
 
   function serveStaticFile(req, res, pathname) {
-    const spaRoutes = new Set(['/', '/history', '/settings']);
+    const spaRoutes = new Set([
+      '/',
+      '/history',
+      '/settings',
+      '/downloader',
+      '/video',
+      '/audio',
+      '/image',
+      '/media-tools',
+      '/pdf',
+      '/file-tools',
+      '/workspace',
+    ]);
     const relativeTarget = spaRoutes.has(pathname) ? '/index.html' : pathname;
     const safePath = path.normalize(relativeTarget).replace(/^(\.\.(\/|\\|$))+/, '');
     const fullPath = path.resolve(PUBLIC_DIR, `.${safePath}`);
@@ -1682,6 +1695,67 @@ function createAppServer(options = {}) {
         if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
         const mediaId = decodeURIComponent(thumbMatch[1]);
         return await handleThumbnail(req, res, mediaId);
+      }
+
+      // ==========================================
+      // MDY Media Studio & Workspace API
+      // ==========================================
+
+      if (pathname === '/api/studio/upload') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await studioHandlers.handleStudioUpload(req, res, clientHash);
+      }
+
+      if (pathname === '/api/studio/process') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await studioHandlers.handleStudioProcess(req, res, clientHash, readJsonBody);
+      }
+
+      const studioJobMatch = pathname.match(/^\/api\/studio\/job\/([^/]+)$/);
+      if (studioJobMatch) {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        return studioHandlers.handleStudioJobStatus(req, res, decodeURIComponent(studioJobMatch[1]));
+      }
+
+      const studioDownloadMatch = pathname.match(/^\/api\/studio\/download\/([^/]+)$/);
+      if (studioDownloadMatch) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') throw new AppError('METHOD_NOT_ALLOWED');
+        return studioHandlers.handleStudioDownload(req, res, decodeURIComponent(studioDownloadMatch[1]));
+      }
+
+      const studioFileMatch = pathname.match(/^\/api\/studio\/file\/([^/]+)$/);
+      if (studioFileMatch) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') throw new AppError('METHOD_NOT_ALLOWED');
+        return studioHandlers.handleStudioFileStream(req, res, decodeURIComponent(studioFileMatch[1]), clientHash);
+      }
+
+      const studioCancelMatch = pathname.match(/^\/api\/studio\/cancel\/([^/]+)$/);
+      if (studioCancelMatch) {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return studioHandlers.handleStudioCancel(req, res, decodeURIComponent(studioCancelMatch[1]));
+      }
+
+      if (pathname === '/api/studio/workspace') {
+        if (req.method === 'GET') {
+          return studioHandlers.handleStudioWorkspaceList(req, res, clientHash);
+        }
+        if (req.method === 'DELETE') {
+          return studioHandlers.handleStudioWorkspaceClear(req, res, clientHash);
+        }
+        throw new AppError('METHOD_NOT_ALLOWED');
+      }
+
+      if (pathname === '/api/studio/workspace/add') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await studioHandlers.handleStudioWorkspaceAdd(req, res, clientHash, readJsonBody);
+      }
+
+      const studioWsFileMatch = pathname.match(/^\/api\/studio\/workspace\/([^/]+)$/);
+      if (studioWsFileMatch) {
+        if (req.method === 'DELETE') {
+          return studioHandlers.handleStudioWorkspaceDelete(req, res, decodeURIComponent(studioWsFileMatch[1]), clientHash);
+        }
+        throw new AppError('METHOD_NOT_ALLOWED');
       }
 
       if (pathname.startsWith('/api/')) {

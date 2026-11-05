@@ -310,19 +310,29 @@
 
   function switchView(viewName) {
     state.currentView = viewName;
-    for (const btn of [els.navHome, els.navFetch, els.navHistory, els.navSettings]) {
-      if (btn) {
-        const isActive = btn.dataset.view === viewName;
-        btn.classList.toggle('active', isActive);
-        if (isActive && typeof btn.scrollIntoView === 'function') {
-          btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-        }
+    document.querySelectorAll('.topnav .nav-link').forEach(btn => {
+      const match = btn.dataset.view === viewName;
+      btn.classList.toggle('active', match);
+      if (match && typeof btn.scrollIntoView === 'function' && window.innerWidth <= 768) {
+        btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
       }
+    });
+
+    const isStudioCat = ['video', 'audio', 'image', 'media-tools', 'pdf', 'file-tools', 'workspace'].includes(viewName);
+    if (isStudioCat && window.MDY_STUDIO) {
+      window.MDY_STUDIO.switchCategory(viewName);
     }
-    if (els.viewHome) els.viewHome.classList.toggle('hidden', viewName !== 'home');
+
+    if (els.viewHome) els.viewHome.classList.toggle('hidden', viewName !== 'home' && viewName !== 'downloader');
     if (els.viewFetch) els.viewFetch.classList.toggle('hidden', viewName !== 'fetch');
     if (els.viewHistory) els.viewHistory.classList.toggle('hidden', viewName !== 'history');
     if (els.viewSettings) els.viewSettings.classList.toggle('hidden', viewName !== 'settings');
+
+    const studioViews = document.querySelectorAll('.view-section[data-category]');
+    studioViews.forEach(v => {
+      const isTarget = v.dataset.category === viewName || v.id === `view_${viewName}` || v.id === `view${viewName.charAt(0).toUpperCase() + viewName.slice(1)}`;
+      v.classList.toggle('hidden', !isTarget);
+    });
 
     if (viewName === 'history') {
       renderHistory();
@@ -1400,11 +1410,13 @@
     e.preventDefault();
     switchView('home');
   });
-  els.navHome.addEventListener('click', () => switchView('home'));
-  if (els.navFetch) els.navFetch.addEventListener('click', () => switchView('fetch'));
+  document.querySelectorAll('.topnav .nav-link').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const v = btn.dataset.view;
+      if (v) switchView(v);
+    });
+  });
   if (els.fetchForm) els.fetchForm.addEventListener('submit', handleFetchSubmit);
-  els.navHistory.addEventListener('click', () => switchView('history'));
-  els.navSettings.addEventListener('click', () => switchView('settings'));
 
   // Platform picker (logo-only). Auto-detects the platform from a pasted URL.
   const PLATFORM_NAMES = {
