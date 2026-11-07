@@ -2466,9 +2466,25 @@ async function handleJwplyrAnalyze(url) {
       },
     });
   }
-  if (!pageRes.ok) return errorResponse(pageRes.status, 'UPSTREAM_ERROR', 'Upstream error', `${isFilecoster ? 'filecoster' : 'jwplyr'} returned HTTP ${pageRes.status}`);
+  let html = '';
+  if (pageRes.ok) {
+    html = await pageRes.text();
+  } else {
+    try {
+      const rawRes = await fetchViaRawSocket(url, {
+        headers: {
+          'user-agent': BROWSER_UA,
+          'referer': url,
+          'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+      });
+      if (rawRes && rawRes.ok) {
+        html = await rawRes.text();
+      }
+    } catch (_) {}
+  }
+  if (!html) return errorResponse(pageRes.status || 502, 'UPSTREAM_ERROR', 'Upstream error', `${isFilecoster ? 'filecoster' : 'jwplyr'} returned HTTP ${pageRes.status}`);
 
-  const html = await pageRes.text();
   const rawTitle = (html.match(/<title>(.*?)<\/title>/i) || [])[1] || (isFilecoster ? 'Filecoster Video' : 'JW Player Video');
   const cleanTitle = rawTitle.replace(/\s*-\s*DoodStream/i, '').trim();
 
@@ -2482,11 +2498,21 @@ async function handleJwplyrAnalyze(url) {
   let lastStatus = 0;
 
   try {
+    let iframeHtml = '';
     const iframeRes = await fetch(iframeUrl, {
       headers: { 'User-Agent': BROWSER_UA, Referer: url },
     });
     if (iframeRes.ok) {
-      const iframeHtml = await iframeRes.text();
+      iframeHtml = await iframeRes.text();
+    } else {
+      const rawIframeRes = await fetchViaRawSocket(iframeUrl, {
+        headers: { 'user-agent': BROWSER_UA, 'referer': url },
+      });
+      if (rawIframeRes && rawIframeRes.ok) {
+        iframeHtml = await rawIframeRes.text();
+      }
+    }
+    if (iframeHtml) {
       const thumbMatch =
         iframeHtml.match(/poster=["']([^"']+)["']/) ||
         iframeHtml.match(/src=["'](https?:\/\/[^"']+\.(?:jpg|png|webp))["']/i);
@@ -2576,19 +2602,20 @@ async function handleJwplyrAnalyze(url) {
     }
   }
 
-  if (!videoUrl) {
-    // If blocked or 403, decode JWT payload for stream filename fallback
+  if (!videoUrl || !thumbnail) {
+    // If blocked or 403, decode JWT payload for stream filename and thumbnail fallback
     let payload = null;
     try {
       const urlObj = new URL(streamPageUrl || iframeUrl);
       const t = urlObj.searchParams.get('t');
       if (t) {
-        const p1 = t.split('.')[0];
-        payload = JSON.parse(atob(p1));
+        const p1 = t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/');
+        const padded = p1 + '='.repeat((4 - (p1.length % 4)) % 4);
+        payload = JSON.parse(atob(padded));
       }
     } catch (_) {}
 
-    if (payload && payload.rf) {
+    if (!videoUrl && payload && payload.rf) {
       const curSec = Math.floor(Date.now() / 1000);
       videoUrl = `https://mp4-11.overfetch.video/s/proxy/${curSec}/a/${payload.rf}`;
     }
@@ -3774,9 +3801,11 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
   const cleanTitle = (title || 'Media Video').replace(/[/\\?%*:|"<>]/g, '').trim();
   const variants = [];
 
-  const effectiveReferer = referer || ((sourceUrl.includes('jwplyr.com') || (sources[0] && sources[0].url && sources[0].url.includes('overfetch.video')))
-    ? 'https://jwplyr.com/'
-    : (sourceUrl.includes('pimpbunny.com') ? 'https://pimpbunny.com/' : (sourceUrl.includes('thothd.com') ? 'https://thothd.com/' : (sourceUrl.includes('asianviralhub.com') ? 'https://asianviralhub.com/' : (sourceUrl.includes('picazor.com') ? 'https://picazor.com/' : sourceUrl)))));
+  const effectiveReferer = referer || (sourceUrl.includes('filecoster.com')
+    ? 'https://filecoster.com/'
+    : ((sourceUrl.includes('jwplyr.com') || (sources[0] && sources[0].url && sources[0].url.includes('overfetch.video')))
+      ? 'https://jwplyr.com/'
+      : (sourceUrl.includes('pimpbunny.com') ? 'https://pimpbunny.com/' : (sourceUrl.includes('thothd.com') ? 'https://thothd.com/' : (sourceUrl.includes('asianviralhub.com') ? 'https://asianviralhub.com/' : (sourceUrl.includes('picazor.com') ? 'https://picazor.com/' : sourceUrl))))));
 
   if (customVariants) {
     for (let i = 0; i < sources.length; i++) {
@@ -4453,7 +4482,7 @@ async function handleUniversalFetchAnalyze(rawUrl) {
     return await handlePeachrAnalyze(rawUrl);
   }
 
-  if (hostname === 'jwplyr.com' || hostname.endsWith('.jwplyr.com')) {
+  if (hostname === 'jwplyr.com' || hostname.endsWith('.jwplyr.com') || hostname === 'filecoster.com' || hostname.endsWith('.filecoster.com')) {
     return await handleJwplyrAnalyze(rawUrl);
   }
 
@@ -4567,7 +4596,7 @@ async function handleUniversalFetchAnalyze(rawUrl) {
       try {
         const fullIframeUrl = new URL(iframeSrc, finalUrl).toString();
         const fHost = new URL(fullIframeUrl).hostname.toLowerCase();
-        if (fHost === 'jwplyr.com' || fHost.endsWith('.jwplyr.com')) {
+        if (fHost === 'jwplyr.com' || fHost.endsWith('.jwplyr.com') || fHost === 'filecoster.com' || fHost.endsWith('.filecoster.com')) {
           return await handleJwplyrAnalyze(fullIframeUrl);
         }
         const subRes = await fetch(fullIframeUrl, {
@@ -5505,7 +5534,6 @@ export default {
             try {
               const upstreamHeaders = {
                 'user-agent': BROWSER_UA,
-                'referer': ref,
                 'Referer': ref,
                 'origin': ref.endsWith('/') ? ref.slice(0, -1) : ref,
                 'accept': '*/*',

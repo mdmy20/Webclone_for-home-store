@@ -1473,6 +1473,7 @@
         h === 'pimpbunny.com' || h.endsWith('.pimpbunny.com') ||
         h === 'peachr.tv' || h.endsWith('.peachr.tv') ||
         h === 'jwplyr.com' || h.endsWith('.jwplyr.com') ||
+        h === 'filecoster.com' || h.endsWith('.filecoster.com') ||
         h === 'thothd.com' || h.endsWith('.thothd.com') ||
         h === 'asianviralhub.com' || h.endsWith('.asianviralhub.com') ||
         h === 'picazor.com' || h.endsWith('.picazor.com') ||
