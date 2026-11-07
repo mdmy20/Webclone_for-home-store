@@ -355,12 +355,16 @@ class FetchMediaService {
     }
 
     // Direct progressive download
+    const resolvedReferer = mediaUrl.includes('filecoster.com') || (refererUrl && refererUrl.includes('filecoster.com'))
+      ? 'https://filecoster.com/'
+      : (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com'))
+      ? 'https://jwplyr.com/'
+      : (refererUrl || mediaUrl);
     const upstreamRes = await fetch(mediaUrl, {
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'referer': (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) ? 'https://jwplyr.com/' : (refererUrl || mediaUrl),
-        'Referer': (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) ? 'https://jwplyr.com/' : (refererUrl || mediaUrl),
+        'Referer': resolvedReferer,
         Accept: '*/*',
       },
     });

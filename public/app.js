@@ -2770,7 +2770,9 @@
         dlBtn.style.gap = '6px';
         dlBtn.style.cursor = 'pointer';
         
-        const effectiveRef = (sourceUrl.includes('jwplyr.com') || (v.url && v.url.includes('overfetch.video')))
+        const effectiveRef = sourceUrl.includes('filecoster.com')
+          ? 'https://filecoster.com/'
+          : (sourceUrl.includes('jwplyr.com') || (v.url && v.url.includes('overfetch.video')))
           ? 'https://jwplyr.com/'
           : sourceUrl;
         const dlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(v.filename || 'media.mp4')}&referer=${encodeURIComponent(effectiveRef)}`;

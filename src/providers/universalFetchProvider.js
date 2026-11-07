@@ -33,6 +33,15 @@ function isJwplyrUrl(url) {
   }
 }
 
+function isFilecosterUrl(url) {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    return h === 'filecoster.com' || h.endsWith('.filecoster.com');
+  } catch (_) {
+    return false;
+  }
+}
+
 function isSpankbangUrl(url) {
   try {
     const h = new URL(url).hostname.toLowerCase();
@@ -176,20 +185,30 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// 1. Adapter: jwplyr.com
+// 1. Adapter: jwplyr.com / filecoster.com
 async function analyzeJwplyr(url) {
-  logFetch('info', 'Executing jwplyr adapter', { url });
-  const pageRes = await fetch(url, {
+  const isFilecoster = isFilecosterUrl(url);
+  logFetch('info', isFilecoster ? 'Executing filecoster adapter' : 'Executing jwplyr adapter', { url });
+  let pageRes = await fetch(url, {
     headers: {
       'User-Agent': USER_AGENT,
       Referer: 'https://twitter.com/',
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     },
   });
-  if (!pageRes.ok) throw new Error(`jwplyr returned HTTP ${pageRes.status}`);
+  if (!pageRes.ok) {
+    pageRes = await fetch(url, {
+      headers: {
+        'User-Agent': USER_AGENT,
+        Referer: url,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+    });
+  }
+  if (!pageRes.ok) throw new Error(`${isFilecoster ? 'filecoster' : 'jwplyr'} returned HTTP ${pageRes.status}`);
 
   const html = await pageRes.text();
-  const rawTitle = (html.match(/<title>(.*?)<\/title>/i) || [])[1] || 'JW Player Video';
+  const rawTitle = (html.match(/<title>(.*?)<\/title>/i) || [])[1] || (isFilecoster ? 'Filecoster Video' : 'JW Player Video');
   const cleanTitle = rawTitle.replace(/\s*-\s*DoodStream/i, '').replace(/Citra ukhty viral \d+/i, m => m).trim();
 
   // Find SRC
@@ -197,75 +216,88 @@ async function analyzeJwplyr(url) {
   if (!srcMatch) throw new Error('JW Player iframe configuration not found in page');
 
   const iframeUrl = new URL(srcMatch[1], url).toString();
-  const iframeRes = await fetch(iframeUrl, {
-    headers: {
-      'User-Agent': USER_AGENT,
-      Referer: url,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    },
-  });
-  if (!iframeRes.ok) throw new Error(`jwplyr iframe returned HTTP ${iframeRes.status}`);
-
-  const iframeHtml = await iframeRes.text();
-  const thumbMatch =
-    iframeHtml.match(/poster=["']([^"']+)["']/) ||
-    iframeHtml.match(/src=["'](https?:\/\/[^"']+\.(?:jpg|png|webp))["']/i);
-  const thumbnail = thumbMatch ? thumbMatch[1] : '';
-
-  const playerPathMatch =
-    iframeHtml.match(/playerPath\s*=\s*["']([^"']+)["']/) ||
-    iframeHtml.match(/<link\s+rel=["']prefetch["']\s+href=["']([^"']+)["']/i);
-  if (!playerPathMatch) throw new Error('jwplyr stream configuration not found');
-
-  const streamPageUrl = playerPathMatch[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
-
-  // Multi-tier header attempts to avoid Cloudflare 403 blocks
-  const headerAttempts = [
-    {
-      'User-Agent': USER_AGENT,
-      'Referer': iframeUrl,
-      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-      'Sec-Fetch-Dest': 'iframe',
-      'Sec-Fetch-Mode': 'navigate',
-      'Sec-Fetch-Site': 'same-origin',
-    },
-    {
-      'User-Agent': USER_AGENT,
-      'Referer': 'https://vidoy.com/',
-      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Sec-Fetch-Dest': 'iframe',
-      'Sec-Fetch-Mode': 'navigate',
-      'Sec-Fetch-Site': 'cross-site',
-    },
-    {
-      'User-Agent': USER_AGENT,
-      'Referer': 'https://jwplyr.com/',
-      'Accept': '*/*',
-    },
-  ];
-
+  let thumbnail = '';
+  let streamPageUrl = '';
   let streamHtml = '';
   let lastStatus = 0;
-  for (const h of headerAttempts) {
-    try {
-      const res = await fetch(streamPageUrl, { headers: h });
-      lastStatus = res.status;
-      if (res.ok) {
-        streamHtml = await res.text();
-        if (streamHtml.includes('.mp4') || streamHtml.includes('overfetch.video')) {
-          break;
-        }
+
+  try {
+    const iframeRes = await fetch(iframeUrl, {
+      headers: {
+        'User-Agent': USER_AGENT,
+        Referer: url,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+    });
+    if (iframeRes.ok) {
+      const iframeHtml = await iframeRes.text();
+      const thumbMatch =
+        iframeHtml.match(/poster=["']([^"']+)["']/) ||
+        iframeHtml.match(/src=["'](https?:\/\/[^"']+\.(?:jpg|png|webp))["']/i);
+      if (thumbMatch) thumbnail = thumbMatch[1];
+
+      const playerPathMatch =
+        iframeHtml.match(/playerPath\s*=\s*["']([^"']+)["']/) ||
+        iframeHtml.match(/<link\s+rel=["']prefetch["']\s+href=["']([^"']+)["']/i);
+      if (playerPathMatch) {
+        streamPageUrl = playerPathMatch[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
       }
-    } catch (_) {}
+    }
+  } catch (_) {}
+
+  if (streamPageUrl) {
+    // Multi-tier header attempts to avoid Cloudflare 403 blocks
+    const headerAttempts = [
+      {
+        'User-Agent': USER_AGENT,
+        'Referer': iframeUrl,
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+        'Sec-Fetch-Dest': 'iframe',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'same-origin',
+      },
+      {
+        'User-Agent': USER_AGENT,
+        'Referer': 'https://vidoy.com/',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Sec-Fetch-Dest': 'iframe',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      {
+        'User-Agent': USER_AGENT,
+        'Referer': isFilecoster ? 'https://filecoster.com/' : 'https://jwplyr.com/',
+        'Accept': '*/*',
+      },
+    ];
+
+    for (const h of headerAttempts) {
+      try {
+        const res = await fetch(streamPageUrl, { headers: h });
+        lastStatus = res.status;
+        if (res.ok) {
+          streamHtml = await res.text();
+          if (streamHtml.includes('.mp4') || streamHtml.includes('overfetch.video')) {
+            break;
+          }
+        }
+      } catch (_) {}
+    }
   }
 
   let videoUrl = '';
   if (streamHtml) {
     const sourceMatch =
-      streamHtml.match(/<source\s+src=["']([^"']+)["']/i) ||
-      streamHtml.match(/https?:\/\/[^\s"'<>]+\.mp4[^\s"'<>]*/i);
+      streamHtml.match(/<source\s+[^>]*src=["']([^"']+)["']/i) ||
+      streamHtml.match(/<video[^>]*src=["']([^"']+)["']/i) ||
+      streamHtml.match(/https?:\/\/[^\s"'<>]+\.mp4[^\s"'<>]*/i) ||
+      streamHtml.match(/https?:\/\/[^\s"'<>]*overfetch\.video[^\s"'<>]*/i);
     if (sourceMatch) {
-      videoUrl = sourceMatch[1] || sourceMatch[0];
+      videoUrl = (sourceMatch[1] || sourceMatch[0]).replace(/&amp;/g, '&');
+    }
+    if (!thumbnail) {
+      const streamThumbMatch = streamHtml.match(/poster=["']([^"']+)["']/i);
+      if (streamThumbMatch) thumbnail = streamThumbMatch[1];
     }
   }
 
@@ -273,7 +305,7 @@ async function analyzeJwplyr(url) {
     // If blocked or 403, decode JWT payload for stream filename
     let payload = null;
     try {
-      const urlObj = new URL(streamPageUrl);
+      const urlObj = new URL(streamPageUrl || iframeUrl);
       const t = urlObj.searchParams.get('t');
       if (t) {
         const p1 = t.split('.')[0];
@@ -285,18 +317,21 @@ async function analyzeJwplyr(url) {
       const curSec = Math.floor(Date.now() / 1000);
       videoUrl = `https://mp4-11.overfetch.video/s/proxy/${curSec}/a/${payload.rf}`;
     }
+    if (!thumbnail && payload && payload.im) {
+      thumbnail = `https://i.${isFilecoster ? 'filecoster.com' : 'jwplyr.com'}/image/${payload.im}`;
+    }
   }
 
   if (!videoUrl) {
-    throw new Error(lastStatus === 403 ? 'jwplyr stream page returned HTTP 403' : 'jwplyr direct MP4 stream URL not found');
+    throw new Error(lastStatus === 403 ? `${isFilecoster ? 'filecoster' : 'jwplyr'} stream page returned HTTP 403` : `${isFilecoster ? 'filecoster' : 'jwplyr'} direct MP4 stream URL not found`);
   }
 
   return buildStandardResult({
     title: cleanTitle,
-    author: 'JWPLYR',
+    author: isFilecoster ? 'FILECOSTER' : 'JWPLYR',
     duration: '',
     thumbnail,
-    platform: 'jwplyr',
+    platform: isFilecoster ? 'filecoster' : 'jwplyr',
     sourceUrl: url,
     sources: [
       { url: videoUrl, quality: 'Original', label: 'Original Source Master (MP4)', format: 'mp4' },
@@ -553,7 +588,9 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
   let sdSource = sources.find(s => s.quality === '480p' || s.quality === '360p' || s.quality === 'SD') || sources[sources.length - 1];
 
   const ext = originalSource.format || 'mp4';
-  const effectiveReferer = (sourceUrl.includes('jwplyr.com') || originalSource.url.includes('overfetch.video'))
+  const effectiveReferer = sourceUrl.includes('filecoster.com')
+    ? 'https://filecoster.com/'
+    : (sourceUrl.includes('jwplyr.com') || originalSource.url.includes('overfetch.video'))
     ? 'https://jwplyr.com/'
     : sourceUrl;
 
@@ -1051,7 +1088,7 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
   if (isPeachrUrl(targetUrl)) {
     return await analyzePeachr(targetUrl);
   }
-  if (isJwplyrUrl(targetUrl)) {
+  if (isJwplyrUrl(targetUrl) || isFilecosterUrl(targetUrl)) {
     return await analyzeJwplyr(targetUrl);
   }
   if (isSlicedriveUrl(targetUrl)) {
@@ -1156,7 +1193,7 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
       try {
         const fullIframeUrl = new URL(iframeSrc, finalUrl).toString();
         if (isSafeUrl(fullIframeUrl)) {
-          if (isJwplyrUrl(fullIframeUrl)) {
+          if (isJwplyrUrl(fullIframeUrl) || isFilecosterUrl(fullIframeUrl)) {
             return await analyzeJwplyr(fullIframeUrl);
           }
           const subRes = await fetch(fullIframeUrl, {
@@ -1201,6 +1238,7 @@ module.exports = {
   analyzeUniversalFetch,
   isPeachrUrl,
   isJwplyrUrl,
+  isFilecosterUrl,
   isSpankbangUrl,
   isPornhubUrl,
   isSafeUrl,

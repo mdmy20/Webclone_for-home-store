@@ -1445,7 +1445,9 @@ function createAppServer(options = {}) {
           throw new AppError('INVALID_URL', 'Media URL is required.');
         }
 
-        if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
+        if (mediaUrl.includes('filecoster.com') || (refererUrl && refererUrl.includes('filecoster.com'))) {
+          refererUrl = 'https://filecoster.com/';
+        } else if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
           refererUrl = 'https://jwplyr.com/';
         } else if (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com')) {
           refererUrl = 'https://peachr.tv/';
@@ -1475,7 +1477,9 @@ function createAppServer(options = {}) {
         if (!mediaUrl) throw new AppError('INVALID_URL', 'Media URL is required.');
 
         let refererUrl = parsedUrl ? parsedUrl.searchParams.get('referer') : '';
-        if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
+        if (mediaUrl.includes('filecoster.com') || (refererUrl && refererUrl.includes('filecoster.com'))) {
+          refererUrl = 'https://filecoster.com/';
+        } else if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
           refererUrl = 'https://jwplyr.com/';
         } else if (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com')) {
           refererUrl = 'https://peachr.tv/';
