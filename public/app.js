@@ -1479,6 +1479,7 @@
         h === 'picazor.com' || h.endsWith('.picazor.com') ||
         h === 'pornhub.com' || h.endsWith('.pornhub.com') ||
         h === 'spankbang.com' || h.endsWith('.spankbang.com') ||
+        h === 'eporner.com' || h.endsWith('.eporner.com') ||
         h === '1024tera.com' || h.endsWith('.1024tera.com') ||
         h.includes('terabox')
       ) {
@@ -2740,11 +2741,11 @@
         
         const qUpper = String(v.displayTag || v.quality || '').toUpperCase();
         let badgeStyle = 'background: rgba(236,72,153,0.18); border: 1px solid rgba(236,72,153,0.4); color: #ec4899;';
-        if (qUpper.includes('ORIGINAL') || v.id === 'original') {
+        if (qUpper.includes('ORIGINAL') || qUpper.includes('4K') || qUpper.includes('2160P') || v.id === 'original' || v.id === '2160p') {
           badgeStyle = 'background: linear-gradient(135deg, rgba(168,85,247,0.25), rgba(236,72,153,0.25)); border: 1px solid rgba(168,85,247,0.55); color: #c084fc;';
-        } else if (qUpper.includes('HD') || v.id === '1080p' || v.id === '720p') {
+        } else if (qUpper.includes('HD') || qUpper.includes('2K') || qUpper.includes('1440P') || v.id === '1440p' || v.id === '1080p' || v.id === '720p') {
           badgeStyle = 'background: rgba(59,130,246,0.2); border: 1px solid rgba(59,130,246,0.45); color: #60a5fa;';
-        } else if (qUpper.includes('SD') || v.id === '480p' || v.id === '360p') {
+        } else if (qUpper.includes('SD') || v.id === '480p' || v.id === '360p' || v.id === '240p') {
           badgeStyle = 'background: rgba(52,211,153,0.2); border: 1px solid rgba(52,211,153,0.45); color: #34d399;';
         }
 

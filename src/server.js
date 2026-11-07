@@ -44,7 +44,7 @@ const { instagramProvider: defaultInstagramProvider } = require('./providers/ins
 const { youtubeProvider: defaultYoutubeProvider } = require('./providers/youtube');
 const { fetchMediaService } = require('./providers/fetch_media');
 const { isPeachrUrl, analyzePeachr, logFetch } = require('./providers/peachrProvider');
-const { analyzeUniversalFetch } = require('./providers/universalFetchProvider');
+const { analyzeUniversalFetch, resolveFreshEpornerCdnUrl } = require('./providers/universalFetchProvider');
 const { AHM7Provider } = require('./providers/ahm7');
 const { Readable } = require('node:stream');
 const studioHandlers = require('./media-studio/api-handlers');
@@ -1445,7 +1445,11 @@ function createAppServer(options = {}) {
           throw new AppError('INVALID_URL', 'Media URL is required.');
         }
 
-        if (mediaUrl.includes('filecoster.com') || (refererUrl && refererUrl.includes('filecoster.com'))) {
+        const originalRefererParam = refererUrl || '';
+        const isEporner = mediaUrl.includes('eporner.com') || originalRefererParam.includes('eporner.com');
+        if (isEporner) {
+          refererUrl = 'https://www.eporner.com/';
+        } else if (mediaUrl.includes('filecoster.com') || (refererUrl && refererUrl.includes('filecoster.com'))) {
           refererUrl = 'https://filecoster.com/';
         } else if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
           refererUrl = 'https://jwplyr.com/';
@@ -1460,12 +1464,51 @@ function createAppServer(options = {}) {
 
         logFetch('info', 'Download stream requested', { url: mediaUrl, filename: targetFilename });
 
+        if (isEporner && !mediaUrl.includes('.m3u8')) {
+          const dlHeaders = {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            Referer: refererUrl,
+            Accept: '*/*',
+          };
+          if (req.headers.range) {
+            dlHeaders['Range'] = req.headers.range;
+          }
+          let upstreamRes = await fetch(mediaUrl, { headers: dlHeaders });
+          if (!upstreamRes.ok && upstreamRes.status !== 206) {
+            const freshUrl = await resolveFreshEpornerCdnUrl(mediaUrl, originalRefererParam);
+            if (freshUrl && freshUrl !== mediaUrl) {
+              upstreamRes = await fetch(freshUrl, { headers: dlHeaders });
+            }
+          }
+          if (!upstreamRes.ok && upstreamRes.status !== 206) {
+            throw new AppError('UPSTREAM_ERROR', `Eporner CDN returned HTTP ${upstreamRes.status}`);
+          }
+          res.statusCode = upstreamRes.status;
+          res.setHeader('Content-Type', upstreamRes.headers.get('content-type') || 'video/mp4');
+          const safeName = (targetFilename || 'eporner_video.mp4').replace(/[/\\?%*:|"<>]/g, '').trim();
+          const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+          res.setHeader('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+          res.setHeader('X-Display-Filename', asciiName);
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Cache-Control', 'private, no-store');
+          if (upstreamRes.headers.has('content-length')) {
+            res.setHeader('Content-Length', upstreamRes.headers.get('content-length'));
+          }
+          if (upstreamRes.headers.has('content-range')) {
+            res.setHeader('Content-Range', upstreamRes.headers.get('content-range'));
+          }
+          if (req.method === 'HEAD') return res.end();
+          return Readable.fromWeb(upstreamRes.body).pipe(res);
+        }
+
         const dlResult = await fetchMediaService.downloadMediaStream(mediaUrl, refererUrl, targetFilename);
         res.statusCode = 200;
         res.setHeader('Content-Type', dlResult.contentType || 'video/mp4');
         const safeName = (dlResult.filename || 'media.mp4').replace(/"/g, '');
-        res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
-        res.setHeader('X-Display-Filename', safeName);
+        const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+        res.setHeader('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+        res.setHeader('X-Display-Filename', asciiName);
         res.setHeader('Cache-Control', 'private, no-store');
         res.setHeader('Content-Length', String(dlResult.buffer.length));
         if (req.method === 'HEAD') return res.end();
@@ -1477,7 +1520,11 @@ function createAppServer(options = {}) {
         if (!mediaUrl) throw new AppError('INVALID_URL', 'Media URL is required.');
 
         let refererUrl = parsedUrl ? parsedUrl.searchParams.get('referer') : '';
-        if (mediaUrl.includes('filecoster.com') || (refererUrl && refererUrl.includes('filecoster.com'))) {
+        const originalRefererParam = refererUrl || '';
+        const isEporner = mediaUrl.includes('eporner.com') || originalRefererParam.includes('eporner.com');
+        if (isEporner) {
+          refererUrl = 'https://www.eporner.com/';
+        } else if (mediaUrl.includes('filecoster.com') || (refererUrl && refererUrl.includes('filecoster.com'))) {
           refererUrl = 'https://filecoster.com/';
         } else if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
           refererUrl = 'https://jwplyr.com/';
@@ -1500,7 +1547,13 @@ function createAppServer(options = {}) {
           headers['Range'] = req.headers.range;
         }
 
-        const upstreamRes = await fetch(mediaUrl, { headers });
+        let upstreamRes = await fetch(mediaUrl, { headers });
+        if (!upstreamRes.ok && upstreamRes.status !== 206 && isEporner && !isThumb) {
+          const freshUrl = await resolveFreshEpornerCdnUrl(mediaUrl, originalRefererParam);
+          if (freshUrl && freshUrl !== mediaUrl) {
+            upstreamRes = await fetch(freshUrl, { headers });
+          }
+        }
         if (!upstreamRes.ok && upstreamRes.status !== 206) {
           throw new AppError('UPSTREAM_ERROR', `Upstream returned ${upstreamRes.status}`);
         }

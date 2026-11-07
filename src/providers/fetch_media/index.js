@@ -355,12 +355,15 @@ class FetchMediaService {
     }
 
     // Direct progressive download
-    const resolvedReferer = mediaUrl.includes('filecoster.com') || (refererUrl && refererUrl.includes('filecoster.com'))
+    const isEporner = mediaUrl.includes('eporner.com') || (refererUrl && refererUrl.includes('eporner.com'));
+    const resolvedReferer = isEporner
+      ? 'https://www.eporner.com/'
+      : mediaUrl.includes('filecoster.com') || (refererUrl && refererUrl.includes('filecoster.com'))
       ? 'https://filecoster.com/'
       : (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com'))
       ? 'https://jwplyr.com/'
       : (refererUrl || mediaUrl);
-    const upstreamRes = await fetch(mediaUrl, {
+    let upstreamRes = await fetch(mediaUrl, {
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -368,6 +371,23 @@ class FetchMediaService {
         Accept: '*/*',
       },
     });
+
+    if (!upstreamRes.ok && isEporner) {
+      try {
+        const { resolveFreshEpornerCdnUrl } = require('../universalFetchProvider');
+        const freshUrl = await resolveFreshEpornerCdnUrl(mediaUrl, refererUrl);
+        if (freshUrl && freshUrl !== mediaUrl) {
+          upstreamRes = await fetch(freshUrl, {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+              'Referer': 'https://www.eporner.com/',
+              Accept: '*/*',
+            },
+          });
+        }
+      } catch (_) {}
+    }
 
     if (!upstreamRes.ok) {
       const err = new Error(`Upstream media HTTP ${upstreamRes.status}`);

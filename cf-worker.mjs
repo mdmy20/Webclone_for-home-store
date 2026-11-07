@@ -3805,7 +3805,7 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
     ? 'https://filecoster.com/'
     : ((sourceUrl.includes('jwplyr.com') || (sources[0] && sources[0].url && sources[0].url.includes('overfetch.video')))
       ? 'https://jwplyr.com/'
-      : (sourceUrl.includes('pimpbunny.com') ? 'https://pimpbunny.com/' : (sourceUrl.includes('thothd.com') ? 'https://thothd.com/' : (sourceUrl.includes('asianviralhub.com') ? 'https://asianviralhub.com/' : (sourceUrl.includes('picazor.com') ? 'https://picazor.com/' : sourceUrl))))));
+      : (sourceUrl.includes('pimpbunny.com') ? 'https://pimpbunny.com/' : (sourceUrl.includes('thothd.com') ? 'https://thothd.com/' : (sourceUrl.includes('asianviralhub.com') ? 'https://asianviralhub.com/' : (sourceUrl.includes('picazor.com') ? 'https://picazor.com/' : (sourceUrl.includes('eporner.com') ? sourceUrl : sourceUrl)))))));
 
   if (customVariants) {
     for (let i = 0; i < sources.length; i++) {
@@ -3820,6 +3820,10 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
         format: ext,
         type: ext === 'm3u8' ? 'HLS' : 'DIRECT',
         url: s.url,
+        ...(s.size ? { size: s.size } : {}),
+        ...(s.contentLength ? { contentLength: s.contentLength } : {}),
+        ...(s.width ? { width: s.width } : {}),
+        ...(s.height ? { height: s.height } : {}),
         downloadUrl: s.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(s.url)}&filename=${encodeURIComponent(fname)}&referer=${encodeURIComponent(effectiveReferer)}`,
         streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(s.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
         filename: fname,
@@ -4469,6 +4473,447 @@ async function handleSpankbangAnalyze(rawUrl) {
   });
 }
 
+// ==========================================
+// 6. Eporner Handler
+// ==========================================
+const EPORNER_QUALITY_META = {
+  '2160p': { rank: 2160, width: 3840, height: 2160, displayTag: '4K 2160P', label: 'MP4 2160p 4K (Ultra HD)' },
+  '1440p': { rank: 1440, width: 2560, height: 1440, displayTag: '2K 1440P', label: 'MP4 1440p 2K (Quad HD)' },
+  '1080p': { rank: 1080, width: 1920, height: 1080, displayTag: 'HD 1080P', label: 'MP4 1080p (Full HD)' },
+  '720p':  { rank: 720,  width: 1280, height: 720,  displayTag: 'HD 720P',  label: 'MP4 720p (High Definition)' },
+  '480p':  { rank: 480,  width: 854,  height: 480,  displayTag: 'SD 480P',  label: 'MP4 480p (Standard Definition)' },
+  '360p':  { rank: 360,  width: 640,  height: 360,  displayTag: 'SD 360P',  label: 'MP4 360p (Medium Quality)' },
+  '240p':  { rank: 240,  width: 426,  height: 240,  displayTag: 'SD 240P',  label: 'MP4 240p (Low Data)' },
+};
+
+function isEpornerUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return h === 'eporner.com' || h.endsWith('.eporner.com');
+  } catch (_) {
+    return false;
+  }
+}
+
+function extractEpornerVideoId(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const m =
+      u.pathname.match(/\/video-([a-zA-Z0-9]+)/i) ||
+      u.pathname.match(/\/(?:hd-porn|embed|dload)\/([a-zA-Z0-9]+)/i);
+    return m ? m[1] : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function computeEpornerHash(hexHash) {
+  if (!hexHash || hexHash.length < 32) return '';
+  let b36 = '';
+  for (let i = 0; i < 32; i += 8) {
+    const chunk = parseInt(hexHash.substring(i, i + 8), 16);
+    if (Number.isNaN(chunk)) return '';
+    b36 += chunk.toString(36);
+  }
+  return b36;
+}
+
+async function resolveFreshEpornerCdnUrl(mediaUrl, refererUrl = '') {
+  try {
+    const vid = extractEpornerVideoId(refererUrl) || extractEpornerVideoId(mediaUrl);
+    if (!vid) return '';
+    const qMatch = String(mediaUrl || '').match(/-(\d+p)(?:-av1)?\.mp4/i);
+    const targetQuality = qMatch ? qMatch[1].toLowerCase() : '';
+
+    const embedUrl = `https://www.eporner.com/embed/${vid}/`;
+    let html = '';
+    try {
+      const res = await fetch(embedUrl, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          'Referer': 'https://www.eporner.com/',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+      });
+      if (res.ok) html = await res.text();
+    } catch (_) {}
+
+    if (!html) {
+      try {
+        const sRes = await fetchViaRawSocket(embedUrl, {
+          headers: {
+            'user-agent': BROWSER_UA,
+            'referer': 'https://www.eporner.com/',
+            'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          },
+        });
+        if (sRes && sRes.ok) html = await sRes.text();
+      } catch (_) {}
+    }
+
+    if (html) {
+      const hashM =
+        html.match(/EP\.video\.player\.hash\s*=\s*['"]([a-f0-9]{32})['"]/i) ||
+        html.match(/hash\s*[:=]\s*['"]([a-f0-9]{32})['"]/i);
+      if (hashM) {
+        const b36 = computeEpornerHash(hashM[1]);
+        if (b36) {
+          const xhrUrl = `https://www.eporner.com/xhr/video/${vid}?hash=${b36}&domain=www.eporner.com&fallback=false&embed=true&supportedFormats=dash,mp4`;
+          let xData = null;
+          try {
+            const xRes = await fetch(xhrUrl, {
+              headers: {
+                'User-Agent': BROWSER_UA,
+                'Referer': embedUrl,
+                'X-Requested-With': 'XMLHttpRequest',
+              },
+            });
+            if (xRes.ok) xData = await xRes.json();
+          } catch (_) {}
+
+          if (!xData) {
+            try {
+              const sxRes = await fetchViaRawSocket(xhrUrl, {
+                headers: {
+                  'user-agent': BROWSER_UA,
+                  'referer': embedUrl,
+                  'x-requested-with': 'XMLHttpRequest',
+                  'accept': 'application/json',
+                },
+              });
+              if (sxRes && sxRes.ok) xData = JSON.parse(await sxRes.text());
+            } catch (_) {}
+          }
+
+          if (xData && xData.sources && xData.sources.mp4) {
+            let bestSrc = '';
+            let bestRank = -1;
+            for (const [k, val] of Object.entries(xData.sources.mp4)) {
+              if (!val || !val.src) continue;
+              const qStr = (val.labelShort || k).match(/\d+p/i);
+              const q = qStr ? qStr[0].toLowerCase() : '';
+              if (targetQuality && q === targetQuality) {
+                return val.src;
+              }
+              const r = EPORNER_QUALITY_META[q] ? EPORNER_QUALITY_META[q].rank : 0;
+              if (r > bestRank) {
+                bestRank = r;
+                bestSrc = val.src;
+              }
+            }
+            if (bestSrc) return bestSrc;
+          }
+        }
+      }
+    }
+    return `https://gvideo.eporner.com/${vid}/${vid}.mp4`;
+  } catch (_) {
+    return '';
+  }
+}
+
+async function handleEpornerAnalyze(rawUrl) {
+  let vid = extractEpornerVideoId(rawUrl);
+  let html = '';
+  let finalUrl = rawUrl;
+  let lastStatus = 0;
+
+  const fetchHeaders = [
+    {
+      'User-Agent': BROWSER_UA,
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Referer': 'https://www.eporner.com/',
+    },
+    {
+      'User-Agent': BROWSER_UA,
+      'Accept': '*/*',
+    },
+  ];
+
+  for (const h of fetchHeaders) {
+    try {
+      const pageRes = await fetch(rawUrl, { headers: h, redirect: 'follow' });
+      lastStatus = pageRes.status;
+      if (pageRes.ok) {
+        html = await pageRes.text();
+        finalUrl = pageRes.url || rawUrl;
+        if (html && (html.includes('EP.video.player') || html.includes('application/ld+json'))) {
+          break;
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (!html || (!html.includes('EP.video.player') && !html.includes('application/ld+json'))) {
+    try {
+      const sRes = await fetchViaRawSocket(rawUrl, {
+        headers: {
+          'user-agent': BROWSER_UA,
+          'referer': 'https://www.eporner.com/',
+          'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+      });
+      if (sRes && sRes.ok) {
+        const rawText = await sRes.text();
+        if (rawText) html = rawText;
+      }
+    } catch (_) {}
+  }
+
+  let title = '';
+  let author = 'Eporner';
+  let duration = '';
+  let poster = '';
+  let hexHash = '';
+  let fallbackContentUrl = '';
+  const dloadSizes = {};
+
+  if (html) {
+    const vidMatch =
+      html.match(/EP\.video\.player\.vid\s*=\s*['"]([^'"]+)['"]/i) ||
+      html.match(/vid\s*=\s*['"]([a-zA-Z0-9]+)\//i);
+    if (!vid && vidMatch) vid = vidMatch[1];
+    if (!vid) vid = extractEpornerVideoId(finalUrl);
+
+    const hashMatch =
+      html.match(/EP\.video\.player\.hash\s*=\s*['"]([a-f0-9]{32})['"]/i) ||
+      html.match(/hash\s*[:=]\s*['"]([a-f0-9]{32})['"]/i);
+    if (hashMatch) hexHash = hashMatch[1];
+
+    const posterMatch = html.match(/EP\.video\.player\.poster\s*=\s*['"]([^'"]+)['"]/i);
+    if (posterMatch) poster = posterMatch[1];
+
+    const uploaderMatch = html.match(/<a[^>]+href=["']\/profile\/([^/"']+)\/["'][^>]*>([^<]+)<\/a>/i);
+    if (uploaderMatch) author = uploaderMatch[2].trim() || uploaderMatch[1].trim();
+
+    const ldBlocks = html.matchAll(/<script\s+type=["']application\/ld\+json["']>([\s\S]*?)<\/script>/gi);
+    for (const lb of ldBlocks) {
+      try {
+        const ld = JSON.parse(lb[1]);
+        if (ld['@type'] === 'VideoObject' || ld.contentUrl || ld.duration) {
+          if (!title && ld.name) title = String(ld.name).trim();
+          if (!poster && ld.thumbnailUrl) {
+            poster = Array.isArray(ld.thumbnailUrl) ? ld.thumbnailUrl[0] : ld.thumbnailUrl;
+          }
+          if (!poster && ld.image) poster = ld.image;
+          if (ld.contentUrl) fallbackContentUrl = ld.contentUrl;
+          if (!duration && ld.duration) {
+            const dm = String(ld.duration).match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
+            if (dm) {
+              const h = dm[1] ? Number(dm[1]) : 0;
+              const m = dm[2] ? Number(dm[2]) : 0;
+              const s = dm[3] ? String(dm[3]).padStart(2, '0') : '00';
+              duration = h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!title) {
+      const ogTitle = html.match(/<meta\s+property=["']og:title["']\s+content=["'](.*?)["']/i);
+      if (ogTitle) title = ogTitle[1].replace(/\s*-\s*EPORNER.*$/i, '').trim();
+    }
+    if (!title) {
+      const tMatch = html.match(/<title>(.*?)<\/title>/i);
+      if (tMatch) title = tMatch[1].replace(/\s*-\s*EPORNER.*$/i, '').trim();
+    }
+    if (!poster) {
+      const ogImg = html.match(/<meta\s+property=["']og:image["']\s+content=["'](.*?)["']/i);
+      if (ogImg) poster = ogImg[1];
+    }
+
+    const dloadRegex = /href=["']\/dload\/[^"']+?-(\d+p)(-av1)?\.mp4["'][^>]*>[^<]*?\(([^)]+)\)/gi;
+    for (const dm of html.matchAll(dloadRegex)) {
+      const qKey = dm[1].toLowerCase();
+      const isAv1 = Boolean(dm[2]);
+      const infoParts = dm[3].split(',').map(s => s.trim());
+      const sizePart = infoParts.find(p => /\d+(?:\.\d+)?\s*(?:MB|GB|KB)/i.test(p));
+      if (sizePart && (!dloadSizes[qKey] || !isAv1)) {
+        dloadSizes[qKey] = sizePart;
+      }
+    }
+  }
+
+  // Fallback Method 2: Fetch Embed Page if hash is missing
+  if (vid && !hexHash) {
+    const embedUrl = `https://www.eporner.com/embed/${vid}/`;
+    let emHtml = '';
+    try {
+      const emRes = await fetch(embedUrl, {
+        headers: { 'User-Agent': BROWSER_UA, 'Referer': 'https://www.eporner.com/' },
+      });
+      if (emRes.ok) emHtml = await emRes.text();
+    } catch (_) {}
+
+    if (!emHtml) {
+      try {
+        const sEm = await fetchViaRawSocket(embedUrl, {
+          headers: { 'user-agent': BROWSER_UA, 'referer': 'https://www.eporner.com/' },
+        });
+        if (sEm && sEm.ok) emHtml = await sEm.text();
+      } catch (_) {}
+    }
+
+    if (emHtml) {
+      const hm =
+        emHtml.match(/EP\.video\.player\.hash\s*=\s*['"]([a-f0-9]{32})['"]/i) ||
+        emHtml.match(/hash\s*[:=]\s*['"]([a-f0-9]{32})['"]/i);
+      if (hm) hexHash = hm[1];
+      if (!poster) {
+        const pm = emHtml.match(/EP\.video\.player\.poster\s*=\s*['"]([^'"]+)['"]/i);
+        if (pm) poster = pm[1];
+      }
+      if (!title) {
+        const tm = emHtml.match(/<title>(.*?)<\/title>/i);
+        if (tm) title = tm[1].replace(/\s*-\s*EPORNER.*$/i, '').trim();
+      }
+    }
+  }
+
+  // Method 1 & 2 XHR Video API Resolution
+  const resolvedQualities = new Map();
+  if (vid && hexHash) {
+    const b36 = computeEpornerHash(hexHash);
+    if (b36) {
+      const xhrEndpoints = [
+        `https://www.eporner.com/xhr/video/${vid}?hash=${b36}&domain=www.eporner.com&fallback=false&embed=false&supportedFormats=dash,mp4`,
+        `https://www.eporner.com/xhr/video/${vid}?hash=${b36}&domain=www.eporner.com&fallback=true&embed=true&supportedFormats=mp4`,
+      ];
+      for (const xhrUrl of xhrEndpoints) {
+        let xData = null;
+        try {
+          const xRes = await fetch(xhrUrl, {
+            headers: {
+              'User-Agent': BROWSER_UA,
+              'Referer': finalUrl || `https://www.eporner.com/video-${vid}/`,
+              'X-Requested-With': 'XMLHttpRequest',
+              'Accept': 'application/json, text/javascript, */*; q=0.01',
+            },
+          });
+          if (xRes.ok) xData = await xRes.json();
+        } catch (_) {}
+
+        if (!xData) {
+          try {
+            const sxRes = await fetchViaRawSocket(xhrUrl, {
+              headers: {
+                'user-agent': BROWSER_UA,
+                'referer': finalUrl || `https://www.eporner.com/video-${vid}/`,
+                'x-requested-with': 'XMLHttpRequest',
+                'accept': 'application/json',
+              },
+            });
+            if (sxRes && sxRes.ok) xData = JSON.parse(await sxRes.text());
+          } catch (_) {}
+        }
+
+        if (xData) {
+          if (!duration && xData.duration) {
+            const dSec = Number(xData.duration) || 0;
+            if (dSec > 0) {
+              const h = Math.floor(dSec / 3600);
+              const m = Math.floor((dSec % 3600) / 60);
+              const s = String(dSec % 60).padStart(2, '0');
+              duration = h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+            }
+          }
+          const mp4Obj = (xData.sources && xData.sources.mp4) || {};
+          for (const [k, val] of Object.entries(mp4Obj)) {
+            if (!val || !val.src) continue;
+            const qMatch = (val.labelShort || k || val.src).match(/(2160p|1440p|1080p|720p|480p|360p|240p)/i);
+            const qKey = qMatch ? qMatch[1].toLowerCase() : (val.labelShort || k).trim();
+            if (!resolvedQualities.has(qKey)) {
+              resolvedQualities.set(qKey, val.src);
+            }
+          }
+          if (resolvedQualities.size > 0) break;
+        }
+      }
+    }
+  }
+
+  // Fallback Method 3: Eporner Public API v2 + gvideo stream
+  if (vid && (!title || !poster || resolvedQualities.size === 0)) {
+    try {
+      const apiRes = await fetch(`https://www.eporner.com/api/v2/video/id/?id=${encodeURIComponent(vid)}&thumbsize=big&format=json`, {
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/json' },
+      });
+      if (apiRes.ok) {
+        const apiData = await apiRes.json();
+        if (!title && apiData.title) title = String(apiData.title).trim();
+        if (!poster && apiData.default_thumb && apiData.default_thumb.src) poster = apiData.default_thumb.src;
+        if (!duration && apiData.length_min) duration = String(apiData.length_min).trim();
+      }
+    } catch (_) {}
+  }
+
+  if (resolvedQualities.size === 0) {
+    const gvideoCandidate = fallbackContentUrl || (vid ? `https://gvideo.eporner.com/${vid}/${vid}.mp4` : '');
+    if (gvideoCandidate) {
+      resolvedQualities.set('Original', gvideoCandidate);
+    }
+  }
+
+  if (resolvedQualities.size === 0) {
+    return errorResponse(
+      404,
+      'NO_MEDIA_FOUND',
+      'No streams found',
+      `Could not locate downloadable video streams for this Eporner URL (HTTP ${lastStatus || 404}).`
+    );
+  }
+
+  if (!title) title = vid ? `Eporner Video ${vid}` : 'Eporner Video';
+  const cleanTitle = title.replace(/[/\\?%*:|"<>]/g, '').trim();
+
+  // Sort available resolutions strictly from highest (4K 2160p) to lowest (240p)
+  const sortedEntries = Array.from(resolvedQualities.entries()).sort((a, b) => {
+    const rankA = EPORNER_QUALITY_META[a[0]] ? EPORNER_QUALITY_META[a[0]].rank : 500;
+    const rankB = EPORNER_QUALITY_META[b[0]] ? EPORNER_QUALITY_META[b[0]].rank : 500;
+    return rankB - rankA;
+  });
+
+  const sources = sortedEntries.map(([qKey, srcUrl], idx) => {
+    const meta = EPORNER_QUALITY_META[qKey] || {
+      rank: 500,
+      width: undefined,
+      height: undefined,
+      displayTag: qKey.toUpperCase(),
+      label: `MP4 ${qKey}`,
+    };
+    const isTop = idx === 0;
+    const tagPrefix = qKey === '2160p' ? '4K 2160p' : qKey === '1440p' ? '2K 1440p' : qKey;
+    return {
+      id: qKey,
+      url: srcUrl,
+      quality: qKey,
+      displayTag: meta.displayTag,
+      label: isTop ? `${meta.label.replace(/\)$/, ' • Highest Quality)')}` : meta.label,
+      format: 'mp4',
+      width: meta.width,
+      height: meta.height,
+      size: dloadSizes[qKey] || undefined,
+      filename: `${cleanTitle} [${tagPrefix}].mp4`,
+    };
+  });
+
+  const canonicalReferer = vid ? `https://www.eporner.com/video-${vid}/` : finalUrl;
+
+  return buildStandardFetchResult({
+    title: cleanTitle,
+    author,
+    duration,
+    thumbnail: poster,
+    platform: 'eporner',
+    sourceUrl: canonicalReferer,
+    sources,
+    referer: canonicalReferer,
+    customVariants: true,
+  });
+}
+
 async function handleUniversalFetchAnalyze(rawUrl) {
   let u = null;
   try {
@@ -4528,6 +4973,10 @@ async function handleUniversalFetchAnalyze(rawUrl) {
 
   if (isSpankbangUrl(rawUrl)) {
     return await handleSpankbangAnalyze(rawUrl);
+  }
+
+  if (isEpornerUrl(rawUrl)) {
+    return await handleEpornerAnalyze(rawUrl);
   }
 
   let pageRes = null;
@@ -4598,6 +5047,9 @@ async function handleUniversalFetchAnalyze(rawUrl) {
         const fHost = new URL(fullIframeUrl).hostname.toLowerCase();
         if (fHost === 'jwplyr.com' || fHost.endsWith('.jwplyr.com') || fHost === 'filecoster.com' || fHost.endsWith('.filecoster.com')) {
           return await handleJwplyrAnalyze(fullIframeUrl);
+        }
+        if (fHost === 'eporner.com' || fHost.endsWith('.eporner.com')) {
+          return await handleEpornerAnalyze(fullIframeUrl);
         }
         const subRes = await fetch(fullIframeUrl, {
           headers: { 'User-Agent': BROWSER_UA, Referer: finalUrl },
@@ -5328,8 +5780,12 @@ export default {
           return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is invalid or restricted.');
         }
 
-        let upstreamReferer = url.searchParams.get('referer') || '';
-        if (uParam.includes('filecoster.com') || upstreamReferer.includes('filecoster.com')) {
+        const originalRefererParam = url.searchParams.get('referer') || '';
+        const isEporner = uParam.includes('eporner.com') || originalRefererParam.includes('eporner.com');
+        let upstreamReferer = originalRefererParam;
+        if (isEporner) {
+          upstreamReferer = 'https://www.eporner.com/';
+        } else if (uParam.includes('filecoster.com') || upstreamReferer.includes('filecoster.com')) {
           upstreamReferer = 'https://filecoster.com/';
         } else if (uParam.includes('overfetch.video') || uParam.includes('jwplyr.com')) {
           upstreamReferer = 'https://jwplyr.com/';
@@ -5359,6 +5815,7 @@ export default {
         const candidateReferers = [
           upstreamReferer,
           '',
+          'https://www.eporner.com/',
           'https://filecoster.com/',
           'https://thothd.com/',
           'https://asianviralhub.com/',
@@ -5420,6 +5877,24 @@ export default {
           }
         }
 
+        if (!upstream && isEporner) {
+          try {
+            const freshUrl = await resolveFreshEpornerCdnUrl(uParam, originalRefererParam);
+            if (freshUrl && freshUrl !== uParam) {
+              const retryHeaders = {
+                'user-agent': BROWSER_UA,
+                'Referer': 'https://www.eporner.com/',
+                'accept': '*/*',
+              };
+              if (rangeHdr) retryHeaders['range'] = rangeHdr;
+              const retryRes = await fetch(freshUrl, { headers: retryHeaders });
+              if (retryRes.ok || retryRes.status === 206) {
+                upstream = retryRes;
+              }
+            }
+          } catch (_) {}
+        }
+
         if (!upstream) {
           for (const ref of candidateReferers) {
             try {
@@ -5459,7 +5934,7 @@ export default {
         const hdrs = new Headers();
         hdrs.set('Content-Type', upstream.headers.get('content-type') || (defaultExt === '.jpg' ? 'image/jpeg' : 'video/mp4'));
         hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
-        hdrs.set('X-Display-Filename', safeFilename);
+        hdrs.set('X-Display-Filename', asciiFilename);
         hdrs.set('Cache-Control', 'private, no-store');
         hdrs.set('Accept-Ranges', 'bytes');
         hdrs.set('Access-Control-Allow-Origin', '*');
@@ -5478,8 +5953,12 @@ export default {
           return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is invalid or restricted.');
         }
 
-        let upstreamReferer = url.searchParams.get('referer') || '';
-        if (uParam.includes('filecoster.com') || upstreamReferer.includes('filecoster.com')) {
+        const originalRefererParam = url.searchParams.get('referer') || '';
+        const isEporner = uParam.includes('eporner.com') || originalRefererParam.includes('eporner.com');
+        let upstreamReferer = originalRefererParam;
+        if (isEporner) {
+          upstreamReferer = 'https://www.eporner.com/';
+        } else if (uParam.includes('filecoster.com') || upstreamReferer.includes('filecoster.com')) {
           upstreamReferer = 'https://filecoster.com/';
         } else if (uParam.includes('overfetch.video') || uParam.includes('jwplyr.com')) {
           upstreamReferer = 'https://jwplyr.com/';
@@ -5497,6 +5976,7 @@ export default {
         const isThumb = pathname.includes('/thumb');
         const candidateReferers = [
           upstreamReferer,
+          'https://www.eporner.com/',
           'https://filecoster.com/',
           'https://www.redgifs.com/',
           'https://redgifs.com/',
@@ -5551,6 +6031,24 @@ export default {
               }
             } catch (_) {}
           }
+        }
+
+        if (!upstream && isEporner && !isThumb) {
+          try {
+            const freshUrl = await resolveFreshEpornerCdnUrl(uParam, originalRefererParam);
+            if (freshUrl && freshUrl !== uParam) {
+              const retryHeaders = {
+                'user-agent': BROWSER_UA,
+                'Referer': 'https://www.eporner.com/',
+                'accept': '*/*',
+              };
+              if (rangeHdr) retryHeaders['range'] = rangeHdr;
+              const retryRes = await fetch(freshUrl, { headers: retryHeaders });
+              if (retryRes.ok || retryRes.status === 206) {
+                upstream = retryRes;
+              }
+            }
+          } catch (_) {}
         }
 
         if (!upstream) {
