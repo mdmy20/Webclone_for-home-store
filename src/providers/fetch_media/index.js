@@ -314,47 +314,45 @@ class FetchMediaService {
     }
 
     const isHls = mediaUrl.includes('.m3u8');
+    const isDash = mediaUrl.includes('.mpd');
     const tools = detectToolchain();
 
-    // If HLS .m3u8, download & remux to MP4 using FFmpeg
-    if (isHls && tools.ffmpeg) {
+    // 1. If HLS (.m3u8) or DASH (.mpd), download & remux to MP4 using FFmpeg
+    if ((isHls || isDash) && tools.ffmpeg) {
       const randomId = crypto.randomBytes(4).toString('hex');
       const tempDir = path.join(config.storagePath || os.tmpdir(), 'tmp');
       if (!fs.existsSync(tempDir)) {
         try { fs.mkdirSync(tempDir, { recursive: true }); } catch (_) {}
       }
-      const tempOutput = path.join(tempDir, `fetch_hls_${randomId}.mp4`);
+      const tempOutput = path.join(tempDir, `fetch_stream_${randomId}.mp4`);
       const ref = refererUrl || mediaUrl;
 
       const ffmpegArgs = [
         '-headers', `Referer: ${ref}\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\r\n`,
         '-i', mediaUrl,
         '-c', 'copy',
-        '-bsf:a', 'aac_adtstoasc',
         '-movflags', '+faststart',
         '-y',
         tempOutput,
       ];
-
-      const res = await runProcess(tools.ffmpeg.cmd, ffmpegArgs, { timeoutMs: 60_000 });
-      if (res.code !== 0 || !fs.existsSync(tempOutput)) {
-        throw new Error(`FFmpeg HLS download failed with code ${res.code}`);
+      if (isHls) {
+        ffmpegArgs.splice(6, 0, '-bsf:a', 'aac_adtstoasc');
       }
 
-      const fileBuf = fs.readFileSync(tempOutput);
-      try {
-        fs.unlinkSync(tempOutput);
-      } catch (_) {}
-
-      const fname = targetFilename || `mdy.web.id-media-${randomId}.mp4`;
-      return {
-        buffer: fileBuf,
-        contentType: 'video/mp4',
-        filename: fname,
-      };
+      const res = await runProcess(tools.ffmpeg.cmd, ffmpegArgs, { timeoutMs: 90_000 });
+      if (res.code === 0 && fs.existsSync(tempOutput)) {
+        const fileBuf = fs.readFileSync(tempOutput);
+        try { fs.unlinkSync(tempOutput); } catch (_) {}
+        const fname = targetFilename || `mdy.web.id-media-${randomId}.mp4`;
+        return {
+          buffer: fileBuf,
+          contentType: 'video/mp4',
+          filename: fname,
+        };
+      }
     }
 
-    // Direct progressive download
+    // 2. Direct progressive download
     const isEporner = mediaUrl.includes('eporner.com') || (refererUrl && refererUrl.includes('eporner.com'));
     const resolvedReferer = isEporner
       ? 'https://www.eporner.com/'
@@ -363,49 +361,97 @@ class FetchMediaService {
       : (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com'))
       ? 'https://jwplyr.com/'
       : (refererUrl || mediaUrl);
-    let upstreamRes = await fetch(mediaUrl, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Referer': resolvedReferer,
-        Accept: '*/*',
-      },
-    });
 
-    if (!upstreamRes.ok && isEporner) {
+    let fileBuf = null;
+    let ct = null;
+    let lastStatus = 0;
+
+    try {
+      let upstreamRes = await fetch(mediaUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'referer': resolvedReferer,
+          'Referer': resolvedReferer,
+          Accept: '*/*',
+        },
+      });
+      if (!upstreamRes.ok && isEporner) {
+        try {
+          const { resolveFreshEpornerCdnUrl } = require('../universalFetchProvider');
+          const freshUrl = await resolveFreshEpornerCdnUrl(mediaUrl, refererUrl);
+          if (freshUrl && freshUrl !== mediaUrl) {
+            upstreamRes = await fetch(freshUrl, {
+              headers: {
+                'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                'Referer': 'https://www.eporner.com/',
+                Accept: '*/*',
+              },
+            });
+          }
+        } catch (_) {}
+      }
+      lastStatus = upstreamRes.status;
+      if (upstreamRes.ok) {
+        fileBuf = Buffer.from(await upstreamRes.arrayBuffer());
+        ct = upstreamRes.headers.get('content-type') || 'application/octet-stream';
+      }
+    } catch (_) {}
+
+    // 3. Fallback to yt-dlp if direct fetch failed
+    if (!fileBuf && tools.ytDlp) {
       try {
-        const { resolveFreshEpornerCdnUrl } = require('../universalFetchProvider');
-        const freshUrl = await resolveFreshEpornerCdnUrl(mediaUrl, refererUrl);
-        if (freshUrl && freshUrl !== mediaUrl) {
-          upstreamRes = await fetch(freshUrl, {
-            headers: {
-              'User-Agent':
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-              'Referer': 'https://www.eporner.com/',
-              Accept: '*/*',
-            },
-          });
+        const randomId = crypto.randomBytes(4).toString('hex');
+        const tempDir = path.join(config.storagePath || os.tmpdir(), 'tmp');
+        if (!fs.existsSync(tempDir)) {
+          try { fs.mkdirSync(tempDir, { recursive: true }); } catch (_) {}
+        }
+        const tempOutput = path.join(tempDir, `fetch_dl_${randomId}.%(ext)s`);
+        const ytdlpArgs = [
+          ...(tools.ytDlp.baseArgs || []),
+          '--force-ipv4',
+          '--no-playlist',
+          '--no-warnings',
+          '--socket-timeout', '20',
+          '--referer', refererUrl || mediaUrl,
+          '-o', tempOutput,
+          '--',
+          mediaUrl,
+        ];
+        if (tools.ffmpeg) {
+          const ffmpegLoc = path.isAbsolute(tools.ffmpeg.cmd) ? tools.ffmpeg.cmd : '/usr/bin/ffmpeg';
+          ytdlpArgs.push('--ffmpeg-location', ffmpegLoc);
+        }
+        const res = await runProcess(tools.ytDlp.cmd, ytdlpArgs, { timeoutMs: 90_000 });
+        if (res.code === 0) {
+          const files = fs.readdirSync(tempDir).filter(f => f.startsWith(`fetch_dl_${randomId}.`));
+          if (files.length > 0) {
+            const outPath = path.join(tempDir, files[0]);
+            fileBuf = fs.readFileSync(outPath);
+            try { fs.unlinkSync(outPath); } catch (_) {}
+            const outExt = path.extname(outPath).slice(1) || 'mp4';
+            ct = outExt === 'mp3' ? 'audio/mpeg' : 'video/mp4';
+          }
         }
       } catch (_) {}
     }
 
-    if (!upstreamRes.ok) {
-      const err = new Error(`Upstream media HTTP ${upstreamRes.status}`);
+    if (!fileBuf) {
+      const err = new Error(`Upstream media HTTP ${lastStatus || 502}`);
       err.code = 'PROVIDER_ERROR';
       err.status = 502;
       throw err;
     }
 
-    const fileBuf = Buffer.from(await upstreamRes.arrayBuffer());
-    const ct = upstreamRes.headers.get('content-type') || 'application/octet-stream';
-    const isVid = ct.includes('video') || mediaUrl.includes('.mp4');
-    const isAud = ct.includes('audio') || mediaUrl.includes('.mp3');
-    const ext = isVid ? 'mp4' : isAud ? 'mp3' : 'bin';
+    const isVid = (ct && ct.includes('video')) || mediaUrl.includes('.mp4') || mediaUrl.includes('.webm');
+    const isAud = (ct && ct.includes('audio')) || mediaUrl.includes('.mp3') || (targetFilename && targetFilename.endsWith('.mp3'));
+    const ext = isVid ? 'mp4' : (isAud ? 'mp3' : 'bin');
     const fname = targetFilename || `mdy.web.id-${new URL(mediaUrl).hostname}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
 
     return {
       buffer: fileBuf,
-      contentType: ct,
+      contentType: ct || (isVid ? 'video/mp4' : (isAud ? 'audio/mpeg' : 'application/octet-stream')),
       filename: fname,
     };
   }

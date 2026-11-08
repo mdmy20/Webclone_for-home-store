@@ -61,6 +61,7 @@ const MIME_BY_EXT = {
   '.webp': 'image/webp',
   '.gif': 'image/gif',
   '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 function setSecurityHeaders(res) {
@@ -72,10 +73,11 @@ function setSecurityHeaders(res) {
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self'",
+      "script-src 'self' 'sha256-vSL5BD8aA0e9PWaTp33VGgYMHjLy5UqiBXu3u/XpMzY=' 'sha256-kbAVBeic5+Ena6NKsX+OacFgRaKqwnxp9kbvXpYC1hY=' https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.google.com https://*.doubleclick.net https://*.googleadservices.com https://*.gstatic.com",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
-      "connect-src 'self'",
+      "img-src 'self' data: blob: https:",
+      "connect-src 'self' https://*.googlesyndication.com https://*.google.com https://*.doubleclick.net https://*.googleadservices.com",
+      "frame-src https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com",
       "media-src 'self' blob:",
       "font-src 'self' data:",
       "object-src 'none'",
@@ -1415,7 +1417,9 @@ function createAppServer(options = {}) {
           if (fetchMediaService.isAvailable()) {
             const scanRes = await fetchMediaService.scanUrl(targetUrl);
             return sendJson(res, 200, {
+              success: true,
               status: 'success',
+              ...scanRes,
               data: scanRes,
             });
           }
@@ -1453,8 +1457,30 @@ function createAppServer(options = {}) {
           refererUrl = 'https://filecoster.com/';
         } else if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
           refererUrl = 'https://jwplyr.com/';
-        } else if (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com')) {
+        } else if (mediaUrl.includes('peachr.tv')) {
           refererUrl = 'https://peachr.tv/';
+        } else if (mediaUrl.includes('redgifs.com')) {
+          refererUrl = 'https://www.redgifs.com/';
+        } else if (mediaUrl.includes('eporner.com')) {
+          refererUrl = 'https://www.eporner.com/';
+        } else if (mediaUrl.includes('pimpbunny.com')) {
+          refererUrl = 'https://pimpbunny.com/';
+        } else if (mediaUrl.includes('tiktok.com') || mediaUrl.includes('tiktokcdn.com') || mediaUrl.includes('tikwm.com')) {
+          refererUrl = 'https://www.tiktok.com/';
+        } else if (mediaUrl.includes('instagram.com') || mediaUrl.includes('cdninstagram.com')) {
+          refererUrl = 'https://www.instagram.com/';
+        } else if (mediaUrl.includes('twitter.com') || mediaUrl.includes('twimg.com')) {
+          refererUrl = 'https://twitter.com/';
+        } else if (mediaUrl.includes('reddit.com') || mediaUrl.includes('redd.it')) {
+          refererUrl = 'https://www.reddit.com/';
+        } else if (mediaUrl.includes('pinterest.com') || mediaUrl.includes('pinimg.com')) {
+          refererUrl = 'https://www.pinterest.com/';
+        } else if (mediaUrl.includes('vimeo.com') || mediaUrl.includes('vimeocdn.com')) {
+          refererUrl = 'https://vimeo.com/';
+        } else if (mediaUrl.includes('dailymotion.com')) {
+          refererUrl = 'https://www.dailymotion.com/';
+        } else if (mediaUrl.includes('streamable.com')) {
+          refererUrl = 'https://streamable.com/';
         } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;
@@ -1528,8 +1554,30 @@ function createAppServer(options = {}) {
           refererUrl = 'https://filecoster.com/';
         } else if (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com')) {
           refererUrl = 'https://jwplyr.com/';
-        } else if (mediaUrl.includes('peachr.tv') || mediaUrl.includes('redgifs.com')) {
+        } else if (mediaUrl.includes('peachr.tv')) {
           refererUrl = 'https://peachr.tv/';
+        } else if (mediaUrl.includes('redgifs.com')) {
+          refererUrl = 'https://www.redgifs.com/';
+        } else if (mediaUrl.includes('eporner.com')) {
+          refererUrl = 'https://www.eporner.com/';
+        } else if (mediaUrl.includes('pimpbunny.com')) {
+          refererUrl = 'https://pimpbunny.com/';
+        } else if (mediaUrl.includes('tiktok.com') || mediaUrl.includes('tiktokcdn.com') || mediaUrl.includes('tikwm.com')) {
+          refererUrl = 'https://www.tiktok.com/';
+        } else if (mediaUrl.includes('instagram.com') || mediaUrl.includes('cdninstagram.com')) {
+          refererUrl = 'https://www.instagram.com/';
+        } else if (mediaUrl.includes('twitter.com') || mediaUrl.includes('twimg.com')) {
+          refererUrl = 'https://twitter.com/';
+        } else if (mediaUrl.includes('reddit.com') || mediaUrl.includes('redd.it')) {
+          refererUrl = 'https://www.reddit.com/';
+        } else if (mediaUrl.includes('pinterest.com') || mediaUrl.includes('pinimg.com')) {
+          refererUrl = 'https://www.pinterest.com/';
+        } else if (mediaUrl.includes('vimeo.com') || mediaUrl.includes('vimeocdn.com')) {
+          refererUrl = 'https://vimeo.com/';
+        } else if (mediaUrl.includes('dailymotion.com')) {
+          refererUrl = 'https://www.dailymotion.com/';
+        } else if (mediaUrl.includes('streamable.com')) {
+          refererUrl = 'https://streamable.com/';
         } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;

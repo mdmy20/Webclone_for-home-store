@@ -66,6 +66,7 @@ function findPythonBinary() {
 function findFfmpegBinary(pythonBin) {
   const candidates = [
     config.ffmpegPath,
+    '/usr/bin/ffmpeg',
     'ffmpeg',
     'C:\\Users\\ASUS\\AppData\\Roaming\\Python\\Python314\\site-packages\\imageio_ffmpeg\\binaries\\ffmpeg-win-x86_64-v7.1.exe',
   ].filter(Boolean);
