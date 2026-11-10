@@ -5495,12 +5495,28 @@ async function handleUniversalFetchAnalyze(rawUrl) {
   }
 
   if (!parsed) {
+    const isPrivateVideo =
+      /this\s+video\s+is\s+a\s+private\s+video/i.test(html) ||
+      /only\s+(?:active\s+)?members\s+(?:who\s+upload\s+videos\s+)?can\s+watch/i.test(html) ||
+      /only\s+subscribers\s+can\s+watch/i.test(html) ||
+      /private\s+video.*(?:login|sign\s*up)/i.test(html) ||
+      /video\s+ini\s+bersifat\s+pribadi/i.test(html);
+
+    if (isPrivateVideo) {
+      return errorResponse(
+        403,
+        'ACCESS_RESTRICTED',
+        'Private Video (Login Required)',
+        'Video ini disetel sebagai video privat (Private Video) oleh pemiliknya di website sumber dan hanya dapat diakses oleh member yang sudah login. Sumber video tidak tersedia secara publik.'
+      );
+    }
+
     const iframeMatches = Array.from(html.matchAll(/<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/gi), m => m[1]);
     for (const rawIframeSrc of iframeMatches) {
       try {
         const iframeSrc = (rawIframeSrc || '').trim();
         if (!iframeSrc || iframeSrc.startsWith('about:') || iframeSrc.startsWith('javascript:')) continue;
-        if (/googlesyndication|doubleclick|googleads|disqus|facebook\.com\/plugins/i.test(iframeSrc)) continue;
+        if (/googlesyndication|doubleclick|googleads|disqus|facebook\.com\/plugins|banner|creo\/glv|popunder|exoclick|trafficjunky|juicyads/i.test(iframeSrc)) continue;
         const fullIframeUrl = new URL(iframeSrc, finalUrl).toString();
         const fHost = new URL(fullIframeUrl).hostname.toLowerCase();
         if (fHost === 'jwplyr.com' || fHost.endsWith('.jwplyr.com') || fHost === 'filecoster.com' || fHost.endsWith('.filecoster.com')) {
