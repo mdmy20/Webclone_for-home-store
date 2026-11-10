@@ -5946,6 +5946,8 @@ export default {
           upstreamReferer = 'https://www.pornhub.com/';
         } else if (uParam.includes('spankbang.com') || uParam.includes('sb-cd.com')) {
           upstreamReferer = 'https://spankbang.com/';
+        } else if (uParam.includes('thxhub.com') || uParam.includes('obchat.co') || uParam.includes('tvthai.co')) {
+          upstreamReferer = 'https://thxhub.com/';
         } else if (!upstreamReferer) {
           try {
             const mHost = new URL(uParam).hostname.toLowerCase();

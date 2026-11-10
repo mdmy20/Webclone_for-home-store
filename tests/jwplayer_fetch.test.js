@@ -316,4 +316,21 @@ test('JW Player Fetch Media Verification Suite', async t => {
     assert.ok(Array.isArray(json.detectedMedia));
     assert.ok(json.detectedMedia.length > 0);
   });
+
+  // --------------------------------------------------------------------------
+  // 9. User Requested URL Compatibility Test
+  // --------------------------------------------------------------------------
+  await t.test('9. User Requested URL: https://thxhub.com/watch?v=690379fd84f1d26add23de87', async () => {
+    const result = await analyzeUniversalFetch('https://thxhub.com/watch?v=690379fd84f1d26add23de87');
+
+    assert.equal(result.status, 'success');
+    assert.equal(result.platform, 'jwplayer', 'Must detect genuine JW Player on user requested URL');
+    assert.ok(result.data.title.includes('น้องหมิง'));
+    assert.ok(result.data.variants.length > 0);
+
+    const primary = result.data.variants[0];
+    assert.equal(primary.type, 'HLS');
+    assert.ok(primary.url.includes('/video/index.m3u8'), 'Must resolve to accessible working stream');
+    assert.ok(primary.downloadUrl.includes('/api/v1/fetch/download'));
+  });
 });

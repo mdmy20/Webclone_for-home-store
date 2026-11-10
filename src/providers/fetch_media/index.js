@@ -129,6 +129,7 @@ class FetchMediaService {
         try {
           const url = response.url();
           if (!url || url.startsWith('data:') || url.startsWith('blob:')) return;
+          if (response.status() >= 400) return;
 
           const headers = response.headers();
           const ct = (headers['content-type'] || '').toLowerCase();
@@ -352,6 +353,155 @@ class FetchMediaService {
     };
   }
 
+  async downloadAndRemuxHls(mediaUrl, refererUrl = '', targetFilename = null, tools = null) {
+    if (!tools) tools = detectToolchain();
+    if (!tools.ffmpeg) throw new Error('FFmpeg is required for HLS remuxing.');
+
+    const tempDir = path.join(config.storagePath || os.tmpdir(), 'tmp');
+    if (!fs.existsSync(tempDir)) {
+      try { fs.mkdirSync(tempDir, { recursive: true }); } catch (_) {}
+    }
+    const randomId = crypto.randomBytes(4).toString('hex');
+    const tempOutput = path.join(tempDir, `fetch_stream_${randomId}.mp4`);
+    const tempTs = path.join(tempDir, `fetch_stream_${randomId}.ts`);
+    const ref = refererUrl || mediaUrl;
+
+    const reqHeaders = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Referer': ref,
+      'Accept': '*/*',
+    };
+
+    // Helper: Strip dummy image headers (JPEG ffd8 / PNG 89504e47) to reach MPEG-TS sync packets
+    const stripDummyHeader = (buf) => {
+      if (!buf || buf.length < 188) return buf;
+      if (buf[0] === 0x47 && buf[188] === 0x47) return buf;
+      const maxSearch = Math.min(buf.length - 188 * 3, 16384);
+      for (let i = 0; i < maxSearch; i++) {
+        if (buf[i] === 0x47 && buf[i + 188] === 0x47 && buf[i + 376] === 0x47) {
+          return buf.subarray(i);
+        }
+      }
+      return buf;
+    };
+
+    // Recursive playlist parser to resolve sub-playlists / master playlists and handle 404 fallback
+    const resolvePlaylistSegments = async (currentUrl, depth = 0) => {
+      if (depth > 3) throw new Error('Too many playlist redirects');
+      let res = await fetch(currentUrl, { headers: reqHeaders });
+      if (!res.ok && res.status === 404 && currentUrl.endsWith('/index.m3u8')) {
+        const candidateUrl = currentUrl.replace(/\/index\.m3u8$/, '/video/index.m3u8');
+        const retryRes = await fetch(candidateUrl, { headers: reqHeaders });
+        if (retryRes.ok) {
+          currentUrl = candidateUrl;
+          res = retryRes;
+        }
+      }
+      if (!res.ok) throw new Error(`HLS playlist returned HTTP ${res.status}`);
+      const text = await res.text();
+
+      // If encrypted stream, let native FFmpeg attempt decryption
+      if (text.includes('#EXT-X-KEY')) {
+        return null;
+      }
+
+      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+      const isMaster = lines.some(l => l.startsWith('#EXT-X-STREAM-INF'));
+      if (isMaster) {
+        let bestSubUrl = null;
+        let maxBw = -1;
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
+            const bwMatch = lines[i].match(/BANDWIDTH=(\d+)/i);
+            const bw = bwMatch ? parseInt(bwMatch[1], 10) : 0;
+            const nextLine = lines[i + 1];
+            if (nextLine && !nextLine.startsWith('#') && bw >= maxBw) {
+              maxBw = bw;
+              bestSubUrl = new URL(nextLine, currentUrl).toString();
+            }
+          }
+        }
+        if (bestSubUrl) {
+          return await resolvePlaylistSegments(bestSubUrl, depth + 1);
+        }
+      }
+
+      const segments = [];
+      for (const line of lines) {
+        if (!line.startsWith('#')) {
+          segments.push(new URL(line, currentUrl).toString());
+        }
+      }
+      return segments;
+    };
+
+    const segmentUrls = await resolvePlaylistSegments(mediaUrl);
+    if (!segmentUrls || segmentUrls.length === 0) {
+      return null;
+    }
+
+    // Download segments with concurrency pool
+    const concurrency = 6;
+    const segments = new Array(segmentUrls.length);
+    let activeIndex = 0;
+
+    const worker = async () => {
+      while (activeIndex < segmentUrls.length) {
+        const idx = activeIndex++;
+        const sUrl = segmentUrls[idx];
+        let sRes = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            sRes = await fetch(sUrl, {
+              headers: reqHeaders,
+              signal: AbortSignal.timeout(30000),
+            });
+            if (sRes.ok) break;
+          } catch (_) {}
+        }
+        if (!sRes || !sRes.ok) {
+          throw new Error(`Failed to download segment ${idx + 1}/${segmentUrls.length}`);
+        }
+        const rawBuf = Buffer.from(await sRes.arrayBuffer());
+        segments[idx] = stripDummyHeader(rawBuf);
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, segmentUrls.length) }, () => worker()));
+
+    // Concatenate TS segments and write to tempTs
+    const combinedTs = Buffer.concat(segments);
+    fs.writeFileSync(tempTs, combinedTs);
+
+    const ffmpegArgs = [
+      '-i', tempTs,
+      '-c', 'copy',
+      '-movflags', '+faststart',
+      '-bsf:a', 'aac_adtstoasc',
+      '-y',
+      tempOutput,
+    ];
+
+    const res = await runProcess(tools.ffmpeg.cmd, ffmpegArgs, { timeoutMs: 120_000 });
+    try { fs.unlinkSync(tempTs); } catch (_) {}
+
+    if (res.code === 0 && fs.existsSync(tempOutput)) {
+      const fileBuf = fs.readFileSync(tempOutput);
+      try { fs.unlinkSync(tempOutput); } catch (_) {}
+      const rawBase = (targetFilename || `media_${randomId}`).replace(/\.[^.]+$/, '');
+      const fname = `${rawBase}.mp4`;
+      return {
+        buffer: fileBuf,
+        contentType: 'video/mp4',
+        filename: fname,
+      };
+    }
+
+    try { if (fs.existsSync(tempOutput)) fs.unlinkSync(tempOutput); } catch (_) {}
+    return null;
+  }
+
   async downloadMediaStream(mediaUrl, refererUrl = '', targetFilename = null) {
     if (!isSafeUrl(mediaUrl)) {
       const err = new Error('Invalid or restricted upstream media URL.');
@@ -366,13 +516,24 @@ class FetchMediaService {
 
     // 1. If HLS (.m3u8) or DASH (.mpd), download & remux to MP4 using FFmpeg
     if ((isHls || isDash) && tools.ffmpeg) {
+      const ref = refererUrl || mediaUrl;
+
+      // For HLS streams (including disguised segment formats), attempt segment pipeline
+      if (isHls) {
+        try {
+          const hlsRes = await this.downloadAndRemuxHls(mediaUrl, ref, targetFilename, tools);
+          if (hlsRes && hlsRes.buffer && hlsRes.buffer.length > 0) {
+            return hlsRes;
+          }
+        } catch (_) {}
+      }
+
       const randomId = crypto.randomBytes(4).toString('hex');
       const tempDir = path.join(config.storagePath || os.tmpdir(), 'tmp');
       if (!fs.existsSync(tempDir)) {
         try { fs.mkdirSync(tempDir, { recursive: true }); } catch (_) {}
       }
       const tempOutput = path.join(tempDir, `fetch_stream_${randomId}.mp4`);
-      const ref = refererUrl || mediaUrl;
 
       const ffmpegArgs = [
         '-headers', `Referer: ${ref}\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\r\n`,

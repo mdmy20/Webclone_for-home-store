@@ -417,7 +417,7 @@ async function extractJwPlayerFromHtml(html, pageUrl, options = {}) {
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
             Referer: pageUrl,
           },
-          signal: AbortSignal.timeout(7000),
+          signal: AbortSignal.timeout(12000),
         });
 
         if (subRes.ok) {
@@ -439,6 +439,60 @@ async function extractJwPlayerFromHtml(html, pageUrl, options = {}) {
         }
       } catch (_) {}
     }
+  }
+
+  // 6. Preflight verification: prioritize accessible sources and handle 404 fallbacks
+  if (results.sources.length > 0 && options.fetchIframes === false) {
+    try {
+      const liveSources = [];
+      await Promise.all(
+        results.sources.map(async (s) => {
+          try {
+            const headRes = await fetch(s.url, {
+              method: 'HEAD',
+              headers: {
+                'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                Referer: pageUrl,
+              },
+              signal: AbortSignal.timeout(3500),
+            });
+            if (headRes.ok) {
+              liveSources.push(s);
+            } else if (headRes.status === 404 && s.url.endsWith('/index.m3u8')) {
+              const altUrl = s.url.replace(/\/index\.m3u8$/, '/video/index.m3u8');
+              const altHead = await fetch(altUrl, {
+                method: 'HEAD',
+                headers: {
+                  'User-Agent':
+                    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                  Referer: pageUrl,
+                },
+                signal: AbortSignal.timeout(3500),
+              });
+              if (altHead.ok) {
+                liveSources.push({ ...s, url: altUrl });
+              }
+            } else if (headRes.status !== 404) {
+              liveSources.push(s);
+            }
+          } catch (_) {
+            liveSources.push(s);
+          }
+        })
+      );
+      if (liveSources.length > 0) {
+        const seen = new Set();
+        const deduped = [];
+        for (const s of liveSources) {
+          if (!seen.has(s.url)) {
+            seen.add(s.url);
+            deduped.push(s);
+          }
+        }
+        results.sources = deduped;
+      }
+    } catch (_) {}
   }
 
   if (results.sources.length === 0) return null;

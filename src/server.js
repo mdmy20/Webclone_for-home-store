@@ -1481,6 +1481,8 @@ function createAppServer(options = {}) {
           refererUrl = 'https://www.dailymotion.com/';
         } else if (mediaUrl.includes('streamable.com')) {
           refererUrl = 'https://streamable.com/';
+        } else if (mediaUrl.includes('thxhub.com') || mediaUrl.includes('obchat.co') || mediaUrl.includes('tvthai.co')) {
+          refererUrl = 'https://thxhub.com/';
         } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;
@@ -1578,6 +1580,8 @@ function createAppServer(options = {}) {
           refererUrl = 'https://www.dailymotion.com/';
         } else if (mediaUrl.includes('streamable.com')) {
           refererUrl = 'https://streamable.com/';
+        } else if (mediaUrl.includes('thxhub.com') || mediaUrl.includes('obchat.co') || mediaUrl.includes('tvthai.co')) {
+          refererUrl = 'https://thxhub.com/';
         } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;
