@@ -2588,7 +2588,111 @@ function parseUniversalHtml(html, baseUrl) {
   let jwThumb = null;
   const sources = [];
 
-  // 1. VIDEO_BASE pattern
+  // 1a. PLAYER_CONFIG / playerConfig (e.g. vdohide, bobateam, vdohls, etc.)
+  const playerConfigMatch = html.match(/(?:window\.)?(?:PLAYER_CONFIG|playerConfig)\s*=\s*(\{[\s\S]*?\});/i);
+  if (playerConfigMatch) {
+    try {
+      const pc = JSON.parse(playerConfigMatch[1]);
+      if (pc && pc.vdoId) {
+        const plHost = (pc.node && pc.node.playlist) || pc.playlist || pc.nodeUrl;
+        if (plHost) {
+          const cleanHost = String(plHost).replace(/^https?:\/\//, '').replace(/\/+$/, '');
+          sources.push({
+            url: `https://${cleanHost}/${encodeURIComponent(pc.vdoId)}/playlist.m3u8`,
+            quality: 'HLS',
+            format: 'm3u8',
+            height: 1080,
+          });
+        }
+        if (pc.node && pc.node.static && !jwThumb) {
+          jwThumb = `https://${String(pc.node.static).replace(/^https?:\/\//, '').replace(/\/+$/, '')}/thumb/${encodeURIComponent(pc.vdoId)}/poster.jpg`;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 1b. Dean Edwards Packed JavaScript unpacker (eval(function(p,a,c,k,e,r/d)...))
+  const packedMatch = html.match(/eval\(function\(p,a,c,k,e,[rd]\)\{[\s\S]*?\}\s*\((['"][\s\S]*?['"]\s*,\s*\d+\s*,\s*\d+\s*,\s*['"][^'"]*['"]\.split\(['"]\|['"]\))\s*\)\)/i);
+  if (packedMatch) {
+    try {
+      const rawArgs = packedMatch[1];
+      const pArg = rawArgs.match(/^(['"])([\s\S]*?)\1\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])([\s\S]*?)\5\.split/);
+      if (pArg) {
+        let p = pArg[2];
+        const a = parseInt(pArg[3], 10);
+        let c = parseInt(pArg[4], 10);
+        const k = pArg[6].split('|');
+        while (c--) {
+          if (k[c]) {
+            p = p.replace(new RegExp('\\b' + c.toString(a) + '\\b', 'g'), k[c]);
+          }
+        }
+        const unpackedSources = p.matchAll(/(?:file|src|source|url)\s*:\s*["']([^"']+\.(?:mp4|m3u8|webm)[^"']*)["']/gi);
+        for (const us of unpackedSources) {
+          const u = new URL(us[1], baseUrl).toString();
+          if (!sources.some(s => s.url === u)) {
+            sources.push({
+              url: u,
+              quality: 'Original',
+              format: u.includes('.m3u8') ? 'm3u8' : 'mp4',
+            });
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 1c. Data attributes scanner (data-src, data-video, data-url, data-hls, data-file, data-stream)
+  const dataAttrMatches = html.matchAll(/(?:data-src|data-video|data-url|data-hls|data-file|data-stream|data-video-url|data-mp4)=["']([^"']+\.(?:mp4|m3u8|webm|mpd)[^"']*)["']/gi);
+  for (const dam of dataAttrMatches) {
+    try {
+      const rawSrc = dam[1].trim();
+      if (!rawSrc.startsWith('blob:') && !rawSrc.startsWith('data:')) {
+        const u = new URL(rawSrc, baseUrl).toString();
+        if (!sources.some(s => s.url === u)) {
+          sources.push({
+            url: u,
+            quality: 'Original',
+            format: u.includes('.m3u8') ? 'm3u8' : (u.includes('.mpd') ? 'mpd' : (u.includes('.webm') ? 'webm' : 'mp4')),
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 1d. Base64 encoded video sources (aHR0c = http)
+  const b64Matches = html.matchAll(/(?:file|source|src|url|stream|playback)\s*[:=]\s*["'](aHR0c[a-zA-Z0-9+/=]{10,})["']/gi);
+  for (const b64m of b64Matches) {
+    try {
+      const decoded = Buffer.from(b64m[1], 'base64').toString('utf8');
+      if (/^https?:\/\/[^\s"']+\.(?:mp4|m3u8|webm)/i.test(decoded)) {
+        if (!sources.some(s => s.url === decoded)) {
+          sources.push({
+            url: decoded,
+            quality: 'Original',
+            format: decoded.includes('.m3u8') ? 'm3u8' : 'mp4',
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 1e. Explicit JS media variable declarations
+  const jsVarMatches = html.matchAll(/(?:const|var|let)\s+(?:video_url|videoUrl|hls_url|hlsUrl|stream_url|streamUrl|mediaUrl)\s*=\s*["']([^"']+\.(?:mp4|m3u8|webm)[^"']*)["']/gi);
+  for (const jvm of jsVarMatches) {
+    try {
+      const u = new URL(jvm[1].trim(), baseUrl).toString();
+      if (!sources.some(s => s.url === u)) {
+        sources.push({
+          url: u,
+          quality: 'Original',
+          format: u.includes('.m3u8') ? 'm3u8' : 'mp4',
+        });
+      }
+    } catch (_) {}
+  }
+
+  // 1f. VIDEO_BASE pattern
   const baseMatch = html.match(/(?:const|var|let)?\s*VIDEO_BASE\s*=\s*["']([^"']+)["']/i);
   if (baseMatch) {
     try {
@@ -3101,6 +3205,22 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
   }
 
   if (!parsed || !parsed.sources || parsed.sources.length === 0) {
+    const isPrivateVideo =
+      /this\s+video\s+is\s+a\s+private\s+video/i.test(html) ||
+      /only\s+(?:active\s+)?members\s+(?:who\s+upload\s+videos\s+)?can\s+watch/i.test(html) ||
+      /only\s+subscribers\s+can\s+watch/i.test(html) ||
+      /private\s+video.*(?:login|sign\s*up)/i.test(html) ||
+      /video\s+ini\s+bersifat\s+pribadi/i.test(html);
+
+    if (isPrivateVideo) {
+      const err = new Error(
+        'Video ini disetel sebagai video privat (Private Video) oleh pemiliknya di website sumber dan hanya dapat diakses oleh member yang sudah login. Sumber video tidak tersedia secara publik.'
+      );
+      err.code = 'ACCESS_RESTRICTED';
+      err.status = 403;
+      throw err;
+    }
+
     const err = new Error(
       'Passive media detection did not find playable HTML5, HLS, or video streams on this page.'
     );
