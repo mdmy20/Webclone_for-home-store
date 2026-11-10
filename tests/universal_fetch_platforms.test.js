@@ -28,6 +28,8 @@ const {
   isPornhubUrl,
   isPimpbunnyUrl,
   isPinayflixUrl,
+  isVkUrl,
+  isCamwhoresUrl,
   isSlicedriveUrl,
   isUscinemaUrl,
   isTeraboxUrl,
@@ -409,6 +411,111 @@ test('Pinayflix Support & 4K/2K Quality Options Verification Suite', async (t) =
     assert.equal(resVariants[1].displayTag, '2K 1440P');
     assert.equal(resVariants[2].displayTag, 'HD 1080P');
     assert.equal(resVariants[3].displayTag, 'HD 720P');
+  });
+});
+
+test('Universal Fetch: VK Multi-Video Wall, Camwhores, Inwporn, Lumierecore, Cyberlumina, Naiwrap, Kantotin Verification Suite', async (t) => {
+  await t.test('Platform Recognition: VK (vk.com, vk.ru, vkvideo.ru) and Camwhores', () => {
+    // VK Wall & Videos
+    assert.equal(isVkUrl('https://m.vk.ru/wall609932243_538'), true);
+    assert.equal(isVkUrl('https://vk.com/wall609932243_538'), true);
+    assert.equal(isVkUrl('https://m.vkvideo.ru/video648740229_456239126'), true);
+    assert.equal(isVkUrl('https://vkvideo.ru/video648740229_456239126'), true);
+    assert.equal(isVkUrl('https://vk.ru/video648740229_456239126'), true);
+    assert.equal(isVkUrl('https://vk.com/video648740229_456239126'), true);
+    assert.equal(isVkUrl('https://example.com/not-vk'), false);
+
+    // Camwhores
+    assert.equal(isCamwhoresUrl('https://www.camwhores.tv/videos/12211781/juniijune69-thai-asian-onlyfan-dildo-in-pussy-pvt-show/'), true);
+    assert.equal(isCamwhoresUrl('https://camwhores.tv/videos/14719742/jezzi-xo-dildo-riding/'), true);
+    assert.equal(isCamwhoresUrl('https://example.com/not-camwhores'), false);
+  });
+
+  await t.test('HTML5 Parser: Schema.org Microdata (<meta itemprop="contentURL">) Detection (Kantotin / WP style)', () => {
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Kantotin Video Post</title>
+          <meta itemprop="name" content="Hot Model Clip" />
+          <meta itemprop="contentURL" content="https://abplayer.xyz/v/embed-123.mp4" />
+          <meta itemprop="thumbnailUrl" content="https://abplayer.xyz/thumb.jpg" />
+        </head>
+        <body>
+          <div class="content">Sample post</div>
+        </body>
+      </html>
+    `;
+    const parsed = parseHtml5Video(html, 'https://kantotin.cam/video-post/');
+    assert.ok(parsed, 'Microdata HTML must be parsed');
+    assert.equal(parsed.sources.some(s => s.url === 'https://abplayer.xyz/v/embed-123.mp4'), true);
+    assert.equal(parsed.thumbnail, 'https://abplayer.xyz/thumb.jpg');
+  });
+
+  await t.test('HTML5 Parser: Direct Video Tag Source Detection (Naiwrap style)', () => {
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Naiwrap Video - NaiWrap</title>
+        </head>
+        <body>
+          <div class="video-container">
+            <video controls preload="metadata">
+              <source src="https://naiwrap.com/wp-content/uploads/2024/05/sample-video.mp4" type="video/mp4">
+            </video>
+          </div>
+        </body>
+      </html>
+    `;
+    const parsed = parseHtml5Video(html, 'https://naiwrap.com/sample-post/');
+    assert.ok(parsed, 'Naiwrap video HTML must be parsed');
+    assert.equal(parsed.sources.some(s => s.url.includes('sample-video.mp4')), true);
+    assert.equal(parsed.sources[0].format, 'mp4');
+  });
+
+  await t.test('HTML5 Parser: PLAYER_MASTER_URL Detection (Cyberlumina / Olf-thai style)', () => {
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head><title>Olf-thai Video Player</title></head>
+        <body>
+          <script>
+            const PLAYER_MASTER_URL = "https://cyberlumina.com/master/6b68a8dc-sample-uuid";
+          </script>
+        </body>
+      </html>
+    `;
+    const parsed = parseHtml5Video(html, 'https://cyberlumina.com/player?id=123');
+    assert.ok(parsed, 'Cyberlumina PLAYER_MASTER_URL must be detected');
+    assert.equal(parsed.sources.some(s => s.url === 'https://cyberlumina.com/master/6b68a8dc-sample-uuid'), true);
+    assert.equal(parsed.sources[0].format, 'm3u8');
+  });
+
+  await t.test('VK Multi-Video Wall: buildStandardResult creates multi-video variants', async () => {
+    const multiSources = [
+      { url: 'https://vk.com/video_1_720.mp4', quality: '720p', displayTag: 'VIDEO 1/2 • 720P', label: 'Video 1/2: Clip One (720p)', format: 'mp4', height: 720 },
+      { url: 'https://vk.com/video_1_480.mp4', quality: '480p', displayTag: 'VIDEO 1/2 • 480P', label: 'Video 1/2: Clip One (480p)', format: 'mp4', height: 480 },
+      { url: 'https://vk.com/video_2_720.mp4', quality: '720p', displayTag: 'VIDEO 2/2 • 720P', label: 'Video 2/2: Clip Two (720p)', format: 'mp4', height: 720 },
+      { url: 'https://vk.com/video_2_360.mp4', quality: '360p', displayTag: 'VIDEO 2/2 • 360P', label: 'Video 2/2: Clip Two (360p)', format: 'mp4', height: 360 },
+    ];
+
+    const result = await buildStandardResult({
+      title: 'VK Wall Post (2 Videos)',
+      author: 'VK Community',
+      duration: '',
+      thumbnail: 'https://vk.com/thumb.jpg',
+      platform: 'vk',
+      sourceUrl: 'https://m.vk.ru/wall609932243_538',
+      sources: multiSources,
+      referer: 'https://vk.com/',
+      customVariants: true,
+    });
+
+    assert.equal(result.status, 'success');
+    assert.equal(result.data.variants.length, 4);
+    assert.equal(result.data.variants[0].displayTag, 'VIDEO 1/2 • 720P');
+    assert.equal(result.data.variants[2].displayTag, 'VIDEO 2/2 • 720P');
   });
 });
 

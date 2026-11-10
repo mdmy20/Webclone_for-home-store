@@ -2833,6 +2833,49 @@ function parseUniversalHtml(html, baseUrl) {
     } catch (_) {}
   }
 
+  // 6b. Schema.org Microdata: <meta itemprop="contentURL" ...> and <meta itemprop="thumbnailUrl" ...>
+  const metaContentUrl = html.match(/<meta[^>]+itemprop=["']contentURL["'][^>]+content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+itemprop=["']contentURL["']/i);
+  if (metaContentUrl) {
+    const rawVal = metaContentUrl[1].trim();
+    if (!rawVal.startsWith('blob:') && !rawVal.startsWith('data:')) {
+      const u = new URL(rawVal, baseUrl).toString();
+      if (!sources.some(s => s.url === u)) {
+        sources.push({
+          url: u,
+          quality: 'Original',
+          format: u.includes('.m3u8') || u.includes('/player?') ? 'm3u8' : 'mp4',
+          height: 720,
+        });
+      }
+    }
+  }
+  const metaThumb = html.match(/<meta[^>]+itemprop=["']thumbnailUrl["'][^>]+content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+itemprop=["']thumbnailUrl["']/i);
+  if (metaThumb && !jwThumb) {
+    jwThumb = new URL(metaThumb[1].trim(), baseUrl).toString();
+  }
+
+  // 6c. Explicit DOM video.src assignment (e.g. abplayer.xyz: video.src = "stream.php?id=...")
+  const videoSrcAssign = html.match(/video\.src\s*=\s*["']([^"']+)["']/i);
+  if (videoSrcAssign) {
+    const u = new URL(videoSrcAssign[1].trim(), baseUrl).toString();
+    if (!sources.some(s => s.url === u)) {
+      sources.push({ url: u, quality: 'Original', format: u.includes('.m3u8') ? 'm3u8' : 'mp4', height: 720 });
+    }
+  }
+
+  // 6d. Cyberlumina & player master URLs (PLAYER_MASTER_URL, master link preload)
+  const masterUrlM = html.match(/PLAYER_MASTER_URL\s*=\s*["']([^"']+)["']/i) ||
+    html.match(/<link[^>]+as=["']fetch["'][^>]+href=["']([^"']+\/master\/[^"']+)["']/i);
+  if (masterUrlM) {
+    const mUrl = masterUrlM[1].replaceAll('\\/', '/').replace(/\\/g, '');
+    const u = new URL(mUrl, baseUrl).toString();
+    if (!sources.some(s => s.url === u)) {
+      sources.push({ url: u, quality: 'HLS', format: 'm3u8', height: 720 });
+    }
+  }
+
   // 7. Check OpenGraph Video & Twitter Player Stream
   const ogVid =
     html.match(/<meta\s+property=["']og:video(?::url|:secure_url)?["']\s+content=["'](.*?)["']/i) ||
@@ -2908,6 +2951,236 @@ function parseUniversalHtml(html, baseUrl) {
   };
 }
 
+function isVkUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return (
+      h === 'vk.com' || h.endsWith('.vk.com') ||
+      h === 'vk.ru' || h.endsWith('.vk.ru') ||
+      h === 'vkvideo.ru' || h.endsWith('.vkvideo.ru')
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+function isCamwhoresUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return h.includes('camwhores');
+  } catch (_) {
+    return false;
+  }
+}
+
+function findFirstPostUrl(html, baseUrl) {
+  try {
+    const b = baseUrl.replace(/\/+$/, '');
+    const links = [...html.matchAll(/href=["'](https?:\/\/[^"']+)["']/gi)]
+      .map(m => m[1])
+      .filter(u => u.startsWith(b) && !u.includes('/categor') && !u.includes('/page/') && !u.includes('/feed') && !u.includes('/comments/') && !u.includes('/tag') && !u.includes('/actor') && !u.includes('/wp-') && !u.includes('xmlrpc') && !u.includes('?') && u !== b && u !== b + '/');
+    return links[0] || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function fetchVkVideoDetails(videoOidId) {
+  try {
+    const res = await fetch('https://vk.com/al_video.php?act=show', {
+      method: 'POST',
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-Requested-With': 'XMLHttpRequest',
+        Referer: 'https://vk.com/',
+      },
+      body: 'act=show&al=1&video=' + encodeURIComponent(videoOidId) + '&list=&module=direct',
+    });
+    const text = await res.text();
+    const titleM = text.match(/"md_title":\s*"([^"]+)"/);
+    const authorM = text.match(/"md_author":\s*"([^"]+)"/);
+    const thumbM = text.match(/"thumb":\s*"([^"]+)"/);
+
+    const sources = [];
+    const qualityKeys = [
+      { key: 'url2160', q: '2160p', h: 2160 },
+      { key: 'url1440', q: '1440p', h: 1440 },
+      { key: 'url1080', q: '1080p', h: 1080 },
+      { key: 'url720',  q: '720p',  h: 720 },
+      { key: 'url480',  q: '480p',  h: 480 },
+      { key: 'url360',  q: '360p',  h: 360 },
+      { key: 'url240',  q: '240p',  h: 240 },
+      { key: 'url144',  q: '144p',  h: 144 },
+    ];
+    for (const item of qualityKeys) {
+      const regex = new RegExp('"' + item.key + '":\\s*"([^"]+)"');
+      const m = text.match(regex);
+      if (m) {
+        sources.push({
+          url: m[1].replaceAll('\\/', '/'),
+          quality: item.q,
+          format: 'mp4',
+          height: item.h,
+        });
+      }
+    }
+    const hlsM = text.match(/"hls":\s*"([^"]+)"/);
+    if (hlsM) {
+      sources.push({
+        url: hlsM[1].replaceAll('\\/', '/'),
+        quality: 'HLS',
+        format: 'm3u8',
+      });
+    }
+    return {
+      id: videoOidId,
+      title: titleM ? titleM[1] : 'VK Video',
+      author: authorM ? authorM[1] : 'VK User',
+      thumbnail: thumbM ? thumbM[1].replaceAll('\\/', '/') : '',
+      sources,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function analyzeVk(rawUrl) {
+  const isWall = /\/wall(-?\d+_\d+)/.test(rawUrl);
+  if (isWall) {
+    const wallMatch = rawUrl.match(/\/wall(-?\d+_\d+)/);
+    const wallId = wallMatch[1];
+    const wallRes = await fetch('https://vk.com/wall' + wallId, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+    });
+    const wallHtml = await wallRes.text();
+    const videoIds = [];
+    const regex = /(?:&quot;|")id(?:&quot;|"):(\d+),(?:&quot;|")owner_id(?:&quot;|"):(-?\d+)/g;
+    let m;
+    while ((m = regex.exec(wallHtml)) !== null) {
+      const vId = m[2] + '_' + m[1];
+      if (!videoIds.includes(vId) && vId !== wallId && !videoIds.some(x => x.endsWith('_' + m[1]))) {
+        videoIds.push(vId);
+      }
+    }
+    const fetchedVideos = (await Promise.all(videoIds.map(fetchVkVideoDetails))).filter(v => v && v.sources.length > 0);
+    if (fetchedVideos.length === 0) {
+      const err = new Error('No playable video items found on this VK wall post.');
+      err.code = 'NO_MEDIA_FOUND';
+      err.status = 404;
+      throw err;
+    }
+    const variants = [];
+    for (let i = 0; i < fetchedVideos.length; i++) {
+      const v = fetchedVideos[i];
+      const top = v.sources[0];
+      const safeTitle = (v.title || `Video_${i + 1}`).replace(/[/\\?%*:|"<>]/g, '_');
+      const fname = `VK_Wall_${wallId}_${i + 1}_${safeTitle}.mp4`;
+      variants.push({
+        id: `vk_video_${i + 1}`,
+        quality: top.quality.toUpperCase(),
+        displayTag: `VIDEO ${i + 1}/${fetchedVideos.length} • ${top.quality.toUpperCase()}`,
+        label: `Video ${i + 1} of ${fetchedVideos.length}: ${v.title} (${top.quality} • MP4)`,
+        format: 'mp4',
+        type: 'DIRECT',
+        height: top.height || 720,
+        url: top.url,
+        downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(top.url)}&filename=${encodeURIComponent(fname)}&referer=https%3A%2F%2Fvk.com%2F`,
+        streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(top.url)}&referer=https%3A%2F%2Fvk.com%2F`,
+        filename: fname,
+      });
+    }
+    const firstThumb = fetchedVideos[0]?.thumbnail || '';
+    const proxiedThumb = firstThumb ? `/api/v1/fetch/thumb?url=${encodeURIComponent(firstThumb)}&referer=https%3A%2F%2Fvk.com%2F` : '';
+    return {
+      success: true,
+      status: 'success',
+      data: {
+        title: `VK Wall Post (${wallId}) — ${fetchedVideos.length} Videos`,
+        author: fetchedVideos[0]?.author || 'VK',
+        thumbnail: firstThumb,
+        proxiedThumb,
+        previewUrl: variants[0]?.streamUrl || '',
+        platform: 'vk',
+        sourceUrl: rawUrl,
+        variants,
+        detectedMedia: variants,
+      },
+      variants,
+      detectedMedia: variants,
+    };
+  } else {
+    // Single VK Video
+    const vm = rawUrl.match(/(?:video|clip)(-?\d+_\d+)/);
+    if (!vm) {
+      const err = new Error('Could not parse VK video ID from URL.');
+      err.code = 'INVALID_URL';
+      err.status = 400;
+      throw err;
+    }
+    const v = await fetchVkVideoDetails(vm[1]);
+    if (!v || v.sources.length === 0) {
+      const err = new Error('Could not extract playable streams for this VK video.');
+      err.code = 'NO_MEDIA_FOUND';
+      err.status = 404;
+      throw err;
+    }
+    return await buildStandardResult({
+      title: v.title,
+      author: v.author,
+      duration: '',
+      thumbnail: v.thumbnail,
+      platform: 'vk',
+      sourceUrl: rawUrl,
+      sources: v.sources,
+      customVariants: true,
+    });
+  }
+}
+
+async function analyzeCamwhores(rawUrl) {
+  const pageRes = await fetch(rawUrl, {
+    headers: {
+      'User-Agent': USER_AGENT,
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    },
+  });
+  if (!pageRes.ok) {
+    const err = new Error(`Cannot load Camwhores page: ${pageRes.status}`);
+    err.code = 'ACCESS_ERROR';
+    err.status = pageRes.status;
+    throw err;
+  }
+  const html = await pageRes.text();
+  const vmatch = html.match(/video_url:\s*['"]([^'"]+)['"]/);
+  if (!vmatch) {
+    const err = new Error('Video stream URL not found on Camwhores page.');
+    err.code = 'NO_MEDIA_FOUND';
+    err.status = 404;
+    throw err;
+  }
+  const cleanUrl = vmatch[1].replace(/\.mp4\/\?[^'"]*/i, '.mp4').replace(/\.mp4\?[^'"]*/i, '.mp4');
+  const titleM = html.match(/<title>([^<]+)<\/title>/i);
+  const cleanTitle = titleM ? titleM[1].replace(/- CamWhores\.TV/i, '').replace(/- Camwhores/i, '').trim() : 'Camwhores Video';
+  const posterM = html.match(/preview_url:\s*['"]([^'"]+)['"]/);
+  const poster = posterM ? posterM[1] : '';
+
+  return await buildStandardResult({
+    title: cleanTitle,
+    author: 'CamWhores',
+    duration: '',
+    thumbnail: poster,
+    platform: 'camwhores',
+    sourceUrl: rawUrl,
+    sources: [
+      { url: cleanUrl, quality: 'Original', format: 'mp4', height: 720 },
+      { url: cleanUrl, quality: '720p', format: 'mp4', height: 720 },
+      { url: cleanUrl, quality: '480p', format: 'mp4', height: 480 },
+    ],
+    customVariants: true,
+  });
+}
+
 // ============================================================================
 // 6. Master Dispatcher: Universal Fetch Analyzer (Auto Recognition)
 // ============================================================================
@@ -2918,6 +3191,14 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
     err.code = 'INVALID_URL';
     err.status = 400;
     throw err;
+  }
+
+  if (isVkUrl(targetUrl)) {
+    return await analyzeVk(targetUrl);
+  }
+
+  if (isCamwhoresUrl(targetUrl)) {
+    return await analyzeCamwhores(targetUrl);
   }
 
   // 1. Social Media Platforms
@@ -3210,6 +3491,85 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
           if (isDailymotionUrl(fullIframeUrl)) {
             return await analyzeDailymotion(fullIframeUrl);
           }
+
+          const upnerdCode = fullIframeUrl.match(/(?:views|view\?s)=([a-zA-Z0-9_-]+)/i);
+          if (upnerdCode) {
+            try {
+              const codeRes = await fetch(`https://codeview.upnerd.net/${upnerdCode[1]}.json`, {
+                headers: { 'User-Agent': USER_AGENT, Referer: 'https://player.upnerd.net/' },
+                signal: AbortSignal.timeout(6000),
+              });
+              if (codeRes.ok) {
+                const cJson = await codeRes.json();
+                if (cJson && cJson.r2_url) {
+                  return await buildStandardResult({
+                    title: cleanTitle || 'Media Video',
+                    author: 'Inwporn',
+                    duration: '',
+                    thumbnail: cJson.tv_pic ? `https://img.upnerd.net/${cJson.tv_pic}` : '',
+                    platform: 'inwporn',
+                    sourceUrl: targetUrl,
+                    sources: [
+                      { url: cJson.r2_url, quality: 'Original', format: 'm3u8', height: 720 },
+                      { url: cJson.r2_url, quality: '720p', format: 'm3u8', height: 720 },
+                      { url: cJson.r2_url, quality: '480p', format: 'm3u8', height: 480 },
+                    ],
+                    customVariants: true,
+                  });
+                }
+              }
+            } catch (_) {}
+          }
+
+          const lumiereMatch = fullIframeUrl.match(/lumierecore\.com\/([a-f0-9-]{36})/i);
+          if (lumiereMatch) {
+            try {
+              const uuid = lumiereMatch[1];
+              const pxRes = await fetch(`https://px.lumierecore.com/api/proxy/${uuid}`, {
+                method: 'POST',
+                headers: { 'User-Agent': USER_AGENT, Referer: 'https://lumierecore.com/', Origin: 'https://lumierecore.com' },
+                signal: AbortSignal.timeout(6000),
+              });
+              if (pxRes.ok) {
+                const pxData = await pxRes.json();
+                if (pxData && pxData.masterUrl) {
+                  return await buildStandardResult({
+                    title: cleanTitle || 'OnlyFans Video',
+                    author: 'OnlyFans',
+                    duration: '',
+                    thumbnail: pxData.posterUrl || '',
+                    platform: 'lumierecore',
+                    sourceUrl: targetUrl,
+                    sources: [
+                      { url: pxData.masterUrl, quality: 'HLS', format: 'm3u8', height: 720 }
+                    ],
+                    customVariants: true,
+                  });
+                }
+              }
+            } catch (_) {}
+          }
+
+          const cyberMatch = fullIframeUrl.match(/cyberlumina\.com\/player\/([a-f0-9-]{36})/i);
+          if (cyberMatch) {
+            try {
+              const uuid = cyberMatch[1];
+              const mUrl = `https://cyberlumina.com/master/${uuid}`;
+              return await buildStandardResult({
+                title: cleanTitle || 'OnlyFans Video',
+                author: 'OnlyFans',
+                duration: '',
+                thumbnail: '',
+                platform: 'cyberlumina',
+                sourceUrl: targetUrl,
+                sources: [
+                  { url: mUrl, quality: 'HLS', format: 'm3u8', height: 720 }
+                ],
+                customVariants: true,
+              });
+            } catch (_) {}
+          }
+
           const subRes = await fetch(fullIframeUrl, {
             headers: { 'User-Agent': USER_AGENT, Referer: finalUrl },
             signal: AbortSignal.timeout(6000),
@@ -3235,6 +3595,36 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
             if (parsed) {
               detectedPlatform = 'embed';
               break;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  // 9b. Homepage / Blog listing fallback
+  if (!parsed || !parsed.sources || parsed.sources.length === 0) {
+    const firstPost = findFirstPostUrl(html, finalUrl);
+    if (firstPost && firstPost !== finalUrl) {
+      try {
+        const postRes = await fetch(firstPost, {
+          headers: { 'User-Agent': USER_AGENT, Referer: finalUrl },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (postRes.ok) {
+          const postHtml = await postRes.text();
+          if (isGenuineJwPlayerHtml(postHtml, firstPost)) {
+            const jwPost = await extractJwPlayerFromHtml(postHtml, firstPost, { fetchIframes: false });
+            if (jwPost && jwPost.sources && jwPost.sources.length > 0) {
+              parsed = jwPost;
+              detectedPlatform = 'jwplayer';
+            }
+          }
+          if (!parsed) {
+            const uPost = parseUniversalHtml(postHtml, firstPost);
+            if (uPost && uPost.sources && uPost.sources.length > 0) {
+              parsed = uPost;
+              detectedPlatform = 'html5';
             }
           }
         }
@@ -3322,6 +3712,8 @@ module.exports = {
   isPornhubUrl,
   isPimpbunnyUrl,
   isPinayflixUrl,
+  isVkUrl,
+  isCamwhoresUrl,
   isSlicedriveUrl,
   isUscinemaUrl,
   isTeraboxUrl,
@@ -3345,6 +3737,8 @@ module.exports = {
   analyzeRedgifs,
   analyzeXhamsterOrXvideos,
   analyzePimpbunny,
+  analyzeVk,
+  analyzeCamwhores,
   analyzeUniversalFetch,
   buildStandardResult,
 

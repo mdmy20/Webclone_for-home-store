@@ -2780,6 +2780,20 @@
           ? 'https://thxhub.com/'
           : (sourceUrl.includes('pinayflix') || (v.url && (v.url.includes('goostream.net') || v.url.includes('xtreamwatch'))))
           ? 'https://xtreamwatch.top/'
+          : (sourceUrl.includes('vk.com') || sourceUrl.includes('vk.ru') || sourceUrl.includes('vkvideo.ru') || (v.url && v.url.includes('okcdn.ru')))
+          ? 'https://vk.com/'
+          : (sourceUrl.includes('camwhores') || (v.url && v.url.includes('camwhores')))
+          ? 'https://www.camwhores.tv/'
+          : (sourceUrl.includes('inwporn') || (v.url && v.url.includes('upnerd.net')))
+          ? 'https://player.upnerd.net/'
+          : (sourceUrl.includes('lumierecore') || (v.url && (v.url.includes('lumierecore') || v.url.includes('nexorvantasa'))))
+          ? 'https://lumierecore.com/'
+          : (sourceUrl.includes('cyberlumina') || (v.url && v.url.includes('cyberlumina')))
+          ? 'https://cyberlumina.com/'
+          : (sourceUrl.includes('kantotin') || (v.url && v.url.includes('kantotin')))
+          ? 'https://kantotin.cam/'
+          : (sourceUrl.includes('naiwrap') || (v.url && v.url.includes('naiwrap')))
+          ? 'https://naiwrap.com/'
           : sourceUrl;
 
         let outName = (v.filename || `${data.title || 'media'}.mp4`).replace(/\.m3u8$/i, '.mp4');

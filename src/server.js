@@ -1485,6 +1485,24 @@ function createAppServer(options = {}) {
           refererUrl = 'https://thxhub.com/';
         } else if (mediaUrl.includes('goostream.net') || mediaUrl.includes('xtreamwatch') || originalRefererParam.includes('xtreamwatch') || originalRefererParam.includes('pinayflix')) {
           refererUrl = 'https://xtreamwatch.top/';
+        } else if (mediaUrl.includes('okcdn.ru') || mediaUrl.includes('vk.com') || mediaUrl.includes('vk.ru') || mediaUrl.includes('vkvideo.ru')) {
+          refererUrl = 'https://vk.com/';
+        } else if (mediaUrl.includes('camwhores.tv')) {
+          refererUrl = 'https://www.camwhores.tv/';
+        } else if (mediaUrl.includes('upnerd.net')) {
+          refererUrl = 'https://player.upnerd.net/';
+        } else if (mediaUrl.includes('lumierecore.com') || mediaUrl.includes('nexorvantasa.com')) {
+          refererUrl = 'https://lumierecore.com/';
+        } else if (mediaUrl.includes('cyberlumina.com')) {
+          refererUrl = 'https://cyberlumina.com/';
+        } else if (mediaUrl.includes('kantotin.cam')) {
+          refererUrl = 'https://kantotin.cam/';
+        } else if (mediaUrl.includes('naiwrap.com')) {
+          refererUrl = 'https://naiwrap.com/';
+        } else if (mediaUrl.includes('abplayer.xyz')) {
+          refererUrl = 'https://abplayer.xyz/';
+        } else if (mediaUrl.includes('cacheatdrive.cc')) {
+          refererUrl = 'https://pinayflix.lu/';
         } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;
@@ -1586,6 +1604,24 @@ function createAppServer(options = {}) {
           refererUrl = 'https://thxhub.com/';
         } else if (mediaUrl.includes('goostream.net') || mediaUrl.includes('xtreamwatch') || originalRefererParam.includes('xtreamwatch') || originalRefererParam.includes('pinayflix')) {
           refererUrl = 'https://xtreamwatch.top/';
+        } else if (mediaUrl.includes('okcdn.ru') || mediaUrl.includes('vk.com') || mediaUrl.includes('vk.ru') || mediaUrl.includes('vkvideo.ru')) {
+          refererUrl = 'https://vk.com/';
+        } else if (mediaUrl.includes('camwhores.tv')) {
+          refererUrl = 'https://www.camwhores.tv/';
+        } else if (mediaUrl.includes('upnerd.net')) {
+          refererUrl = 'https://player.upnerd.net/';
+        } else if (mediaUrl.includes('lumierecore.com') || mediaUrl.includes('nexorvantasa.com')) {
+          refererUrl = 'https://lumierecore.com/';
+        } else if (mediaUrl.includes('cyberlumina.com')) {
+          refererUrl = 'https://cyberlumina.com/';
+        } else if (mediaUrl.includes('kantotin.cam')) {
+          refererUrl = 'https://kantotin.cam/';
+        } else if (mediaUrl.includes('naiwrap.com')) {
+          refererUrl = 'https://naiwrap.com/';
+        } else if (mediaUrl.includes('abplayer.xyz')) {
+          refererUrl = 'https://abplayer.xyz/';
+        } else if (mediaUrl.includes('cacheatdrive.cc')) {
+          refererUrl = 'https://pinayflix.lu/';
         } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;
