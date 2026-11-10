@@ -21,6 +21,7 @@
     "test": "node --test tests/worker_router.test.js tests/savetik.test.js tests/instagram_youtube.test.js tests/fetch_media.test.js tests/peachr_fetch.test.js tests/universal_fetch.test.js tests/jwplayer_fetch.test.js tests/tiksavegram.test.js tests/media_studio.test.js"
   },
   "dependencies": {
+    "mux.js": "^6.3.0",
     "puppeteer-core": "^25.16.0"
   },
   "devDependencies": {

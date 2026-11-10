@@ -2778,84 +2778,26 @@
           ? 'https://jwplyr.com/'
           : (sourceUrl.includes('thxhub.com') || (v.url && (v.url.includes('obchat.co') || v.url.includes('tvthai.co'))))
           ? 'https://thxhub.com/'
+          : (sourceUrl.includes('pinayflix') || (v.url && (v.url.includes('goostream.net') || v.url.includes('xtreamwatch'))))
+          ? 'https://xtreamwatch.top/'
           : sourceUrl;
-        const dlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(v.filename || 'media.mp4')}&referer=${encodeURIComponent(effectiveRef)}`;
+
+        let outName = (v.filename || `${data.title || 'media'}.mp4`).replace(/\.m3u8$/i, '.mp4');
+        if (!/\.[a-zA-Z0-9]{3,4}$/.test(outName)) outName += '.mp4';
+
+        const dlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(outName)}&referer=${encodeURIComponent(effectiveRef)}`;
         dlBtn.href = dlUrl;
-        dlBtn.setAttribute('download', v.filename || 'media.mp4');
+        dlBtn.setAttribute('download', outName);
         dlBtn.setAttribute('target', '_blank');
         dlBtn.setAttribute('rel', 'noopener noreferrer');
         dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Download`;
 
-        const isHls = v.format === 'm3u8' || v.type === 'HLS' || (v.url && v.url.includes('.m3u8'));
-        if (isHls) {
-          dlBtn.addEventListener('click', async (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (dlBtn.dataset.downloading === 'true') return;
-            dlBtn.dataset.downloading = 'true';
-            const originalHtml = dlBtn.innerHTML;
-
-            try {
-              dlBtn.innerHTML = `<svg width="14" height="14" class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10" stroke-opacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/></svg> Preparing...`;
-
-              const plRes = await fetch(`/api/v1/fetch/stream?url=${encodeURIComponent(v.url)}&referer=${encodeURIComponent(effectiveRef)}`);
-              if (!plRes.ok) throw new Error('Failed to load stream playlist');
-              const plText = await plRes.text();
-              const lines = plText.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
-              if (lines.length === 0) throw new Error('No stream segments found');
-
-              const chunks = [];
-              const total = lines.length;
-              for (let i = 0; i < total; i++) {
-                const segUrl = lines[i].startsWith('/') || lines[i].startsWith('http')
-                  ? lines[i]
-                  : `/api/v1/fetch/stream?url=${encodeURIComponent(new URL(lines[i], v.url).toString())}&referer=${encodeURIComponent(effectiveRef)}`;
-
-                const sRes = await fetch(segUrl);
-                if (sRes.ok) {
-                  const ab = await sRes.arrayBuffer();
-                  const u8 = new Uint8Array(ab);
-                  let offset = 0;
-                  for (let j = 0; j < Math.min(u8.length - 188, 2048); j++) {
-                    if (u8[j] === 0x47 && u8[j + 188] === 0x47) {
-                      offset = j;
-                      break;
-                    }
-                  }
-                  chunks.push(offset > 0 ? u8.subarray(offset) : u8);
-                }
-                const pct = Math.round(((i + 1) / total) * 100);
-                dlBtn.innerHTML = `<svg width="14" height="14" class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10" stroke-opacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/></svg> ${pct}%`;
-              }
-
-              dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg> Saving...`;
-              const blob = new Blob(chunks, { type: 'video/mp4' });
-              const blobUrl = URL.createObjectURL(blob);
-              const saveA = document.createElement('a');
-              let outName = (v.filename || `${data.title || 'video'}.mp4`).replace(/\.m3u8$/i, '.mp4');
-              if (!outName.endsWith('.mp4')) outName += '.mp4';
-              saveA.href = blobUrl;
-              saveA.download = outName;
-              document.body.appendChild(saveA);
-              saveA.click();
-              setTimeout(() => {
-                try { document.body.removeChild(saveA); URL.revokeObjectURL(blobUrl); } catch (_) {}
-              }, 60000);
-
-              dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg> Done!`;
-              setTimeout(() => { dlBtn.innerHTML = originalHtml; dlBtn.dataset.downloading = 'false'; }, 5000);
-            } catch (err) {
-              console.error('HLS segment download failed, falling back to direct server download:', err);
-              dlBtn.dataset.downloading = 'false';
-              dlBtn.innerHTML = originalHtml;
-              window.open(dlUrl, '_blank');
-            }
-          });
-        } else {
-          dlBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-          });
-        }
+        dlBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const orig = dlBtn.innerHTML;
+          dlBtn.innerHTML = `<svg width="14" height="14" class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10" stroke-opacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/></svg> Downloading...`;
+          setTimeout(() => { dlBtn.innerHTML = orig; }, 4000);
+        });
 
         itemEl.appendChild(infoLeft);
         itemEl.appendChild(dlBtn);

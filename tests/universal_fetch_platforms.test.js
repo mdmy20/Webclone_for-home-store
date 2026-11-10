@@ -27,12 +27,14 @@ const {
   isSpankbangUrl,
   isPornhubUrl,
   isPimpbunnyUrl,
+  isPinayflixUrl,
   isSlicedriveUrl,
   isUscinemaUrl,
   isTeraboxUrl,
   isMegaUrl,
   analyzeUniversalFetch,
   parseHtml5Video,
+  parseSpankbangHtml,
   buildStandardResult,
   convertYtDlpInfoToSources,
 } = require('../src/providers/universalFetchProvider');
@@ -324,3 +326,89 @@ test('Universal Fetch: Server Integration /api/fetch-media/scan', async (t) => {
     assert.equal(data.error.code, 'INVALID_URL');
   });
 });
+
+test('Pinayflix Support & 4K/2K Quality Options Verification Suite', async (t) => {
+  await t.test('Pinayflix Domain Variants Auto-Recognition', () => {
+    assert.equal(isPinayflixUrl('https://pinayflix.com/video/12345'), true);
+    assert.equal(isPinayflixUrl('https://pinayflix.sa/video/sample-clip/'), true);
+    assert.equal(isPinayflixUrl('https://pinayflix.ac/watch/test-video/'), true);
+    assert.equal(isPinayflixUrl('https://pinayflix.biz/video/abc/'), true);
+    assert.equal(isPinayflixUrl('https://watchpinayflix.com/videoid=141421/'), true);
+    assert.equal(isPinayflixUrl('https://pinayflix.vip/v/999'), true);
+    assert.equal(isPinayflixUrl('https://example.com/not-pinay'), false);
+  });
+
+  await t.test('SpankBang: Exposes 4K, 2K, 1080p, 720p without collapsing', async () => {
+    const spankHtml = `
+      <html>
+      <head><title>Awesome Video - SpankBang</title></head>
+      <body>
+        <script>
+          var stream_data = {
+            "4k": ["https://sb-cd.com/stream/4k/video.mp4"],
+            "2k": ["https://sb-cd.com/stream/2k/video.mp4"],
+            "1080p": ["https://sb-cd.com/stream/1080p/video.mp4"],
+            "720p": ["https://sb-cd.com/stream/720p/video.mp4"],
+            "480p": ["https://sb-cd.com/stream/480p/video.mp4"]
+          };
+        </script>
+      </body>
+      </html>
+    `;
+    const parsed = parseSpankbangHtml(spankHtml, 'https://spankbang.com/test-vid');
+    assert.ok(parsed);
+    assert.ok(parsed.sources.length >= 4);
+
+    const standard = await buildStandardResult({
+      title: parsed.title,
+      author: 'SpankBang',
+      duration: '10:00',
+      thumbnail: 'https://example.com/thumb.jpg',
+      platform: 'spankbang',
+      sourceUrl: 'https://spankbang.com/test-vid',
+      sources: parsed.sources,
+      referer: 'https://spankbang.com/',
+      customVariants: true,
+    });
+
+    const variantsList = standard.data.variants || standard.detectedMedia;
+    const qualities = variantsList.map(v => v.quality);
+    assert.ok(qualities.includes('2160p') || qualities.includes('4k'));
+    assert.ok(qualities.includes('1440p') || qualities.includes('2k'));
+    assert.ok(qualities.includes('1080p'));
+    assert.ok(qualities.includes('720p'));
+
+    const displayTags = variantsList.map(v => v.displayTag);
+    assert.ok(displayTags.includes('4K 2160P'));
+    assert.ok(displayTags.includes('2K 1440P'));
+  });
+
+  await t.test('PimpBunny & Eporner: 4K (2160p) and 2K (1440p) are prominently preserved', async () => {
+    const sources = [
+      { url: 'https://cdn.example.com/4k.mp4', quality: '2160p', displayTag: '4K 2160P', label: 'MP4 2160p (4K Ultra HD)', format: 'mp4' },
+      { url: 'https://cdn.example.com/2k.mp4', quality: '1440p', displayTag: '2K 1440P', label: 'MP4 1440p (2K Quad HD)', format: 'mp4' },
+      { url: 'https://cdn.example.com/1080p.mp4', quality: '1080p', displayTag: 'HD 1080P', label: 'MP4 1080p (Full HD)', format: 'mp4' },
+      { url: 'https://cdn.example.com/720p.mp4', quality: '720p', displayTag: 'HD 720P', label: 'MP4 720p (High Definition)', format: 'mp4' },
+    ];
+
+    const res = await buildStandardResult({
+      title: 'High Resolution Media',
+      author: 'Creator',
+      duration: '5:00',
+      thumbnail: 'https://example.com/thumb.jpg',
+      platform: 'pimpbunny',
+      sourceUrl: 'https://pimpbunny.com/videos/123/sample/',
+      sources,
+      referer: 'https://pimpbunny.com/',
+      customVariants: true,
+    });
+
+    const resVariants = res.data.variants || res.detectedMedia;
+    assert.equal(resVariants.length, 4);
+    assert.equal(resVariants[0].displayTag, '4K 2160P');
+    assert.equal(resVariants[1].displayTag, '2K 1440P');
+    assert.equal(resVariants[2].displayTag, 'HD 1080P');
+    assert.equal(resVariants[3].displayTag, 'HD 720P');
+  });
+});
+

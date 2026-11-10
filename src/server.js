@@ -1483,6 +1483,8 @@ function createAppServer(options = {}) {
           refererUrl = 'https://streamable.com/';
         } else if (mediaUrl.includes('thxhub.com') || mediaUrl.includes('obchat.co') || mediaUrl.includes('tvthai.co')) {
           refererUrl = 'https://thxhub.com/';
+        } else if (mediaUrl.includes('goostream.net') || mediaUrl.includes('xtreamwatch') || originalRefererParam.includes('xtreamwatch') || originalRefererParam.includes('pinayflix')) {
+          refererUrl = 'https://xtreamwatch.top/';
         } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;
@@ -1582,6 +1584,8 @@ function createAppServer(options = {}) {
           refererUrl = 'https://streamable.com/';
         } else if (mediaUrl.includes('thxhub.com') || mediaUrl.includes('obchat.co') || mediaUrl.includes('tvthai.co')) {
           refererUrl = 'https://thxhub.com/';
+        } else if (mediaUrl.includes('goostream.net') || mediaUrl.includes('xtreamwatch') || originalRefererParam.includes('xtreamwatch') || originalRefererParam.includes('pinayflix')) {
+          refererUrl = 'https://xtreamwatch.top/';
         } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;

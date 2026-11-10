@@ -1,5 +1,113 @@
 import { connect } from 'cloudflare:sockets';
 import crypto from 'node:crypto';
+import muxjs from 'mux.js';
+
+/**
+ * Patch ISOBMFF initialization segment (ftyp + moov) durations so Apple AVFoundation
+ * and iOS Photos app recognize the video as finite and valid for camera roll saving.
+ */
+function patchInitSegmentDuration(initBytes, durationSec) {
+  if (!initBytes || !durationSec || durationSec <= 0) return initBytes;
+  try {
+    const buf = new Uint8Array(initBytes);
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+
+    function findBoxes(offset, end) {
+      const boxes = [];
+      let pos = offset;
+      while (pos + 8 <= end) {
+        const size = view.getUint32(pos);
+        const type = String.fromCharCode(buf[pos + 4], buf[pos + 5], buf[pos + 6], buf[pos + 7]);
+        const boxEnd = size === 1 ? pos + Number(view.getBigUint64(pos + 8)) : (size === 0 ? end : pos + size);
+        boxes.push({ type, pos, size: size === 1 ? Number(view.getBigUint64(pos + 8)) : size, end: boxEnd });
+        if (boxEnd <= pos) break;
+        pos = boxEnd;
+      }
+      return boxes;
+    }
+
+    const rootBoxes = findBoxes(0, buf.length);
+    const moov = rootBoxes.find(b => b.type === 'moov');
+    if (!moov) return buf;
+
+    const moovBoxes = findBoxes(moov.pos + 8, moov.end);
+    const mvhd = moovBoxes.find(b => b.type === 'mvhd');
+    let mvTimescale = 1000;
+    if (mvhd) {
+      const ver = buf[mvhd.pos + 8];
+      if (ver === 0) {
+        mvTimescale = view.getUint32(mvhd.pos + 20);
+        const mvDur = Math.round(durationSec * mvTimescale);
+        view.setUint32(mvhd.pos + 24, mvDur);
+      } else if (ver === 1) {
+        mvTimescale = view.getUint32(mvhd.pos + 28);
+        const mvDur = BigInt(Math.round(durationSec * mvTimescale));
+        view.setBigUint64(mvhd.pos + 32, mvDur);
+      }
+    }
+
+    const traks = moovBoxes.filter(b => b.type === 'trak');
+    for (const trak of traks) {
+      const trakBoxes = findBoxes(trak.pos + 8, trak.end);
+      const tkhd = trakBoxes.find(b => b.type === 'tkhd');
+      if (tkhd) {
+        const ver = buf[tkhd.pos + 8];
+        if (ver === 0) {
+          const tkhdDur = Math.round(durationSec * mvTimescale);
+          view.setUint32(tkhd.pos + 28, tkhdDur);
+        } else if (ver === 1) {
+          const tkhdDur = BigInt(Math.round(durationSec * mvTimescale));
+          view.setBigUint64(tkhd.pos + 36, tkhdDur);
+        }
+      }
+      const mdia = trakBoxes.find(b => b.type === 'mdia');
+      if (mdia) {
+        const mdiaBoxes = findBoxes(mdia.pos + 8, mdia.end);
+        const mdhd = mdiaBoxes.find(b => b.type === 'mdhd');
+        if (mdhd) {
+          const ver = buf[mdhd.pos + 8];
+          if (ver === 0) {
+            const mediaTimescale = view.getUint32(mdhd.pos + 20);
+            const mediaDur = Math.round(durationSec * mediaTimescale);
+            view.setUint32(mdhd.pos + 24, mediaDur);
+          } else if (ver === 1) {
+            const mediaTimescale = view.getUint32(mdhd.pos + 28);
+            const mediaDur = BigInt(Math.round(durationSec * mediaTimescale));
+            view.setBigUint64(mdhd.pos + 32, mediaDur);
+          }
+        }
+      }
+    }
+    return buf;
+  } catch (_) {
+    return initBytes;
+  }
+}
+
+/**
+ * Reliable single-pass dictionary unpacker for Dean Edwards packed JavaScript
+ * (eval(function(p,a,c,k,e,r/d)...))
+ */
+function unpackDeanEdwards(p, a, c, kArr) {
+  function e(x) {
+    return (x < a ? '' : e(parseInt(x / a, 10))) + ((x = x % a) > 35 ? String.fromCharCode(x + 29) : x.toString(36));
+  }
+  const dict = {};
+  for (let i = 0; i < c; i++) {
+    dict[e(i)] = kArr[i] || e(i);
+  }
+  return p.replace(/\b\w+\b/g, (w) => dict[w] !== undefined ? dict[w] : w);
+}
+
+function isPinayflixUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return /(?:^|\.)(?:watch)?pinayflix\.[a-z0-9.-]+/i.test(h) || h.includes('pinayflix');
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * MDY (mdy.web.id) — Production Cloudflare Worker Edge Backend (`web-home-buy`)
  *
@@ -2808,15 +2916,11 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
       const rawArgs = packedMatch[1];
       const pArg = rawArgs.match(/^(['"])([\s\S]*?)\1\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])([\s\S]*?)\5\.split/);
       if (pArg) {
-        let p = pArg[2];
+        const rawP = pArg[2];
         const a = parseInt(pArg[3], 10);
-        let c = parseInt(pArg[4], 10);
+        const c = parseInt(pArg[4], 10);
         const k = pArg[6].split('|');
-        while (c--) {
-          if (k[c]) {
-            p = p.replace(new RegExp('\\b' + c.toString(a) + '\\b', 'g'), k[c]);
-          }
-        }
+        const p = unpackDeanEdwards(rawP, a, c, k);
         const unpackedSources = p.matchAll(/(?:file|src|source|url)\s*:\s*["']([^"']+\.(?:mp4|m3u8|webm)[^"']*)["']/gi);
         for (const us of unpackedSources) {
           const u = new URL(us[1], baseUrl).toString();
@@ -2826,6 +2930,12 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
               quality: 'Original',
               format: u.includes('.m3u8') ? 'm3u8' : 'mp4',
             });
+          }
+        }
+        if (!jwThumb) {
+          const posterM = p.match(/(?:poster|image|thumb|thumbnail)\s*:\s*["']([^"']+\.(?:jpg|png|webp|jpeg)[^"']*)["']/i);
+          if (posterM) {
+            jwThumb = new URL(posterM[1], baseUrl).toString();
           }
         }
       }
@@ -3133,28 +3243,44 @@ function parsePornhubMediaForWorker(html, baseUrl) {
 
 function parseSpankbangMediaForWorker(html, baseUrl) {
   const streamDataMatch = html.match(/var\s+stream_data\s*=\s*(\{[\s\S]*?\});/i);
-  if (!streamDataMatch) return null;
-
   const titleMatch =
     html.match(/<meta\s+property=["']og:title["']\s+content=["'](.*?)["']/i) ||
     html.match(/<title>(.*?)<\/title>/i);
   const thumbMatch = html.match(/<meta\s+property=["']og:image["']\s+content=["'](.*?)["']/i);
 
   const sources = [];
-  try {
-    const data = JSON.parse(streamDataMatch[1]);
-    for (const [q, urls] of Object.entries(data)) {
-      if (Array.isArray(urls)) {
-        for (const u of urls) {
-          if (u && typeof u === 'string' && u.startsWith('http')) {
-            sources.push({ url: u, quality: q, format: u.includes('.m3u8') ? 'm3u8' : 'mp4' });
+  if (streamDataMatch) {
+    try {
+      const data = JSON.parse(streamDataMatch[1]);
+      const rankOrder = { '4k': 2160, '2160p': 2160, '2k': 1440, '1440p': 1440, '1080p': 1080, '720p': 720, '480p': 480, '320p': 320, '240p': 240 };
+      const sortedKeys = Object.keys(data).sort((a, b) => (rankOrder[b.toLowerCase()] || 0) - (rankOrder[a.toLowerCase()] || 0));
+      for (const q of sortedKeys) {
+        const urls = data[q];
+        const qClean = q.toLowerCase();
+        const normQ = (qClean === '4k' || qClean === '2160p') ? '2160p' : (qClean === '2k' || qClean === '1440p') ? '1440p' : qClean;
+        const displayTag = normQ === '2160p' ? '4K 2160P' : normQ === '1440p' ? '2K 1440P' : normQ === '1080p' ? 'HD 1080P' : normQ === '720p' ? 'HD 720P' : `SD ${normQ.toUpperCase()}`;
+        const label = normQ === '2160p' ? 'MP4 2160p (4K Ultra HD)' : normQ === '1440p' ? 'MP4 1440p (2K Quad HD)' : normQ === '1080p' ? 'MP4 1080p (Full HD)' : normQ === '720p' ? 'MP4 720p (High Definition)' : `MP4 ${normQ}`;
+        const uList = Array.isArray(urls) ? urls : [urls];
+        for (const u of uList) {
+          if (u && typeof u === 'string' && u.startsWith('http') && !sources.some(s => s.url === u)) {
+            sources.push({ url: u, quality: normQ, displayTag, label, format: u.includes('.m3u8') ? 'm3u8' : 'mp4' });
           }
         }
-      } else if (typeof urls === 'string' && urls.startsWith('http')) {
-        sources.push({ url: urls, quality: q, format: urls.includes('.m3u8') ? 'm3u8' : 'mp4' });
       }
+    } catch (_) {}
+  }
+
+  const resRegex = /(?:const|var|let)?\s*stream_url_(4k|2k|1440p|1080p|720p|480p|320p|240p)\s*[:=]\s*['"]([^'"]+)['"]/gi;
+  for (const m of html.matchAll(resRegex)) {
+    const rawQ = m[1].toLowerCase();
+    const u = m[2];
+    const normQ = (rawQ === '4k' || rawQ === '2160p') ? '2160p' : (rawQ === '2k' || rawQ === '1440p') ? '1440p' : rawQ;
+    const displayTag = normQ === '2160p' ? '4K 2160P' : normQ === '1440p' ? '2K 1440P' : normQ === '1080p' ? 'HD 1080P' : normQ === '720p' ? 'HD 720P' : `SD ${normQ.toUpperCase()}`;
+    const label = normQ === '2160p' ? 'MP4 2160p (4K Ultra HD)' : normQ === '1440p' ? 'MP4 1440p (2K Quad HD)' : normQ === '1080p' ? 'MP4 1080p (Full HD)' : normQ === '720p' ? 'MP4 720p (High Definition)' : `MP4 ${normQ}`;
+    if (!sources.some(s => s.url === u)) {
+      sources.push({ url: u, quality: normQ, displayTag, label, format: u.includes('.m3u8') ? 'm3u8' : 'mp4' });
     }
-  } catch (_) {}
+  }
 
   if (sources.length === 0) return null;
 
@@ -3899,7 +4025,8 @@ async function handlePimpbunnyAnalyze(rawUrl) {
 
   const sorted = Array.from(streamUrls).sort((a, b) => {
     const rank = u => {
-      if (u.includes('1440p')) return 5;
+      if (u.includes('2160p') || u.includes('4k')) return 6;
+      if (u.includes('1440p') || u.includes('2k')) return 5;
       if (u.includes('1080p')) return 4;
       if (u.includes('720p')) return 3;
       if (u.includes('480p')) return 2;
@@ -3913,15 +4040,18 @@ async function handlePimpbunnyAnalyze(rawUrl) {
   for (const su of sorted) {
     let q = 'Original';
     let label = 'MP4';
-    if (su.includes('1440p')) { q = '1440p'; label = '1440p QHD'; }
-    else if (su.includes('1080p')) { q = '1080p'; label = '1080p FHD'; }
-    else if (su.includes('720p')) { q = '720p'; label = '720p HD'; }
-    else if (su.includes('480p')) { q = '480p'; label = '480p SD'; }
-    else if (su.includes('360p')) { q = '360p'; label = '360p SD'; }
+    let displayTag = 'ORIGINAL';
+    if (su.includes('2160p') || su.includes('4k')) { q = '2160p'; label = 'MP4 2160p (4K Ultra HD)'; displayTag = '4K 2160P'; }
+    else if (su.includes('1440p') || su.includes('2k')) { q = '1440p'; label = 'MP4 1440p (2K Quad HD)'; displayTag = '2K 1440P'; }
+    else if (su.includes('1080p')) { q = '1080p'; label = 'MP4 1080p (Full HD)'; displayTag = 'HD 1080P'; }
+    else if (su.includes('720p')) { q = '720p'; label = 'MP4 720p (High Definition)'; displayTag = 'HD 720P'; }
+    else if (su.includes('480p')) { q = '480p'; label = 'MP4 480p (Standard Definition)'; displayTag = 'SD 480P'; }
+    else if (su.includes('360p')) { q = '360p'; label = 'MP4 360p (Low Definition)'; displayTag = 'SD 360P'; }
 
     sources.push({
       url: su,
       quality: q,
+      displayTag,
       label,
       format: su.includes('.m3u8') ? 'm3u8' : 'mp4',
     });
@@ -3936,6 +4066,7 @@ async function handlePimpbunnyAnalyze(rawUrl) {
     sourceUrl: finalUrl,
     sources,
     referer: 'https://pimpbunny.com/',
+    customVariants: true,
   });
 }
 
@@ -3972,7 +4103,37 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
       });
     }
   } else {
-    let originalSource = sources.find(s => s.quality === 'Original' || s.quality === '4k' || s.quality === '1080p') || sources[0];
+    const hasSpecialQualities = sources.some(s => {
+      const q = String(s.quality || '').toLowerCase();
+      return q.includes('4k') || q.includes('2160') || q.includes('2k') || q.includes('1440');
+    });
+
+    if (hasSpecialQualities && sources.length > 1) {
+      for (let i = 0; i < sources.length; i++) {
+        const s = sources[i];
+        const ext = s.format || 'mp4';
+        const qClean = String(s.quality || '').toLowerCase();
+        const tag = s.displayTag || (qClean.includes('4k') || qClean.includes('2160') ? '4K 2160P' : (qClean.includes('2k') || qClean.includes('1440') ? '2K 1440P' : (s.quality || 'MEDIA').toUpperCase()));
+        const fname = s.filename || `${cleanTitle} [${tag}].${ext}`;
+        variants.push({
+          id: s.id || `item_${i + 1}`,
+          quality: s.quality || `Item #${i + 1}`,
+          displayTag: tag,
+          label: s.label || s.quality || `Media Item #${i + 1}`,
+          format: ext,
+          type: ext === 'm3u8' ? 'HLS' : 'DIRECT',
+          url: s.url,
+          ...(s.size ? { size: s.size } : {}),
+          ...(s.contentLength ? { contentLength: s.contentLength } : {}),
+          ...(s.width ? { width: s.width } : {}),
+          ...(s.height ? { height: s.height } : {}),
+          downloadUrl: s.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(s.url)}&filename=${encodeURIComponent(fname)}&referer=${encodeURIComponent(effectiveReferer)}`,
+          streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(s.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
+          filename: fname,
+        });
+      }
+    } else {
+      let originalSource = sources.find(s => s.quality === 'Original' || s.quality === '4k' || s.quality === '1080p') || sources[0];
     let hdSource = sources.find(s => s.quality === '1080p' || s.quality === '720p' || s.quality === 'HD') || originalSource;
     let sdSource = sources.find(s => s.quality === '480p' || s.quality === '360p' || s.quality === 'SD') || sources[sources.length - 1];
 
@@ -4019,6 +4180,7 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
       streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(sdSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
       filename: fnameSd,
     });
+    }
   }
 
   const proxiedThumb = thumbnail ? `/api/v1/fetch/thumb?url=${encodeURIComponent(thumbnail)}&referer=${encodeURIComponent(effectiveReferer)}` : '';
@@ -4578,12 +4740,47 @@ async function handleSpankbangAnalyze(rawUrl) {
   }
 
   const sources = [];
+  const streamDataMatch = html.match(/var\s+stream_data\s*=\s*(\{[\s\S]*?\});/i);
+  if (streamDataMatch) {
+    try {
+      const data = JSON.parse(streamDataMatch[1]);
+      const rankOrder = { '4k': 2160, '2160p': 2160, '2k': 1440, '1440p': 1440, '1080p': 1080, '720p': 720, '480p': 480, '320p': 320, '240p': 240 };
+      const sortedKeys = Object.keys(data).sort((a, b) => (rankOrder[b.toLowerCase()] || 0) - (rankOrder[a.toLowerCase()] || 0));
+      for (const q of sortedKeys) {
+        const urls = data[q];
+        const qClean = q.toLowerCase();
+        const normQ = (qClean === '4k' || qClean === '2160p') ? '2160p' : (qClean === '2k' || qClean === '1440p') ? '1440p' : qClean;
+        const displayTag = normQ === '2160p' ? '4K 2160P' : normQ === '1440p' ? '2K 1440P' : normQ === '1080p' ? 'HD 1080P' : normQ === '720p' ? 'HD 720P' : `SD ${normQ.toUpperCase()}`;
+        const label = normQ === '2160p' ? 'MP4 2160p (4K Ultra HD)' : normQ === '1440p' ? 'MP4 1440p (2K Quad HD)' : normQ === '1080p' ? 'MP4 1080p (Full HD)' : normQ === '720p' ? 'MP4 720p (High Definition)' : `MP4 ${normQ}`;
+        const uList = Array.isArray(urls) ? urls : [urls];
+        for (const u of uList) {
+          if (u && typeof u === 'string' && u.startsWith('http') && !sources.some(s => s.url === u)) {
+            sources.push({ url: u, quality: normQ, displayTag, label, format: u.includes('.m3u8') ? 'm3u8' : 'mp4' });
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  const resRegex = /(?:const|var|let)?\s*stream_url_(4k|2k|1440p|1080p|720p|480p|320p|240p)\s*[:=]\s*['"]([^'"]+)['"]/gi;
+  for (const m of html.matchAll(resRegex)) {
+    const rawQ = m[1].toLowerCase();
+    const u = m[2];
+    const normQ = (rawQ === '4k' || rawQ === '2160p') ? '2160p' : (rawQ === '2k' || rawQ === '1440p') ? '1440p' : rawQ;
+    const displayTag = normQ === '2160p' ? '4K 2160P' : normQ === '1440p' ? '2K 1440P' : normQ === '1080p' ? 'HD 1080P' : normQ === '720p' ? 'HD 720P' : `SD ${normQ.toUpperCase()}`;
+    const label = normQ === '2160p' ? 'MP4 2160p (4K Ultra HD)' : normQ === '1440p' ? 'MP4 1440p (2K Quad HD)' : normQ === '1080p' ? 'MP4 1080p (Full HD)' : normQ === '720p' ? 'MP4 720p (High Definition)' : `MP4 ${normQ}`;
+    if (!sources.some(s => s.url === u)) {
+      sources.push({ url: u, quality: normQ, displayTag, label, format: u.includes('.m3u8') ? 'm3u8' : 'mp4' });
+    }
+  }
+
   const streamMatch = html.match(/stream_url\s*:\s*['"]([^'"]+)['"]/);
-  if (streamMatch) {
+  if (streamMatch && !sources.some(s => s.url === streamMatch[1])) {
     sources.push({
       url: streamMatch[1],
       quality: '720p',
-      label: '720p (MP4)',
+      displayTag: 'HD 720P',
+      label: '720p (High Definition)',
       format: 'mp4',
     });
   }
@@ -4593,6 +4790,7 @@ async function handleSpankbangAnalyze(rawUrl) {
     sources.push({
       url: videoMatch[1],
       quality: 'Original',
+      displayTag: 'ORIGINAL',
       label: 'Original MP4',
       format: 'mp4',
     });
@@ -4612,6 +4810,7 @@ async function handleSpankbangAnalyze(rawUrl) {
     sourceUrl: rawUrl,
     sources,
     referer: 'https://spankbang.com/',
+    customVariants: true,
   });
 }
 
@@ -4927,6 +5126,7 @@ async function handleEpornerAnalyze(rawUrl) {
   let hexHash = '';
   let fallbackContentUrl = '';
   const dloadSizes = {};
+  const dloadLinks = new Map();
 
   if (html) {
     const vidMatch =
@@ -4989,14 +5189,19 @@ async function handleEpornerAnalyze(rawUrl) {
       if (ogImg) poster = ogImg[1];
     }
 
-    const dloadRegex = /href=["']\/dload\/[^"']+?-(\d+p)(-av1)?\.mp4["'][^>]*>[^<]*?\(([^)]+)\)/gi;
+    const dloadRegex = /href=["'](\/dload\/[^"']+?-(2160p|1440p|1080p|720p|480p|360p|240p|4k|2k)(-av1)?\.mp4)["'][^>]*>[^<]*?(?:\(([^)]+)\))?/gi;
     for (const dm of html.matchAll(dloadRegex)) {
-      const qKey = dm[1].toLowerCase();
-      const isAv1 = Boolean(dm[2]);
-      const infoParts = dm[3].split(',').map(s => s.trim());
+      const dUrl = dm[1];
+      const rawQ = dm[2].toLowerCase();
+      const normQ = (rawQ === '4k' || rawQ === '2160p') ? '2160p' : (rawQ === '2k' || rawQ === '1440p') ? '1440p' : rawQ;
+      const isAv1 = Boolean(dm[3]);
+      const infoParts = (dm[4] || '').split(',').map(s => s.trim());
       const sizePart = infoParts.find(p => /\d+(?:\.\d+)?\s*(?:MB|GB|KB)/i.test(p));
-      if (sizePart && (!dloadSizes[qKey] || !isAv1)) {
-        dloadSizes[qKey] = sizePart;
+      if (sizePart && (!dloadSizes[normQ] || !isAv1)) {
+        dloadSizes[normQ] = sizePart;
+      }
+      if (!dloadLinks.has(normQ) || !isAv1) {
+        dloadLinks.set(normQ, new URL(dUrl, finalUrl).toString());
       }
     }
   }
@@ -5077,6 +5282,12 @@ async function handleEpornerAnalyze(rawUrl) {
           if (resolvedQualities.size > 0) break;
         }
       }
+    }
+  }
+
+  for (const [qKey, dUrl] of dloadLinks.entries()) {
+    if (!resolvedQualities.has(qKey)) {
+      resolvedQualities.set(qKey, dUrl);
     }
   }
 
@@ -6319,6 +6530,8 @@ export default {
           upstreamReferer = 'https://spankbang.com/';
         } else if (uParam.includes('thxhub.com') || uParam.includes('obchat.co') || uParam.includes('tvthai.co')) {
           upstreamReferer = 'https://thxhub.com/';
+        } else if (uParam.includes('goostream.net') || uParam.includes('xtreamwatch') || originalRefererParam.includes('xtreamwatch') || originalRefererParam.includes('pinayflix')) {
+          upstreamReferer = 'https://xtreamwatch.top/';
         } else if (!upstreamReferer) {
           try {
             const mHost = new URL(uParam).hostname.toLowerCase();
@@ -6329,6 +6542,9 @@ export default {
         const candidateReferers = [
           upstreamReferer,
           '',
+          'https://xtreamwatch.top/',
+          'https://watchpinayflix.com/',
+          'https://pinayflix.com/',
           'https://www.eporner.com/',
           'https://filecoster.com/',
           'https://thothd.com/',
@@ -6434,10 +6650,10 @@ export default {
 
         const ct = (upstream.headers.get('content-type') || '').toLowerCase();
 
-        // Handle HLS playlist download: download and concatenate clean MPEG-TS segments into a downloadable video
+        // Handle HLS playlist download: transmux clean MPEG-TS segments into standard ISOBMFF MP4 with patched duration for iOS Photos compatibility
         if (uParam.includes('.m3u8') || ct.includes('mpegurl')) {
           let activePlUrl = uParam;
-          const playlistText = await upstream.text();
+          let playlistText = await upstream.text();
           let segLines = playlistText.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
           if (playlistText.includes('#EXT-X-STREAM-INF')) {
             const firstPl = segLines.find(l => l.includes('.m3u8'));
@@ -6449,31 +6665,59 @@ export default {
               if (subPlRes.ok) {
                 const subText = await subPlRes.text();
                 activePlUrl = subPlUrl;
+                playlistText = subText;
                 segLines = subText.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
               }
             }
           }
 
+          let totalDurationSec = 0;
+          for (const match of playlistText.matchAll(/#EXTINF:\s*([0-9.]+)/gi)) {
+            totalDurationSec += parseFloat(match[1]) || 0;
+          }
+          if (totalDurationSec <= 0) totalDurationSec = 60;
+
           const segmentUrls = segLines.map(l => new URL(l, activePlUrl).toString());
           if (segmentUrls.length > 0) {
             let safeFilename = fParam.replace(/[/\\?%*:|"<>]/g, '').trim();
-            if (!/\.(?:mp4|ts)$/i.test(safeFilename)) {
+            if (!/\.mp4$/i.test(safeFilename)) {
               safeFilename = safeFilename.replace(/\.[^.]+$/, '') + '.mp4';
             }
             const asciiFilename = safeFilename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
 
             const stream = new ReadableStream({
               async start(controller) {
+                const transmuxer = new muxjs.mp4.Transmuxer({ remux: true, keepOriginalTimestamps: true });
+                let initSent = false;
+
+                transmuxer.on('data', (segment) => {
+                  if (segment.initSegment && !initSent) {
+                    initSent = true;
+                    const patchedInit = patchInitSegmentDuration(segment.initSegment, totalDurationSec);
+                    controller.enqueue(patchedInit);
+                  }
+                  if (segment.data && segment.data.byteLength > 0) {
+                    controller.enqueue(segment.data);
+                  }
+                });
+
                 try {
                   for (const segUrl of segmentUrls) {
-                    const sRes = await fetch(segUrl, {
-                      headers: {
-                        'user-agent': BROWSER_UA,
-                        'Referer': upstreamReferer,
-                        'accept': '*/*',
-                      }
-                    });
-                    if (!sRes.ok) continue;
+                    let sRes = null;
+                    for (const ref of candidateReferers) {
+                      try {
+                        const r = await fetch(segUrl, {
+                          headers: {
+                            'user-agent': BROWSER_UA,
+                            'Referer': ref,
+                            'accept': '*/*',
+                          }
+                        });
+                        if (r.ok) { sRes = r; break; }
+                      } catch (_) {}
+                    }
+                    if (!sRes || !sRes.ok) continue;
+
                     const ab = await sRes.arrayBuffer();
                     const u8 = new Uint8Array(ab);
                     let offset = 0;
@@ -6483,7 +6727,13 @@ export default {
                         break;
                       }
                     }
-                    controller.enqueue(offset > 0 ? u8.subarray(offset) : u8);
+                    const cleanTs = offset > 0 ? u8.subarray(offset) : u8;
+                    try {
+                      transmuxer.push(cleanTs);
+                      transmuxer.flush();
+                    } catch (_) {
+                      if (!initSent) controller.enqueue(cleanTs);
+                    }
                   }
                 } catch (_) {
                 } finally {
@@ -6551,6 +6801,8 @@ export default {
           upstreamReferer = 'https://peachr.tv/';
         } else if (uParam.includes('thxhub.com') || uParam.includes('obchat.co') || uParam.includes('tvthai.co')) {
           upstreamReferer = 'https://thxhub.com/';
+        } else if (uParam.includes('goostream.net') || uParam.includes('xtreamwatch') || originalRefererParam.includes('xtreamwatch') || originalRefererParam.includes('pinayflix')) {
+          upstreamReferer = 'https://xtreamwatch.top/';
         } else if (!upstreamReferer) {
           try {
             const mHost = new URL(uParam).hostname.toLowerCase();
@@ -6561,10 +6813,12 @@ export default {
         const isThumb = pathname.includes('/thumb');
         const candidateReferers = [
           upstreamReferer,
+          'https://xtreamwatch.top/',
+          'https://watchpinayflix.com/',
+          'https://pinayflix.com/',
           'https://thxhub.com/',
           'https://www.eporner.com/',
           'https://filecoster.com/',
-          'https://www.redgifs.com/',
           'https://www.redgifs.com/',
           'https://jwplyr.com/',
           'https://vidoy.com/',

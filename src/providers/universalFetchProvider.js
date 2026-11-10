@@ -52,6 +52,26 @@ function isDirectMediaContentType(ct) {
   );
 }
 
+function unpackDeanEdwards(p, a, c, kArr) {
+  function e(x) {
+    return (x < a ? '' : e(parseInt(x / a, 10))) + ((x = x % a) > 35 ? String.fromCharCode(x + 29) : x.toString(36));
+  }
+  const dict = {};
+  for (let i = 0; i < c; i++) {
+    dict[e(i)] = kArr[i] || e(i);
+  }
+  return p.replace(/\b\w+\b/g, (w) => dict[w] !== undefined ? dict[w] : w);
+}
+
+function isPinayflixUrl(url) {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    return /(?:^|\.)(?:watch)?pinayflix\.[a-z0-9.-]+/i.test(h) || h.includes('pinayflix');
+  } catch (_) {
+    return false;
+  }
+}
+
 // ============================================================================
 // yt-dlp Universal Metadata & Extraction Engine (Fallback for 1000+ Websites)
 // ============================================================================
@@ -2006,20 +2026,36 @@ function parseSpankbangMedia(html, baseUrl) {
   const sources = [];
   try {
     const data = JSON.parse(streamDataMatch[1]);
-    for (const [q, urls] of Object.entries(data)) {
+    const rankOrder = { '4k': 2160, '2160p': 2160, '2k': 1440, '1440p': 1440, '1080p': 1080, '720p': 720, '480p': 480, '320p': 320, '240p': 240 };
+    const sortedKeys = Object.keys(data).sort((a, b) => (rankOrder[b.toLowerCase()] || 0) - (rankOrder[a.toLowerCase()] || 0));
+    for (const q of sortedKeys) {
+      const urls = data[q];
       const qClean = q.toLowerCase();
-      const h = qClean.includes('4k') ? 2160 : qClean.includes('1080') ? 1080 : qClean.includes('720') ? 720 : 480;
-      if (Array.isArray(urls)) {
-        for (const u of urls) {
-          if (u && typeof u === 'string' && u.startsWith('http')) {
-            sources.push({ url: u, quality: q, format: u.includes('.m3u8') ? 'm3u8' : 'mp4', height: h });
-          }
+      const normQ = (qClean === '4k' || qClean === '2160p') ? '2160p' : (qClean === '2k' || qClean === '1440p') ? '1440p' : qClean;
+      const h = (normQ === '2160p') ? 2160 : (normQ === '1440p') ? 1440 : (normQ === '1080p') ? 1080 : (normQ === '720p') ? 720 : 480;
+      const displayTag = normQ === '2160p' ? '4K 2160P' : normQ === '1440p' ? '2K 1440P' : normQ === '1080p' ? 'HD 1080P' : normQ === '720p' ? 'HD 720P' : `SD ${normQ.toUpperCase()}`;
+      const label = normQ === '2160p' ? 'MP4 2160p (4K Ultra HD)' : normQ === '1440p' ? 'MP4 1440p (2K Quad HD)' : normQ === '1080p' ? 'MP4 1080p (Full HD)' : normQ === '720p' ? 'MP4 720p (High Definition)' : `MP4 ${normQ}`;
+      const uList = Array.isArray(urls) ? urls : [urls];
+      for (const u of uList) {
+        if (u && typeof u === 'string' && u.startsWith('http') && !sources.some(s => s.url === u)) {
+          sources.push({ url: u, quality: normQ, displayTag, label, format: u.includes('.m3u8') ? 'm3u8' : 'mp4', height: h });
         }
-      } else if (typeof urls === 'string' && urls.startsWith('http')) {
-        sources.push({ url: urls, quality: q, format: urls.includes('.m3u8') ? 'm3u8' : 'mp4', height: h });
       }
     }
   } catch (_) {}
+
+  const resRegex = /(?:const|var|let)?\s*stream_url_(4k|2k|1440p|1080p|720p|480p|320p|240p)\s*[:=]\s*['"]([^'"]+)['"]/gi;
+  for (const m of html.matchAll(resRegex)) {
+    const rawQ = m[1].toLowerCase();
+    const u = m[2];
+    const normQ = (rawQ === '4k' || rawQ === '2160p') ? '2160p' : (rawQ === '2k' || rawQ === '1440p') ? '1440p' : rawQ;
+    const h = (normQ === '2160p') ? 2160 : (normQ === '1440p') ? 1440 : (normQ === '1080p') ? 1080 : (normQ === '720p') ? 720 : 480;
+    const displayTag = normQ === '2160p' ? '4K 2160P' : normQ === '1440p' ? '2K 1440P' : normQ === '1080p' ? 'HD 1080P' : normQ === '720p' ? 'HD 720P' : `SD ${normQ.toUpperCase()}`;
+    const label = normQ === '2160p' ? 'MP4 2160p (4K Ultra HD)' : normQ === '1440p' ? 'MP4 1440p (2K Quad HD)' : normQ === '1080p' ? 'MP4 1080p (Full HD)' : normQ === '720p' ? 'MP4 720p (High Definition)' : `MP4 ${normQ}`;
+    if (!sources.some(s => s.url === u)) {
+      sources.push({ url: u, quality: normQ, displayTag, label, format: u.includes('.m3u8') ? 'm3u8' : 'mp4', height: h });
+    }
+  }
 
   if (sources.length === 0) return null;
 
@@ -2618,15 +2654,11 @@ function parseUniversalHtml(html, baseUrl) {
       const rawArgs = packedMatch[1];
       const pArg = rawArgs.match(/^(['"])([\s\S]*?)\1\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])([\s\S]*?)\5\.split/);
       if (pArg) {
-        let p = pArg[2];
+        const rawP = pArg[2];
         const a = parseInt(pArg[3], 10);
-        let c = parseInt(pArg[4], 10);
+        const c = parseInt(pArg[4], 10);
         const k = pArg[6].split('|');
-        while (c--) {
-          if (k[c]) {
-            p = p.replace(new RegExp('\\b' + c.toString(a) + '\\b', 'g'), k[c]);
-          }
-        }
+        const p = unpackDeanEdwards(rawP, a, c, k);
         const unpackedSources = p.matchAll(/(?:file|src|source|url)\s*:\s*["']([^"']+\.(?:mp4|m3u8|webm)[^"']*)["']/gi);
         for (const us of unpackedSources) {
           const u = new URL(us[1], baseUrl).toString();
@@ -2636,6 +2668,12 @@ function parseUniversalHtml(html, baseUrl) {
               quality: 'Original',
               format: u.includes('.m3u8') ? 'm3u8' : 'mp4',
             });
+          }
+        }
+        if (!jwThumb) {
+          const posterM = p.match(/(?:poster|image|thumb|thumbnail)\s*:\s*["']([^"']+\.(?:jpg|png|webp|jpeg)[^"']*)["']/i);
+          if (posterM) {
+            jwThumb = new URL(posterM[1], baseUrl).toString();
           }
         }
       }
@@ -3283,6 +3321,7 @@ module.exports = {
   isSpankbangUrl,
   isPornhubUrl,
   isPimpbunnyUrl,
+  isPinayflixUrl,
   isSlicedriveUrl,
   isUscinemaUrl,
   isTeraboxUrl,
