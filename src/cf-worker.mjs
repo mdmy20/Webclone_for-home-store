@@ -2792,9 +2792,12 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
   }
 
   // 4b. Check JW Player setup
+  let isJwPlayer = false;
+  const hasJwScript = /jwplayer(?:\.core|\.controls)?\.js/i.test(html) || /<script[^>]*src=["'][^"']*jwplayer[^"']*["']/i.test(html);
   const jwMatch = html.match(/jwplayer\s*\([^)]*\)\.setup\s*\(\s*(\{[\s\S]*?\})\s*\)/i);
   if (jwMatch) {
     try {
+      isJwPlayer = true;
       const rawCfg = jwMatch[1];
       const tm = rawCfg.match(/title\s*:\s*["']([^"']+)["']/i);
       if (tm) jwTitle = tm[1];
@@ -2805,15 +2808,46 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
       if (sourcesMatch) {
         const fileMatches = sourcesMatch[1].matchAll(/file\s*:\s*["']([^"']+)["']/gi);
         for (const fm of fileMatches) {
-          sources.push({ url: new URL(fm[1], baseUrl).toString(), quality: 'Original', format: fm[1].includes('.m3u8') ? 'm3u8' : 'mp4' });
+          const u = new URL(fm[1], baseUrl).toString();
+          sources.push({
+            url: u,
+            quality: 'Original',
+            format: u.includes('.m3u8') ? 'm3u8' : (u.includes('.mpd') ? 'mpd' : (u.includes('.webm') ? 'webm' : 'mp4')),
+            height: 1080,
+          });
         }
       } else {
         const fileMatch = rawCfg.match(/file\s*:\s*["']([^"']+)["']/i);
         if (fileMatch) {
-          sources.push({ url: new URL(fileMatch[1], baseUrl).toString(), quality: 'Original', format: fileMatch[1].includes('.m3u8') ? 'm3u8' : 'mp4' });
+          const u = new URL(fileMatch[1], baseUrl).toString();
+          sources.push({
+            url: u,
+            quality: 'Original',
+            format: u.includes('.m3u8') ? 'm3u8' : (u.includes('.mpd') ? 'mpd' : (u.includes('.webm') ? 'webm' : 'mp4')),
+            height: 1080,
+          });
         }
       }
     } catch (_) {}
+  }
+
+  // Also check assigned sources array or options when JW player script is present
+  if (sources.length === 0 && (hasJwScript || html.includes('jwplayer('))) {
+    const directSourcesRegex = /(?:const|var|let)\s+sources\s*=\s*(\[[\s\S]*?\]);/i;
+    const dsm = html.match(directSourcesRegex);
+    if (dsm) {
+      isJwPlayer = true;
+      const fileMatches = dsm[1].matchAll(/file\s*:\s*["']([^"']+)["']/gi);
+      for (const fm of fileMatches) {
+        const u = new URL(fm[1], baseUrl).toString();
+        sources.push({
+          url: u,
+          quality: 'Original',
+          format: u.includes('.m3u8') ? 'm3u8' : (u.includes('.mpd') ? 'mpd' : (u.includes('.webm') ? 'webm' : 'mp4')),
+          height: 1080,
+        });
+      }
+    }
   }
 
   // 4c. Modern Web Player frameworks: DPlayer, Playerjs, Clappr, Artplayer
@@ -2945,6 +2979,7 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
     title: cleanTitle,
     thumbnail: jwThumb ? new URL(jwThumb, baseUrl).toString() : thumbMatch ? new URL(thumbMatch[1], baseUrl).toString() : '',
     sources,
+    isJwPlayer,
   };
 }
 
@@ -5142,11 +5177,11 @@ async function handleUniversalFetchAnalyze(rawUrl) {
 
   if (!parsed) {
     parsed = parseUniversalHtmlForWorker(html, finalUrl);
-    if (parsed) detectedPlatform = 'html5';
+    if (parsed) detectedPlatform = parsed.isJwPlayer ? 'jwplayer' : 'html5';
   }
 
   if (!parsed) {
-    const iframeMatches = Array.from(html.matchAll(/<iframe[^>]*src=["']([^"']+)["']/gi), m => m[1]);
+    const iframeMatches = Array.from(html.matchAll(/<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/gi), m => m[1]);
     for (const iframeSrc of iframeMatches) {
       try {
         const fullIframeUrl = new URL(iframeSrc, finalUrl).toString();
@@ -5164,7 +5199,7 @@ async function handleUniversalFetchAnalyze(rawUrl) {
           const subHtml = await subRes.text();
           parsed = parseUniversalHtmlForWorker(subHtml, fullIframeUrl);
           if (parsed) {
-            detectedPlatform = 'embed';
+            detectedPlatform = parsed.isJwPlayer ? 'jwplayer' : 'embed';
             break;
           }
         }

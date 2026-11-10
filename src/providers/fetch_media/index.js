@@ -14,6 +14,13 @@ try {
   puppeteer = require('puppeteer-core');
 } catch (_) {}
 
+const {
+  extractJwPlayerFromBrowser,
+  detectMediaFormat,
+  normalizeQuality,
+  isGenuineJwPlayerHtml,
+} = require('../jwplayer');
+
 const BLOCKED_HOST_REGEX =
   /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i;
 
@@ -93,11 +100,13 @@ class FetchMediaService {
     const detectedMap = new Map();
     let pageTitle = 'Webpage';
     let screenshotBase64 = null;
+    let isJwDetected = false;
 
     try {
       browser = await puppeteer.launch({
         executablePath: chromePath,
         headless: 'new',
+        ignoreHTTPSErrors: true,
         args: [
           '--no-sandbox',
           '--disable-setuid-sandbox',
@@ -106,6 +115,7 @@ class FetchMediaService {
           '--disable-gpu',
           '--mute-audio',
           '--window-size=1280,720',
+          '--ignore-certificate-errors',
         ],
       });
 
@@ -124,25 +134,24 @@ class FetchMediaService {
           const ct = (headers['content-type'] || '').toLowerCase();
           const cl = headers['content-length'] ? Number(headers['content-length']) : null;
 
+          if (ct.startsWith('image/') || ct.includes('text/') || ct.includes('manifest') || ct.includes('javascript') || ct.includes('json')) {
+            if (!ct.includes('mpegurl') && !ct.includes('dash+xml')) return;
+          }
+
+          let pathnameLower = '';
+          try { pathnameLower = new URL(url).pathname.toLowerCase(); } catch (_) {}
+
           const isHls =
             ct.includes('application/vnd.apple.mpegurl') ||
             ct.includes('application/x-mpegurl') ||
-            url.includes('.m3u8');
-          const isDash = ct.includes('application/dash+xml') || url.includes('.mpd');
+            pathnameLower.endsWith('.m3u8');
+          const isDash = ct.includes('application/dash+xml') || pathnameLower.endsWith('.mpd');
           const isVideo =
             ct.includes('video/') ||
-            url.includes('.mp4') ||
-            url.includes('.webm') ||
-            url.includes('.mov') ||
-            url.includes('.m4v');
+            /\.(?:mp4|webm|mov|m4v)(?:\?|#|$)/i.test(url);
           const isAudio =
             ct.includes('audio/') ||
-            url.includes('.mp3') ||
-            url.includes('.aac') ||
-            url.includes('.m4a') ||
-            url.includes('.ogg') ||
-            url.includes('.wav') ||
-            url.includes('.flac');
+            /\.(?:mp3|aac|m4a|ogg|wav|flac)(?:\?|#|$)/i.test(url);
 
           if (isHls || isDash || isVideo || isAudio) {
             // Filter tiny beacons
@@ -216,9 +225,9 @@ class FetchMediaService {
             }
           }
 
-          // 2. Play buttons or Video elements
+          // 2. Play buttons, facades, or Video elements
           const playBtn = document.querySelector(
-            'button.vjs-big-play-button, .play-button, button[aria-label*="play" i], .plyr__control--overlaid, .mejs__overlay-play'
+            '#facade-play-btn, .facade-play-btn, #video-facade, .video-facade, .jw-display-icon-display, .jw-preview, .jw-overlay, button.vjs-big-play-button, .play-button, button[aria-label*="play" i], .plyr__control--overlaid, .mejs__overlay-play'
           );
           if (playBtn) playBtn.click();
 
@@ -231,6 +240,44 @@ class FetchMediaService {
 
       // Wait a moment for dynamic requests
       await new Promise(r => setTimeout(r, 3500));
+
+      // Dedicated JW Player Detection across page and all frames
+      try {
+        const jwData = await extractJwPlayerFromBrowser(page, { timeoutMs: 2500 });
+        if (jwData && Array.isArray(jwData.sources) && jwData.sources.length > 0) {
+          isJwDetected = true;
+          if (jwData.title && (!pageTitle || pageTitle === 'Webpage')) {
+            pageTitle = jwData.title;
+          }
+          for (const s of jwData.sources) {
+            try {
+              const cleanUrl = (s.file || '').split('#')[0];
+              if (cleanUrl && !detectedMap.has(cleanUrl)) {
+                const fmtInfo = detectMediaFormat(cleanUrl, s.type);
+                const qInfo = normalizeQuality(s.label, s.width, s.height, fmtInfo.format);
+                let filename = path.basename(new URL(cleanUrl).pathname) || `media.${fmtInfo.format}`;
+                if (!filename.includes('.')) filename += `.${fmtInfo.format}`;
+
+                detectedMap.set(cleanUrl, {
+                  id: `res_${crypto.randomBytes(4).toString('hex')}`,
+                  url: cleanUrl,
+                  filename,
+                  kind: fmtInfo.kind,
+                  format: fmtInfo.format.toUpperCase(),
+                  contentType: fmtInfo.contentType,
+                  contentLength: null,
+                  formattedSize: null,
+                  sourceDomain: new URL(cleanUrl).hostname,
+                  quality: qInfo.label,
+                  resolution: s.width && s.height ? `${s.width}x${s.height}` : null,
+                  duration: s.duration || null,
+                  provider: 'jwplayer',
+                });
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
 
       // Inspect DOM for video/audio/source tags
       try {
@@ -296,7 +343,7 @@ class FetchMediaService {
 
     return {
       success: true,
-      platform: 'fetch_media',
+      platform: isJwDetected ? 'jwplayer' : 'fetch_media',
       pageUrl: targetUrl,
       pageTitle,
       screenshot: screenshotBase64,
@@ -463,4 +510,6 @@ module.exports = {
   FetchMediaService,
   fetchMediaService,
   isSafeUrl,
+  extractJwPlayerFromBrowser,
+  isGenuineJwPlayerHtml,
 };

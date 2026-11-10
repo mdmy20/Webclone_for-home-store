@@ -4,6 +4,13 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { isPeachrUrl, analyzePeachr, logFetch } = require('./peachrProvider');
 const { detectToolchain, runProcess } = require('../tooling');
+const {
+  isGenuineJwPlayerHtml,
+  isJwPlayerUrl,
+  extractJwPlayerFromHtml,
+  parseJwPlayerFromHtmlSync,
+  analyzeJwPlayer,
+} = require('./jwplayer');
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -2599,42 +2606,19 @@ function parseUniversalHtml(html, baseUrl) {
     } catch (_) {}
   }
 
-  // 2. JW Player setup
-  const jwMatch = html.match(/jwplayer\s*\([^)]*\)\.setup\s*\(\s*(\{[\s\S]*?\})\s*\)/i);
-  if (jwMatch) {
-    try {
-      const rawCfg = jwMatch[1];
-      const tm = rawCfg.match(/title\s*:\s*["']([^"']+)["']/i);
-      if (tm) jwTitle = tm[1];
-      const im = rawCfg.match(/image\s*:\s*["']([^"']+)["']/i);
-      if (im) jwThumb = im[1];
-
-      const sourcesMatch = rawCfg.match(/sources\s*:\s*(\[[\s\S]*?\])/i);
-      if (sourcesMatch) {
-        const fileMatches = sourcesMatch[1].matchAll(/file\s*:\s*["']([^"']+)["']/gi);
-        for (const fm of fileMatches) {
-          const u = new URL(fm[1], baseUrl).toString();
-          sources.push({
-            url: u,
-            quality: 'Original',
-            format: u.includes('.m3u8') ? 'm3u8' : (u.includes('.mpd') ? 'mpd' : 'mp4'),
-            height: 1080,
-          });
-        }
-      } else {
-        const fileMatch = rawCfg.match(/file\s*:\s*["']([^"']+)["']/i);
-        if (fileMatch) {
-          const u = new URL(fileMatch[1], baseUrl).toString();
-          sources.push({
-            url: u,
-            quality: 'Original',
-            format: u.includes('.m3u8') ? 'm3u8' : (u.includes('.mpd') ? 'mpd' : 'mp4'),
-            height: 1080,
-          });
+  // 2. JW Player setup (Dedicated JW Player parser)
+  try {
+    const jwSync = parseJwPlayerFromHtmlSync(html, baseUrl);
+    if (jwSync && jwSync.sources && jwSync.sources.length > 0) {
+      if (jwSync.title) jwTitle = jwSync.title;
+      if (jwSync.thumbnail) jwThumb = jwSync.thumbnail;
+      for (const s of jwSync.sources) {
+        if (!sources.some(existing => existing.url === s.url)) {
+          sources.push(s);
         }
       }
-    } catch (_) {}
-  }
+    }
+  } catch (_) {}
 
   // 3. Modern Web Player frameworks: DPlayer, Playerjs, Clappr, Artplayer, Video.js
   const dplayerMatch = html.match(/new\s+DPlayer\s*\(\s*\{[\s\S]*?url\s*:\s*["']([^"']+)["']/i);
@@ -2852,6 +2836,9 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
   if (isJwplyrUrl(targetUrl) || isFilecosterUrl(targetUrl)) {
     return await analyzeJwplyr(targetUrl);
   }
+  if (isJwPlayerUrl(targetUrl)) {
+    return await analyzeJwPlayer(targetUrl);
+  }
   if (isSlicedriveUrl(targetUrl)) {
     return await analyzeSlicedrive(targetUrl);
   }
@@ -3008,21 +2995,47 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
     if (parsed) detectedPlatform = 'spankbang';
   }
 
-  // 8. Universal HTML5 / JW Player / OpenGraph / Playerjs / JSON-LD parser
+  // 8. Dedicated JW Player Detection (Independent from jwplyr)
+  if (!parsed && isGenuineJwPlayerHtml(html, finalUrl)) {
+    try {
+      const jwRes = await extractJwPlayerFromHtml(html, finalUrl, { fetchIframes: true });
+      if (jwRes && jwRes.sources && jwRes.sources.length > 0) {
+        logFetch('info', 'Executing JW Player detection adapter', { url: finalUrl, sourcesCount: jwRes.sources.length });
+        return await buildStandardResult({
+          title: jwRes.title || cleanTitle,
+          author: new URL(finalUrl).hostname.replace(/^www\./, ''),
+          duration: jwRes.duration ? String(jwRes.duration) : '',
+          thumbnail: jwRes.thumbnail || '',
+          platform: 'jwplayer',
+          sourceUrl: finalUrl,
+          sources: jwRes.sources,
+          referer: finalUrl,
+        });
+      }
+    } catch (_) {}
+  }
+
+  // 9. Universal HTML5 / OpenGraph / Playerjs / JSON-LD parser
   if (!parsed) {
     parsed = parseUniversalHtml(html, finalUrl);
     if (parsed) detectedPlatform = 'html5';
   }
 
-  // 9. Embedded iframe recursion
+  // 10. Embedded iframe recursion (supports both src and data-src)
   if (!parsed) {
-    const iframeMatches = Array.from(html.matchAll(/<iframe[^>]*src=["']([^"']+)["']/gi), m => m[1]);
+    const iframeMatches = Array.from(
+      html.matchAll(/<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/gi),
+      m => m[1]
+    );
     for (const iframeSrc of iframeMatches) {
       try {
         const fullIframeUrl = new URL(iframeSrc, finalUrl).toString();
         if (isSafeUrl(fullIframeUrl)) {
           if (isJwplyrUrl(fullIframeUrl) || isFilecosterUrl(fullIframeUrl)) {
             return await analyzeJwplyr(fullIframeUrl);
+          }
+          if (isJwPlayerUrl(fullIframeUrl)) {
+            return await analyzeJwPlayer(fullIframeUrl);
           }
           if (isEpornerUrl(fullIframeUrl)) {
             return await analyzeEporner(fullIframeUrl);
@@ -3042,6 +3055,21 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
           });
           if (subRes.ok) {
             const subHtml = await subRes.text();
+            if (isGenuineJwPlayerHtml(subHtml, fullIframeUrl)) {
+              const jwSub = await extractJwPlayerFromHtml(subHtml, fullIframeUrl, { fetchIframes: false });
+              if (jwSub && jwSub.sources && jwSub.sources.length > 0) {
+                return await buildStandardResult({
+                  title: jwSub.title || cleanTitle,
+                  author: new URL(finalUrl).hostname.replace(/^www\./, ''),
+                  duration: jwSub.duration ? String(jwSub.duration) : '',
+                  thumbnail: jwSub.thumbnail || '',
+                  platform: 'jwplayer',
+                  sourceUrl: finalUrl,
+                  sources: jwSub.sources,
+                  referer: fullIframeUrl,
+                });
+              }
+            }
             parsed = parseUniversalHtml(subHtml, fullIframeUrl);
             if (parsed) {
               detectedPlatform = 'embed';
@@ -3141,6 +3169,13 @@ module.exports = {
   analyzePimpbunny,
   analyzeUniversalFetch,
   buildStandardResult,
+
+  // JW Player Dedicated Detection Provider (Separate from jwplyr)
+  isJwPlayerUrl,
+  analyzeJwPlayer,
+  isGenuineJwPlayerHtml,
+  extractJwPlayerFromHtml,
+  parseJwPlayerFromHtmlSync,
 
   // Backward compatibility exports
   parseJwPlayerHtml: parseUniversalHtml,
