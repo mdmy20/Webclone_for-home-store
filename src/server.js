@@ -1623,8 +1623,10 @@ function createAppServer(options = {}) {
           refererUrl = originalRefererParam || 'https://luluvdo.com/';
         } else if (mediaUrl.includes('kantotin.cam')) {
           refererUrl = 'https://kantotin.cam/';
-        } else if (mediaUrl.includes('naiwrap.com')) {
+        } else if (mediaUrl.includes('naiwrap.com') || mediaUrl.includes('server-cdn-streaming.com') || originalRefererParam.includes('naiwrap.com')) {
           refererUrl = 'https://naiwrap.com/';
+        } else if (mediaUrl.includes('ckthislk78.online')) {
+          refererUrl = 'https://cyberlumina.com/';
         } else if (mediaUrl.includes('abplayer.xyz')) {
           refererUrl = 'https://abplayer.xyz/';
         } else if (mediaUrl.includes('cacheatdrive.cc')) {
@@ -1748,8 +1750,10 @@ function createAppServer(options = {}) {
           refererUrl = originalRefererParam || 'https://luluvdo.com/';
         } else if (mediaUrl.includes('kantotin.cam')) {
           refererUrl = 'https://kantotin.cam/';
-        } else if (mediaUrl.includes('naiwrap.com')) {
+        } else if (mediaUrl.includes('naiwrap.com') || mediaUrl.includes('server-cdn-streaming.com') || originalRefererParam.includes('naiwrap.com')) {
           refererUrl = 'https://naiwrap.com/';
+        } else if (mediaUrl.includes('ckthislk78.online')) {
+          refererUrl = 'https://cyberlumina.com/';
         } else if (mediaUrl.includes('abplayer.xyz')) {
           refererUrl = 'https://abplayer.xyz/';
         } else if (mediaUrl.includes('cacheatdrive.cc')) {

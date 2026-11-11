@@ -2890,11 +2890,11 @@
           ? (v.url && v.url.includes('cdndlap') ? 'https://player.cdndlap.com/' : 'https://player.upnerd.net/')
           : (sourceUrl.includes('lumierecore') || (v.url && (v.url.includes('lumierecore') || v.url.includes('nexorvantasa'))))
           ? 'https://lumierecore.com/'
-          : (sourceUrl.includes('cyberlumina') || (v.url && v.url.includes('cyberlumina')))
+          : (sourceUrl.includes('cyberlumina') || (v.url && (v.url.includes('cyberlumina') || v.url.includes('ckthislk78'))))
           ? 'https://cyberlumina.com/'
           : (sourceUrl.includes('kantotin') || (v.url && v.url.includes('kantotin')))
           ? 'https://kantotin.cam/'
-          : (sourceUrl.includes('naiwrap') || (v.url && v.url.includes('naiwrap')))
+          : (sourceUrl.includes('naiwrap') || (v.url && (v.url.includes('naiwrap') || v.url.includes('server-cdn-streaming'))))
           ? 'https://naiwrap.com/'
           : sourceUrl;
 

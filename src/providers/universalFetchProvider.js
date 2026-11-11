@@ -91,6 +91,15 @@ function isInwpornUrl(url) {
   }
 }
 
+function isNaiwrapUrl(url) {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    return /(?:^|\.)naiwrap\.com$/i.test(h) || h.includes('naiwrap');
+  } catch (_) {
+    return false;
+  }
+}
+
 let cdndlapCache = null;
 let cdndlapCacheTime = 0;
 
@@ -3072,7 +3081,14 @@ function parseUniversalHtml(html, baseUrl) {
   const metaContentUrl = html.match(/<meta[^>]+itemprop=["']contentURL["'][^>]+content=["']([^"']+)["']/i) ||
     html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+itemprop=["']contentURL["']/i);
   if (metaContentUrl) {
-    const rawVal = metaContentUrl[1].trim();
+    let rawVal = metaContentUrl[1].trim().replace(/&#038;|&amp;/g, '&');
+    try {
+      const parsedU = new URL(rawVal, baseUrl);
+      const mParam = parsedU.searchParams.get('mediaURL') || parsedU.searchParams.get('mediaUrl') || parsedU.searchParams.get('file');
+      if (mParam && (mParam.startsWith('http://') || mParam.startsWith('https://'))) {
+        rawVal = mParam;
+      }
+    } catch (_) {}
     if (!rawVal.startsWith('blob:') && !rawVal.startsWith('data:')) {
       const u = new URL(rawVal, baseUrl).toString();
       if (!sources.some(s => s.url === u)) {
@@ -3088,7 +3104,15 @@ function parseUniversalHtml(html, baseUrl) {
   const metaThumb = html.match(/<meta[^>]+itemprop=["']thumbnailUrl["'][^>]+content=["']([^"']+)["']/i) ||
     html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+itemprop=["']thumbnailUrl["']/i);
   if (metaThumb && !jwThumb) {
-    jwThumb = new URL(metaThumb[1].trim(), baseUrl).toString();
+    let cleanThumb = metaThumb[1].trim().replace(/&#038;|&amp;/g, '&');
+    try {
+      const parsedT = new URL(cleanThumb, baseUrl);
+      const imgParam = parsedT.searchParams.get('image');
+      if (imgParam && (imgParam.startsWith('http://') || imgParam.startsWith('https://'))) {
+        cleanThumb = imgParam;
+      }
+    } catch (_) {}
+    jwThumb = new URL(cleanThumb, baseUrl).toString();
   }
 
   // 6c. Explicit DOM video.src assignment (e.g. abplayer.xyz: video.src = "stream.php?id=...")
@@ -3770,6 +3794,50 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
   } else if (isSpankbangUrl(finalUrl)) {
     parsed = parseSpankbangMedia(html, finalUrl);
     if (parsed) detectedPlatform = 'spankbang';
+  } else if (isNaiwrapUrl(finalUrl)) {
+    const mUrlMatch = html.match(/mediaURL=(https?:\/\/[^\s"'&]+)/i);
+    const imgMatch = html.match(/image=(https?:\/\/[^\s"'&]+)/i);
+    if (mUrlMatch) {
+      const mediaUrl = mUrlMatch[1].replace(/&#038;|&amp;/g, '&');
+      const baseMovie = mediaUrl.replace(/movie\.m3u8$/i, '');
+      const thumb = imgMatch ? imgMatch[1].replace(/&#038;|&amp;/g, '&') : pagePoster;
+      return await buildStandardResult({
+        title: cleanTitle || 'Naiwrap Video',
+        author: 'Naiwarp',
+        duration: '',
+        thumbnail: thumb || '',
+        platform: 'naiwrap',
+        sourceUrl: finalUrl,
+        referer: 'https://naiwrap.com/',
+        sources: [
+          { url: `${baseMovie}movie_3.m3u8`, quality: '1080p', label: 'MP4 1080p (Full High Definition)', format: 'mp4', height: 1080 },
+          { url: `${baseMovie}movie_2.m3u8`, quality: '720p', label: 'MP4 720p (High Definition)', format: 'mp4', height: 720 },
+          { url: `${baseMovie}movie_1.m3u8`, quality: '480p', label: 'MP4 480p (Standard Definition)', format: 'mp4', height: 480 },
+          { url: `${baseMovie}movie_0.m3u8`, quality: '360p', label: 'MP4 360p (Low Definition)', format: 'mp4', height: 360 },
+        ],
+        customVariants: true,
+      });
+    }
+  }
+
+  const directCyberMatch = finalUrl.match(/cyberlumina\.com\/player\/([a-f0-9-]{36})/i);
+  if (directCyberMatch) {
+    const uuid = directCyberMatch[1];
+    const mUrl = `https://cyberlumina.com/master/${uuid}`;
+    return await buildStandardResult({
+      title: cleanTitle || 'OnlyFans Video',
+      author: 'OnlyFans',
+      duration: '',
+      thumbnail: pagePoster || `https://ckthislk78.online/${uuid}/thumb/thumb.jpg`,
+      platform: 'cyberlumina',
+      sourceUrl: finalUrl,
+      referer: `https://cyberlumina.com/player/${uuid}`,
+      sources: [
+        { url: mUrl, quality: '720p', label: 'MP4 720p (High Definition)', format: 'mp4', height: 720 },
+        { url: mUrl, quality: '360p', label: 'MP4 360p (Standard Definition)', format: 'mp4', height: 360 },
+      ],
+      customVariants: true,
+    });
   }
 
   // 8. Dedicated JW Player Detection (Independent from jwplyr)
@@ -3922,8 +3990,7 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
           if (cyberMatch) {
             try {
               const uuid = cyberMatch[1];
-              const m720 = `https://cyberlumina.com/media/${uuid}/files/playlist-1100-1.m3u8`;
-              const m360 = `https://cyberlumina.com/media/${uuid}/files/playlist-600-0.m3u8`;
+              const mUrl = `https://cyberlumina.com/master/${uuid}`;
               return await buildStandardResult({
                 title: cleanTitle || 'OnlyFans Video',
                 author: new URL(finalUrl).hostname.replace(/^www\./, ''),
@@ -3931,10 +3998,10 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
                 thumbnail: pagePoster || `https://ckthislk78.online/${uuid}/thumb/thumb.jpg`,
                 platform: 'cyberlumina',
                 sourceUrl: finalUrl,
-                referer: fullIframeUrl,
+                referer: `https://cyberlumina.com/player/${uuid}`,
                 sources: [
-                  { url: m720, quality: '720p', label: '720p (High Definition)', format: 'mp4', height: 720 },
-                  { url: m360, quality: '360p', label: '360p (Standard Definition)', format: 'mp4', height: 360 },
+                  { url: mUrl, quality: '720p', label: 'MP4 720p (High Definition)', format: 'mp4', height: 720 },
+                  { url: mUrl, quality: '360p', label: 'MP4 360p (Standard Definition)', format: 'mp4', height: 360 },
                 ],
                 customVariants: true,
               });
