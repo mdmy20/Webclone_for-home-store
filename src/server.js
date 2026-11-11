@@ -46,6 +46,7 @@ const { fetchMediaService } = require('./providers/fetch_media');
 const { isPeachrUrl, analyzePeachr, logFetch } = require('./providers/peachrProvider');
 const { analyzeUniversalFetch, resolveFreshEpornerCdnUrl } = require('./providers/universalFetchProvider');
 const { AHM7Provider } = require('./providers/ahm7');
+const { sharedStreamRegistry, getExtractorForUrl } = require('./extractors');
 const { Readable } = require('node:stream');
 const studioHandlers = require('./media-studio/api-handlers');
 
@@ -230,6 +231,94 @@ function formatJobResponse(job) {
   return base;
 }
 
+function classifyUrlPlatform(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return 'other';
+  const trimmed = rawUrl.trim();
+  if (/^@[A-Za-z0-9_.-]+$/.test(trimmed)) return 'tiktok';
+
+  let hostname = '';
+  try {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    hostname = new URL(withProto).hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+  } catch (_) {
+    return 'other';
+  }
+
+  if (
+    hostname === 'tiktok.com' ||
+    hostname.endsWith('.tiktok.com') ||
+    hostname === 'vm.tiktok.com' ||
+    hostname === 'vt.tiktok.com' ||
+    hostname === 'm.tiktok.com'
+  ) {
+    return 'tiktok';
+  }
+
+  if (
+    hostname === 'instagram.com' ||
+    hostname.endsWith('.instagram.com') ||
+    hostname === 'instagr.am' ||
+    hostname.endsWith('.instagr.am') ||
+    hostname === 'ddinstagram.com' ||
+    hostname.endsWith('.ddinstagram.com')
+  ) {
+    return 'instagram';
+  }
+
+  if (
+    hostname === 'threads.net' ||
+    hostname.endsWith('.threads.net') ||
+    hostname === 'threads.com' ||
+    hostname.endsWith('.threads.com')
+  ) {
+    return 'threads';
+  }
+
+  if (
+    hostname === 'snapchat.com' ||
+    hostname.endsWith('.snapchat.com') ||
+    hostname === 'story.snapchat.com'
+  ) {
+    return 'snapchat';
+  }
+
+  if (
+    hostname === 'youtube.com' ||
+    hostname.endsWith('.youtube.com') ||
+    hostname === 'youtu.be' ||
+    hostname === 'music.youtube.com' ||
+    hostname === 'm.youtube.com' ||
+    hostname === 'youtube-nocookie.com'
+  ) {
+    return 'youtube';
+  }
+
+  if (
+    hostname === 'twitter.com' ||
+    hostname === 'x.com' ||
+    hostname.endsWith('.twitter.com') ||
+    hostname.endsWith('.x.com') ||
+    hostname === 'fxtwitter.com' ||
+    hostname === 'vxtwitter.com' ||
+    hostname === 'fixupx.com'
+  ) {
+    return 'x';
+  }
+  if (
+    hostname === 'reddit.com' ||
+    hostname === 'redd.it' ||
+    hostname === 'v.redd.it' ||
+    hostname.endsWith('.reddit.com')
+  ) {
+    return 'reddit';
+  }
+  if (hostname === 'facebook.com' || hostname === 'fb.watch' || hostname.endsWith('.facebook.com')) {
+    return 'facebook';
+  }
+
+  return 'other';
+}
+
 function createAppServer(options = {}) {
   const startWorkers = options.startWorkers !== false;
   const rateLimiter = new RateLimiter(options.rateLimitWindowMs || config.rateLimitWindowMs);
@@ -272,65 +361,7 @@ function createAppServer(options = {}) {
     });
   }
 
-  function classifyUrlPlatform(rawUrl) {
-    if (!rawUrl || typeof rawUrl !== 'string') return 'other';
-    const trimmed = rawUrl.trim();
-    if (/^@[A-Za-z0-9_.-]+$/.test(trimmed)) return 'tiktok';
 
-    let hostname = '';
-    try {
-      const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-      hostname = new URL(withProto).hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
-    } catch (_) {
-      return 'other';
-    }
-
-    if (
-      hostname === 'tiktok.com' ||
-      hostname.endsWith('.tiktok.com') ||
-      hostname === 'vm.tiktok.com' ||
-      hostname === 'vt.tiktok.com' ||
-      hostname === 'm.tiktok.com'
-    ) {
-      return 'tiktok';
-    }
-
-    if (
-      hostname === 'instagram.com' ||
-      hostname.endsWith('.instagram.com') ||
-      hostname === 'instagr.am' ||
-      hostname.endsWith('.instagr.am') ||
-      hostname === 'ddinstagram.com' ||
-      hostname.endsWith('.ddinstagram.com') ||
-      hostname === 'threads.net' ||
-      hostname.endsWith('.threads.net')
-    ) {
-      return 'instagram';
-    }
-
-    if (
-      hostname === 'youtube.com' ||
-      hostname.endsWith('.youtube.com') ||
-      hostname === 'youtu.be' ||
-      hostname === 'music.youtube.com' ||
-      hostname === 'm.youtube.com' ||
-      hostname === 'youtube-nocookie.com'
-    ) {
-      return 'youtube';
-    }
-
-    if (hostname === 'twitter.com' || hostname === 'x.com' || hostname.endsWith('.twitter.com') || hostname.endsWith('.x.com')) {
-      return 'x';
-    }
-    if (hostname === 'reddit.com' || hostname === 'redd.it' || hostname.endsWith('.reddit.com')) {
-      return 'reddit';
-    }
-    if (hostname === 'facebook.com' || hostname === 'fb.watch' || hostname.endsWith('.facebook.com')) {
-      return 'facebook';
-    }
-
-    return 'other';
-  }
 
   function toSavetikAppError(err) {
     if (err instanceof AppError) return err;
@@ -452,6 +483,14 @@ function createAppServer(options = {}) {
           upstreamHeaders.Referer = 'https://snapinsta.lc/';
         } else if (h.includes('instagram') || h.includes('cdninstagram') || h.includes('fbcdn')) {
           upstreamHeaders.Referer = 'https://www.instagram.com/';
+        } else if (h.includes('twitter') || h.includes('twimg') || h.includes('x.com')) {
+          upstreamHeaders.Referer = 'https://x.com/';
+        } else if (h.includes('reddit') || h.includes('redd.it')) {
+          upstreamHeaders.Referer = 'https://www.reddit.com/';
+        } else if (h.includes('snapchat')) {
+          upstreamHeaders.Referer = 'https://www.snapchat.com/';
+        } else if (h.includes('threads')) {
+          upstreamHeaders.Referer = 'https://www.threads.net/';
         }
       } catch (_) {}
 
@@ -631,6 +670,57 @@ function createAppServer(options = {}) {
 
       return await streamSavetikProxyMedia(req, res, streamEntry);
     }
+ 
+    const customExtractor = getExtractorForUrl(rawUrl);
+    if (customExtractor) {
+      let extracted;
+      try {
+        extracted = await customExtractor.extract(rawUrl);
+      } catch (err) {
+        throw customExtractor.handleError(err);
+      }
+
+      const requestedQuality =
+        body.quality !== undefined && body.quality !== null ? String(body.quality).trim() : '';
+
+      if (!requestedQuality) {
+        return sendJson(res, 200, extracted);
+      }
+
+      if (requestedQuality.toLowerCase() === 'zip') {
+        const zipResult = await customExtractor.createPhotosZip(extracted.images || [], extracted.username);
+        const displayFilename = zipResult.filename;
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Content-Disposition', `attachment; filename="${displayFilename}"`);
+        res.setHeader('X-Display-Filename', displayFilename);
+        res.setHeader('X-Storage-Key', `downloads/${extracted.username || 'user'}/${displayFilename}`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('Content-Length', String(zipResult.zipBuffer.length));
+        return res.end(zipResult.zipBuffer);
+      }
+
+      const streamToken = customExtractor.resolveStreamTokenForRequest(
+        extracted,
+        requestedQuality,
+        body.index
+      );
+
+      if (!streamToken) {
+        throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
+      }
+
+      const streamEntry = customExtractor.registry.getStream(streamToken);
+      if (!streamEntry) {
+        throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
+      }
+
+      if (typeof streamEntry.prepareFn === 'function' && !streamEntry.localFilePath) {
+        streamEntry.localFilePath = await streamEntry.prepareFn(streamEntry);
+      }
+
+      return await streamSavetikProxyMedia(req, res, streamEntry);
+    }
 
     if (platform !== 'tiktok' && platform !== 'instagram') {
       throw new AppError('INVALID_URL', 'Please enter a valid TikTok URL.');
@@ -697,6 +787,32 @@ function createAppServer(options = {}) {
   }
 
   async function handleSavetikPhotoZipDownload(res, rawUrl) {
+    const ext = getExtractorForUrl(rawUrl);
+    if (ext) {
+      try {
+        const extracted = await ext.extract(rawUrl);
+        const photoUrls = (extracted.items || [])
+          .filter(it => it.type === 'photo')
+          .map(it => it.url || it.downloadUrl);
+        if (photoUrls.length === 0 && Array.isArray(extracted.images)) {
+          photoUrls.push(...extracted.images);
+        }
+        const zipRes = await ext.createPhotosZip(photoUrls, extracted.username);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${zipRes.filename}"`
+        );
+        res.setHeader('X-Display-Filename', zipRes.filename);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('Content-Length', String(zipRes.zipBuffer.length));
+        return res.end(zipRes.zipBuffer);
+      } catch (err) {
+        throw ext.handleError(err);
+      }
+    }
+
     let zipResult;
     try {
       zipResult = await activeSavetikProvider.downloadAllPhotosZip(rawUrl);
@@ -829,7 +945,8 @@ function createAppServer(options = {}) {
     const streamEntry =
       activeSavetikProvider.registry.getStream(token) ||
       (activeInstagramProvider && activeInstagramProvider.registry.getStream(token)) ||
-      (activeYoutubeProvider && activeYoutubeProvider.registry.getStream(token));
+      (activeYoutubeProvider && activeYoutubeProvider.registry.getStream(token)) ||
+      sharedStreamRegistry.getStream(token);
     if (!streamEntry) {
       throw new AppError('QUALITY_UNAVAILABLE', 'The selected quality is no longer available.');
     }
@@ -838,6 +955,9 @@ function createAppServer(options = {}) {
     }
     if (activeYoutubeProvider && typeof activeYoutubeProvider.prepareStreamEntry === 'function') {
       await activeYoutubeProvider.prepareStreamEntry(streamEntry);
+    }
+    if (typeof streamEntry.prepareFn === 'function' && !streamEntry.localFilePath) {
+      streamEntry.localFilePath = await streamEntry.prepareFn();
     }
     return await streamSavetikProxyMedia(req, res, streamEntry);
   }
@@ -1806,7 +1926,18 @@ function createAppServer(options = {}) {
           }
         }
 
-        // 3. YouTube & other platforms -> Dedicated YouTube/Multi-source Analyzer
+        // 3. Custom Extractors (X, Threads, Snapchat, Reddit)
+        const customExtractor = getExtractorForUrl(rawUrl);
+        if (customExtractor) {
+          try {
+            const extracted = await customExtractor.extract(rawUrl);
+            return sendJson(res, 200, extracted);
+          } catch (err) {
+            throw customExtractor.handleError(err);
+          }
+        }
+
+        // 4. YouTube & other platforms -> Dedicated YouTube/Multi-source Analyzer
         req._parsedBody = body;
         return await handleAnalyze(req, res, clientHash, requestId, body);
       }
@@ -1995,4 +2126,4 @@ if (require.main === module) {
   process.on('SIGTERM', shutdown);
 }
 
-module.exports = { createAppServer };
+module.exports = { createAppServer, classifyUrlPlatform };

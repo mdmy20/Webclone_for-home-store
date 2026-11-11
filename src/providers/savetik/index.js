@@ -98,6 +98,28 @@ const ALLOWED_UPSTREAM_MEDIA_HOSTS = [
   'cobalt.tools',
   'nadeko.net',
   'nerdvpn.de',
+  // X / Twitter CDNs
+  'twimg.com',
+  'twitter.com',
+  'x.com',
+  'vxtwitter.com',
+  'fxtwitter.com',
+  // Snapchat CDNs
+  'snapchat.com',
+  'sc-cdn.net',
+  'snap-dev.net',
+  // Reddit CDNs
+  'redd.it',
+  'v.redd.it',
+  'i.redd.it',
+  'preview.redd.it',
+  'redditmedia.com',
+  'reddit.com',
+  'rapidsave.com',
+  'sd.rapidsave.com',
+  // Threads CDNs
+  'threads.net',
+  'threads.com',
 ];
 
 const QUALITY_PRIORITY = ['4k', '2k', 'fhd', 'hd', 'sd'];

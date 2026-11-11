@@ -110,6 +110,14 @@ function findYtDlpCommand(pythonBin) {
     return { cmd: 'yt-dlp', baseArgs: [], version: direct.output.split(/\r?\n/)[0] };
   }
 
+  const userLocal = path.join(process.env.HOME || '', '.local', 'bin', 'yt-dlp');
+  if (fs.existsSync(userLocal)) {
+    const res = tryCommand(userLocal, ['--version']);
+    if (res && res.status === 0) {
+      return { cmd: userLocal, baseArgs: [], version: res.output.split(/\r?\n/)[0] };
+    }
+  }
+
   if (pythonBin) {
     const pyMod = tryCommand(pythonBin, ['-m', 'yt_dlp', '--version']);
     if (pyMod && pyMod.status === 0) {

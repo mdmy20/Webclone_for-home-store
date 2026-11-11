@@ -517,7 +517,11 @@
         payload.platform === 'tiktok' ||
         payload.provider === 'tiktok' ||
         payload.platform === 'instagram' ||
-        payload.provider === 'instagram'
+        payload.provider === 'instagram' ||
+        payload.platform === 'x' ||
+        payload.platform === 'threads' ||
+        payload.platform === 'snapchat' ||
+        payload.platform === 'reddit'
       ) {
         state.tiktokData = payload;
         renderTikTokWorkspace(payload);
@@ -540,11 +544,29 @@
     els.tiktokWorkspace.classList.remove('hidden');
     els.ttDownloadStatusBanner.classList.add('hidden');
 
-    const isInsta = data.platform === 'instagram';
-    const isYt = data.platform === 'youtube';
-    els.ttPlatformLabel.textContent = isYt ? '● YouTube' : isInsta ? '● Instagram' : '● TikTok';
-    els.ttUsernameDisplay.textContent = `@${(data.username || (isYt ? 'youtube' : isInsta ? 'instagram' : 'tiktok_user')).replace(/^@/, '')}`;
-    els.ttTitleDisplay.textContent = data.title || (isYt ? 'YouTube Video' : isInsta ? 'Instagram Media' : 'TikTok Media');
+    const platform = (data.platform || data.provider || 'tiktok').toLowerCase();
+    const platformLabelMap = {
+      youtube: '● YouTube',
+      instagram: '● Instagram',
+      x: '● X',
+      threads: '● Threads',
+      snapchat: '● Snapchat',
+      reddit: '● Reddit',
+      tiktok: '● TikTok',
+    };
+    els.ttPlatformLabel.textContent = platformLabelMap[platform] || `● ${platform.toUpperCase()}`;
+
+    const defaultUsername =
+      platform === 'x' ? 'x_user' :
+      platform === 'threads' ? 'threads_user' :
+      platform === 'snapchat' ? 'snap_user' :
+      platform === 'reddit' ? 'redditor' :
+      platform === 'youtube' ? 'youtube' :
+      platform === 'instagram' ? 'instagram' : 'tiktok_user';
+
+    els.ttUsernameDisplay.textContent = `@${(data.username || defaultUsername).replace(/^@/, '')}`;
+    const defaultTitle = `${platformLabelMap[platform] ? platformLabelMap[platform].replace('● ', '') : platform} Media`;
+    els.ttTitleDisplay.textContent = data.title || defaultTitle;
     els.ttFoundBadge.textContent =
       data.type === 'carousel'
         ? 'Carousel found'
@@ -1448,6 +1470,8 @@
     instagram: 'Instagram',
     youtube: 'YouTube',
     x: 'X',
+    threads: 'Threads',
+    snapchat: 'Snapchat',
     reddit: 'Reddit',
     other: 'media',
   };
@@ -1462,9 +1486,11 @@
       const h = new URL(withProto).hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
       if (h === 'tiktok.com' || h.endsWith('.tiktok.com') || h === 'vm.tiktok.com' || h === 'vt.tiktok.com' || h === 'm.tiktok.com') return 'tiktok';
       if (h === 'youtube.com' || h.endsWith('.youtube.com') || h === 'youtu.be' || h === 'music.youtube.com' || h === 'm.youtube.com' || h === 'youtube-nocookie.com') return 'youtube';
-      if (h === 'instagram.com' || h.endsWith('.instagram.com') || h === 'instagr.am' || h.endsWith('.instagr.am') || h === 'ddinstagram.com' || h.endsWith('.ddinstagram.com') || h === 'threads.net' || h.endsWith('.threads.net')) return 'instagram';
-      if (h === 'twitter.com' || h === 'x.com' || h.endsWith('.twitter.com') || h.endsWith('.x.com')) return 'x';
-      if (h === 'reddit.com' || h === 'redd.it' || h.endsWith('.reddit.com')) return 'reddit';
+      if (h === 'threads.net' || h.endsWith('.threads.net') || h === 'threads.com' || h.endsWith('.threads.com')) return 'threads';
+      if (h === 'snapchat.com' || h.endsWith('.snapchat.com')) return 'snapchat';
+      if (h === 'instagram.com' || h.endsWith('.instagram.com') || h === 'instagr.am' || h.endsWith('.instagr.am') || h === 'ddinstagram.com' || h.endsWith('.ddinstagram.com')) return 'instagram';
+      if (h === 'twitter.com' || h === 'x.com' || h.endsWith('.twitter.com') || h.endsWith('.x.com') || h === 'fxtwitter.com' || h === 'vxtwitter.com' || h === 'fixupx.com') return 'x';
+      if (h === 'reddit.com' || h === 'redd.it' || h.endsWith('.reddit.com') || h === 'v.redd.it' || h === 'i.redd.it') return 'reddit';
       if (h === 'facebook.com' || h === 'fb.watch' || h.endsWith('.facebook.com')) return 'facebook';
       if (h === 'redgifs.com' || h.endsWith('.redgifs.com') || h === 'refgifs.com' || h.endsWith('.refgifs.com')) {
         return 'fetch';

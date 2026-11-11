@@ -1025,6 +1025,16 @@ class RedditAdapter extends SourceAdapterInterface {
   }
 }
 
+class SnapchatAdapter extends SourceAdapterInterface {
+  constructor() {
+    super({
+      id: 'snapchat',
+      name: 'Snapchat',
+      domains: ['snapchat.com', 'story.snapchat.com'],
+    });
+  }
+}
+
 class GenericAdapter extends SourceAdapterInterface {
   constructor() {
     super({
@@ -1061,6 +1071,7 @@ const PRIMARY_ADAPTERS = [
   new InstagramAdapter(),
   new ThreadsAdapter(),
   new XAdapter(),
+  new SnapchatAdapter(),
   new FacebookAdapter(),
   new RedditAdapter(),
 ];
@@ -1113,6 +1124,7 @@ module.exports = {
   InstagramAdapter,
   ThreadsAdapter,
   XAdapter,
+  SnapchatAdapter,
   FacebookAdapter,
   RedditAdapter,
   GenericAdapter,
