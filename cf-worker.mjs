@@ -7712,6 +7712,601 @@ async function handleUniversalFetchAnalyze(rawUrl) {
   });
 }
 
+// ==========================================
+// TerapikPak Downloader (PikPak & TeraBox Edge Provider)
+// ==========================================
+
+const PIKPAK_CLIENT_ID = 'YUMx5nI8ZU8Ap8pm';
+const PIKPAK_CLIENT_VERSION = '2.0.0';
+const PIKPAK_PACKAGE_NAME = 'mypikpak.com';
+const PIKPAK_ALGORITHMS = [
+  'C9qPpZLN8ucRTaTiUMWYS9cQvWOE',
+  '+r6CQVxjzJV6LCV',
+  'F',
+  'pFJRC',
+  '9WXYIDGrwTCz2OiVlgZa90qpECPD6olt',
+  '/750aCr4lm/Sly/c',
+  'RB+DT/gZCrbV',
+  '',
+  'CyLsf7hdkIRxRm215hl',
+  '7xHvLi2tOYP0Y92b',
+  'ZGTXXxu8E/MIWaEDB+Sm/',
+  '1UI3',
+  'E7fP5Pfijd+7K+t6Tg/NhuLq0eEUVChpJSkrKxpO',
+  'ihtqpG6FMt65+Xk+tWUH2',
+  'NhXXU9rg4XXdzo7u5o',
+];
+
+let cachedPikPakToken = null;
+let cachedPikPakTokenExpiresAt = 0;
+let cachedDeviceId = null;
+
+function md5Pure(str) {
+  function safeAdd(x, y) {
+    const lsw = (x & 0xffff) + (y & 0xffff);
+    const msw = (x >> 16) + (y >> 16) + (lsw >> 16);
+    return (msw << 16) | (lsw & 0xffff);
+  }
+  function bitRol(num, cnt) {
+    return (num << cnt) | (num >>> (32 - cnt));
+  }
+  function md5cmn(q, a, b, x, s, t) {
+    return safeAdd(bitRol(safeAdd(safeAdd(a, q), safeAdd(x, t)), s), b);
+  }
+  function md5ff(a, b, c, d, x, s, t) {
+    return md5cmn((b & c) | (~b & d), a, b, x, s, t);
+  }
+  function md5gg(a, b, c, d, x, s, t) {
+    return md5cmn((b & d) | (c & ~d), a, b, x, s, t);
+  }
+  function md5hh(a, b, c, d, x, s, t) {
+    return md5cmn(b ^ c ^ d, a, b, x, s, t);
+  }
+  function md5ii(a, b, c, d, x, s, t) {
+    return md5cmn(c ^ (b | ~d), a, b, x, s, t);
+  }
+  const bin = [];
+  const mask = (1 << 8) - 1;
+  for (let i = 0; i < str.length * 8; i += 8) {
+    bin[i >> 5] |= (str.charCodeAt(i / 8) & mask) << (i % 32);
+  }
+  bin[str.length * 8 >> 5] |= 0x80 << ((str.length * 8) % 32);
+  bin[(((str.length * 8 + 64) >>> 9) << 4) + 14] = str.length * 8;
+
+  let a = 1732584193, b = -271733879, c = -1732584194, d = 271733878;
+  for (let i = 0; i < bin.length; i += 16) {
+    const olda = a, oldb = b, oldc = c, oldd = d;
+    a = md5ff(a, b, c, d, bin[i], 7, -680876936);
+    d = md5ff(d, a, b, c, bin[i + 1], 12, -389564586);
+    c = md5ff(c, d, a, b, bin[i + 2], 17, 606105819);
+    b = md5ff(b, c, d, a, bin[i + 3], 22, -1044525330);
+    a = md5ff(a, b, c, d, bin[i + 4], 7, -176418897);
+    d = md5ff(d, a, b, c, bin[i + 5], 12, 1200080426);
+    c = md5ff(c, d, a, b, bin[i + 6], 17, -1473231341);
+    b = md5ff(b, c, d, a, bin[i + 7], 22, -45705983);
+    a = md5ff(a, b, c, d, bin[i + 8], 7, 1770035416);
+    d = md5ff(d, a, b, c, bin[i + 9], 12, -1958414417);
+    c = md5ff(c, d, a, b, bin[i + 10], 17, -42063);
+    b = md5ff(b, c, d, a, bin[i + 11], 22, -1990404162);
+    a = md5ff(a, b, c, d, bin[i + 12], 7, 1804603682);
+    d = md5ff(d, a, b, c, bin[i + 13], 12, -40341101);
+    c = md5ff(c, d, a, b, bin[i + 14], 17, -1502002290);
+    b = md5ff(b, c, d, a, bin[i + 15], 22, 1236535329);
+
+    a = md5gg(a, b, c, d, bin[i + 1], 5, -165796510);
+    d = md5gg(d, a, b, c, bin[i + 6], 9, -1069501632);
+    c = md5gg(c, d, a, b, bin[i + 11], 14, 643717713);
+    b = md5gg(b, c, d, a, bin[i], 20, -373897302);
+    a = md5gg(a, b, c, d, bin[i + 5], 5, -701558691);
+    d = md5gg(d, a, b, c, bin[i + 10], 9, 38016083);
+    c = md5gg(c, d, a, b, bin[i + 15], 14, -660478335);
+    b = md5gg(b, c, d, a, bin[i + 4], 20, -405537848);
+    a = md5gg(a, b, c, d, bin[i + 9], 5, 568446438);
+    d = md5gg(d, a, b, c, bin[i + 14], 9, -1019803690);
+    c = md5gg(c, d, a, b, bin[i + 3], 14, -187363961);
+    b = md5gg(b, c, d, a, bin[i + 8], 20, 1163531501);
+    a = md5gg(a, b, c, d, bin[i + 13], 5, -1444681467);
+    d = md5gg(d, a, b, c, bin[i + 2], 9, -51403784);
+    c = md5gg(c, d, a, b, bin[i + 7], 14, 1735328473);
+    b = md5gg(b, c, d, a, bin[i + 12], 20, -1926607734);
+
+    a = md5hh(a, b, c, d, bin[i + 5], 4, -378558);
+    d = md5hh(d, a, b, c, bin[i + 8], 11, -2022574463);
+    c = md5hh(c, d, a, b, bin[i + 11], 16, 1839030562);
+    b = md5hh(b, c, d, a, bin[i + 14], 23, -35309556);
+    a = md5hh(a, b, c, d, bin[i + 1], 4, -1530992060);
+    d = md5hh(d, a, b, c, bin[i + 4], 11, 1272893353);
+    c = md5hh(c, d, a, b, bin[i + 7], 16, -155497632);
+    b = md5hh(b, c, d, a, bin[i + 10], 23, -1094730640);
+    a = md5hh(a, b, c, d, bin[i + 13], 4, 681279174);
+    d = md5hh(d, a, b, c, bin[i], 11, -358537222);
+    c = md5hh(c, d, a, b, bin[i + 3], 16, -722521979);
+    b = md5hh(b, c, d, a, bin[i + 6], 23, 76029189);
+    a = md5hh(a, b, c, d, bin[i + 9], 4, -640364487);
+    d = md5hh(d, a, b, c, bin[i + 12], 11, -421815835);
+    c = md5hh(c, d, a, b, bin[i + 15], 16, 530742520);
+    b = md5hh(b, c, d, a, bin[i + 2], 23, -995338651);
+
+    a = md5ii(a, b, c, d, bin[i], 6, -198630844);
+    d = md5ii(d, a, b, c, bin[i + 7], 10, 1126891415);
+    c = md5ii(c, d, a, b, bin[i + 14], 15, -1416354905);
+    b = md5ii(b, c, d, a, bin[i + 5], 21, -57434055);
+    a = md5ii(a, b, c, d, bin[i + 12], 6, 1700485571);
+    d = md5ii(d, a, b, c, bin[i + 3], 10, -1894986606);
+    c = md5ii(c, d, a, b, bin[i + 10], 15, -1051523);
+    b = md5ii(b, c, d, a, bin[i + 1], 21, -2054922799);
+    a = md5ii(a, b, c, d, bin[i + 8], 6, 1873313359);
+    d = md5ii(d, a, b, c, bin[i + 15], 10, -30611744);
+    c = md5ii(c, d, a, b, bin[i + 6], 15, -1560198380);
+    b = md5ii(b, c, d, a, bin[i + 13], 21, 1309151649);
+    a = md5ii(a, b, c, d, bin[i + 4], 6, -145523070);
+    d = md5ii(d, a, b, c, bin[i + 11], 10, -1120210379);
+    c = md5ii(c, d, a, b, bin[i + 2], 15, 718787259);
+    b = md5ii(b, c, d, a, bin[i + 9], 21, -343485551);
+
+    a = safeAdd(a, olda);
+    b = safeAdd(b, oldb);
+    c = safeAdd(c, oldc);
+    d = safeAdd(d, oldd);
+  }
+  const hex = '0123456789abcdef';
+  let out = '';
+  for (const v of [a, b, c, d]) {
+    for (let j = 0; j < 4; j++) {
+      out += hex.charAt((v >> (j * 8 + 4)) & 0x0f) + hex.charAt((v >> (j * 8)) & 0x0f);
+    }
+  }
+  return out;
+}
+
+function md5Edge(str) {
+  try {
+    return crypto.createHash('md5').update(str).digest('hex');
+  } catch (_) {
+    return md5Pure(str);
+  }
+}
+
+function getPikPakDeviceId() {
+  if (!cachedDeviceId) {
+    try {
+      cachedDeviceId = crypto.randomBytes(16).toString('hex');
+    } catch (_) {
+      const arr = new Uint8Array(16);
+      crypto.getRandomValues(arr);
+      cachedDeviceId = Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+  }
+  return cachedDeviceId;
+}
+
+function signPikPakCaptcha(deviceId, ts) {
+  let s = PIKPAK_CLIENT_ID + PIKPAK_CLIENT_VERSION + PIKPAK_PACKAGE_NAME + deviceId + ts;
+  for (let i = 0; i < PIKPAK_ALGORITHMS.length; i++) {
+    s = md5Edge(s + PIKPAK_ALGORITHMS[i]);
+  }
+  return '1.' + s;
+}
+
+async function getPikPakCaptchaToken(forceFresh = false) {
+  const now = Date.now();
+  if (!forceFresh && cachedPikPakToken && cachedPikPakTokenExpiresAt > now + 30000) {
+    return cachedPikPakToken;
+  }
+
+  const deviceId = getPikPakDeviceId();
+  const ts = String(now);
+  const sign = signPikPakCaptcha(deviceId, ts);
+
+  const initUrl = `https://user.mypikpak.net/v1/shield/captcha/init?client_id=${PIKPAK_CLIENT_ID}`;
+  const resp = await fetch(initUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': BROWSER_UA,
+      'X-Client-ID': PIKPAK_CLIENT_ID,
+      'X-Device-ID': deviceId,
+    },
+    body: JSON.stringify({
+      action: 'GET:/drive/v1/share',
+      captcha_token: '',
+      client_id: PIKPAK_CLIENT_ID,
+      device_id: deviceId,
+      meta: {
+        captcha_sign: sign,
+        client_version: PIKPAK_CLIENT_VERSION,
+        package_name: PIKPAK_PACKAGE_NAME,
+        timestamp: ts,
+      },
+      redirect_uri: 'xlaccsdk01://xbase.cloud/callback?state=harbor',
+    }),
+  });
+
+  if (!resp.ok) {
+    throw new Error(`PikPak service response: HTTP ${resp.status}`);
+  }
+
+  const data = await resp.json();
+  if (!data || !data.captcha_token) {
+    throw new Error(data?.error_description || 'Failed to initialize PikPak session.');
+  }
+
+  cachedPikPakToken = data.captcha_token;
+  const ttlSec = Number(data.expires_in) || 300;
+  cachedPikPakTokenExpiresAt = now + ttlSec * 1000;
+  return cachedPikPakToken;
+}
+
+function formatBytesEdge(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.floor(Math.log(n) / Math.log(1024));
+  return `${(n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 2)} ${units[i] || 'TB'}`;
+}
+
+function isPikPakUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    return host.includes('mypikpak.com') || host.includes('mypikpak.net') || host.includes('pikpak.me');
+  } catch (_) {
+    return false;
+  }
+}
+
+function isTeraBoxUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    return (
+      host.includes('terabox') ||
+      host.includes('1024tera') ||
+      host.includes('terashare') ||
+      host.includes('dubox') ||
+      host.includes('nephobox') ||
+      host.includes('4funbox') ||
+      host.includes('mirrobox') ||
+      host.includes('tibibox') ||
+      host.includes('momerybox')
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+function parsePikPakShare(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const parts = u.pathname.split('/').filter(Boolean);
+    const sIdx = parts.indexOf('s');
+    if (sIdx === -1 || sIdx + 1 >= parts.length) {
+      throw new Error('Invalid PikPak share link format');
+    }
+    const shareId = parts[sIdx + 1];
+    const initialParentId = parts.length > sIdx + 2 ? parts[sIdx + 2] : '';
+    const fileId = parts.length > sIdx + 3 ? parts[sIdx + 3] : '';
+    const pwd = u.searchParams.get('pwd') || u.searchParams.get('pass_code') || '';
+    return { shareId, initialParentId, fileId, pwd };
+  } catch (err) {
+    throw new Error('Invalid PikPak share URL: ' + err.message);
+  }
+}
+
+function parseTeraBoxShare(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    let surl = u.searchParams.get('surl') || '';
+    if (!surl) {
+      const match = u.pathname.match(/\/s\/([a-zA-Z0-9_\-]+)/);
+      if (match) surl = match[1];
+    }
+    if (surl.startsWith('1')) surl = surl.slice(1);
+    const dir = u.searchParams.get('path') || u.searchParams.get('dir') || '';
+    const pwd = u.searchParams.get('pwd') || '';
+    return { surl, dir, pwd };
+  } catch (err) {
+    throw new Error('Invalid TeraBox share URL: ' + err.message);
+  }
+}
+
+async function browseEdgePikPak({ url, shareId, parentId = '', pageToken = '', pwd = '', limit = 100 }) {
+  if (!shareId && url) {
+    const parsed = parsePikPakShare(url);
+    shareId = parsed.shareId;
+    if (!parentId) parentId = parsed.initialParentId;
+    if (!pwd) pwd = parsed.pwd;
+  }
+
+  if (!shareId) {
+    throw new Error('PikPak Share ID is required.');
+  }
+
+  const deviceId = getPikPakDeviceId();
+  let token = await getPikPakCaptchaToken();
+
+  const headers = {
+    'User-Agent': BROWSER_UA,
+    'X-Client-ID': PIKPAK_CLIENT_ID,
+    'X-Device-ID': deviceId,
+    'X-Captcha-Token': token,
+  };
+
+  let shareTitle = '';
+  let passCodeToken = '';
+  let files = [];
+  let nextPageToken = '';
+
+  if (!parentId) {
+    const shareUrl = `https://api-drive.mypikpak.net/drive/v1/share?share_id=${encodeURIComponent(shareId)}${pwd ? `&pass_code=${encodeURIComponent(pwd)}` : ''}`;
+    let shareResp = await fetch(shareUrl, { headers });
+
+    if (shareResp.status === 400 || shareResp.status === 401) {
+      token = await getPikPakCaptchaToken(true);
+      headers['X-Captcha-Token'] = token;
+      shareResp = await fetch(shareUrl, { headers });
+    }
+
+    if (!shareResp.ok) {
+      const errData = await shareResp.json().catch(() => ({}));
+      if (errData.error_code === 10 || errData.error === 'need_pass_code') {
+        return {
+          success: false,
+          requirePassword: true,
+          provider: 'pikpak',
+          shareId,
+          error: 'This PikPak share is password protected.',
+        };
+      }
+      throw new Error(errData.error_description || `PikPak HTTP ${shareResp.status}`);
+    }
+
+    const shareData = await shareResp.json();
+    shareTitle = shareData.share_title || 'PikPak Shared Folder';
+    passCodeToken = shareData.pass_code_token || '';
+
+    if (shareData.files && shareData.files.length === 1 && shareData.files[0].kind === 'drive#folder') {
+      parentId = shareData.files[0].id;
+      shareTitle = shareData.files[0].name || shareTitle;
+    } else {
+      files = shareData.files || [];
+    }
+  }
+
+  if (parentId) {
+    const detailUrl = `https://api-drive.mypikpak.net/drive/v1/share/detail?share_id=${encodeURIComponent(shareId)}&parent_id=${encodeURIComponent(parentId)}&limit=${limit}${pageToken ? `&page_token=${encodeURIComponent(pageToken)}` : ''}${passCodeToken ? `&pass_code_token=${encodeURIComponent(passCodeToken)}` : ''}`;
+    let detailResp = await fetch(detailUrl, { headers });
+
+    if (detailResp.status === 400 || detailResp.status === 401) {
+      token = await getPikPakCaptchaToken(true);
+      headers['X-Captcha-Token'] = token;
+      detailResp = await fetch(detailUrl, { headers });
+    }
+
+    if (!detailResp.ok) {
+      const errData = await detailResp.json().catch(() => ({}));
+      throw new Error(errData.error_description || `PikPak HTTP ${detailResp.status}`);
+    }
+
+    const detailData = await detailResp.json();
+    files = detailData.files || [];
+    nextPageToken = detailData.next_page_token || '';
+  }
+
+  const folderList = [];
+  const fileList = [];
+
+  for (const f of files) {
+    const isFolder = f.kind === 'drive#folder';
+    if (isFolder) {
+      folderList.push({
+        id: f.id,
+        name: f.name,
+        kind: 'folder',
+        size: 0,
+        sizeFormatted: '--',
+        modifiedTime: f.modified_time,
+      });
+    } else {
+      const sizeNum = Number(f.size) || 0;
+      fileList.push({
+        id: f.id,
+        name: f.name,
+        kind: 'file',
+        size: sizeNum,
+        sizeFormatted: formatBytesEdge(sizeNum),
+        extension: f.file_extension || (f.name.includes('.') ? '.' + f.name.split('.').pop() : ''),
+        mimeType: f.mime_type || 'application/octet-stream',
+        thumbnail: f.thumbnail_link || f.icon_link || '',
+        modifiedTime: f.modified_time,
+      });
+    }
+  }
+
+  return {
+    success: true,
+    provider: 'pikpak',
+    shareId,
+    shareTitle,
+    parentId,
+    passCodeToken,
+    folders: folderList,
+    files: fileList,
+    totalItems: folderList.length + fileList.length,
+    nextPageToken,
+    hasMore: !!nextPageToken,
+  };
+}
+
+async function getPikPakEdgeFileInfo({ shareId, fileId, passCodeToken = '' }) {
+  if (!shareId || !fileId) {
+    throw new Error('Share ID and File ID are required.');
+  }
+
+  const deviceId = getPikPakDeviceId();
+  let token = await getPikPakCaptchaToken();
+
+  const headers = {
+    'User-Agent': BROWSER_UA,
+    'X-Client-ID': PIKPAK_CLIENT_ID,
+    'X-Device-ID': deviceId,
+    'X-Captcha-Token': token,
+  };
+
+  const fiUrl = `https://api-drive.mypikpak.net/drive/v1/share/file_info?share_id=${encodeURIComponent(shareId)}&file_id=${encodeURIComponent(fileId)}${passCodeToken ? `&pass_code_token=${encodeURIComponent(passCodeToken)}` : ''}`;
+  let fiResp = await fetch(fiUrl, { headers });
+
+  if (fiResp.status === 400 || fiResp.status === 401) {
+    token = await getPikPakCaptchaToken(true);
+    headers['X-Captcha-Token'] = token;
+    fiResp = await fetch(fiUrl, { headers });
+  }
+
+  if (!fiResp.ok) {
+    const errData = await fiResp.json().catch(() => ({}));
+    throw new Error(errData.error_description || `PikPak HTTP ${fiResp.status}`);
+  }
+
+  const fiData = await fiResp.json();
+  const info = fiData.file_info || fiData.file || {};
+
+  const medias = [];
+  if (Array.isArray(info.medias)) {
+    for (const m of info.medias) {
+      const url = m.link?.url || m.media_url?.url || '';
+      if (url) {
+        medias.push({
+          quality: m.media_name || m.resolution_name || 'Original',
+          resolution: m.resolution_name || `${m.resolution_width}x${m.resolution_height}`,
+          width: m.resolution_width,
+          height: m.resolution_height,
+          url,
+        });
+      }
+    }
+  }
+
+  const primaryDownloadUrl = medias.length > 0 ? medias[0].url : (info.web_content_link || '');
+  const sizeNum = Number(info.size) || 0;
+
+  return {
+    success: true,
+    provider: 'pikpak',
+    fileId: info.id || fileId,
+    name: info.name || 'download',
+    size: sizeNum,
+    sizeFormatted: formatBytesEdge(sizeNum),
+    mimeType: info.mime_type || 'application/octet-stream',
+    thumbnail: info.thumbnail_link || info.icon_link || '',
+    downloadUrl: primaryDownloadUrl,
+    streamUrl: primaryDownloadUrl,
+    medias,
+  };
+}
+
+async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
+  if (!surl && url) {
+    const parsed = parseTeraBoxShare(url);
+    surl = parsed.surl;
+    if (!dir) dir = parsed.dir;
+    if (!pwd) pwd = parsed.pwd;
+  }
+
+  if (!surl) {
+    throw new Error('TeraBox surl is required.');
+  }
+
+  const apiUrl = `https://www.1024tera.com/share/list?app_id=250528&shorturl=${encodeURIComponent(surl)}${dir ? `&dir=${encodeURIComponent(dir)}` : '&root=1'}&page=${page}&num=100`;
+
+  const resp = await fetch(apiUrl, {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      'Referer': 'https://www.1024tera.com/',
+      'Accept': 'application/json, text/plain, */*',
+    },
+  });
+
+  if (!resp.ok) {
+    throw new Error(`TeraBox API HTTP ${resp.status}`);
+  }
+
+  const data = await resp.json();
+  if (data.errno !== 0) {
+    if (data.errno === -9 || data.errno === 2) {
+      return {
+        success: false,
+        requirePassword: true,
+        provider: 'terabox',
+        surl,
+        error: 'This TeraBox share requires a password or has expired.',
+      };
+    }
+    throw new Error(`TeraBox error: ${data.errno}`);
+  }
+
+  const folderList = [];
+  const fileList = [];
+  const items = Array.isArray(data.list) ? data.list : [];
+
+  for (const item of items) {
+    const isDir = String(item.isdir) === '1' || item.isdir === 1;
+    const sizeNum = Number(item.size) || 0;
+    const name = item.server_filename || item.filename || 'item';
+    const thumbs = item.thumbs || {};
+    const thumbUrl = thumbs.url3 || thumbs.url2 || thumbs.url1 || thumbs.icon || '';
+
+    if (isDir) {
+      folderList.push({
+        id: String(item.fs_id),
+        name,
+        path: item.path || (dir ? `${dir}/${name}` : `/${name}`),
+        kind: 'folder',
+        size: 0,
+        sizeFormatted: '--',
+        modifiedTime: item.server_mtime,
+      });
+    } else {
+      fileList.push({
+        id: String(item.fs_id),
+        name,
+        path: item.path || (dir ? `${dir}/${name}` : `/${name}`),
+        kind: 'file',
+        size: sizeNum,
+        sizeFormatted: formatBytesEdge(sizeNum),
+        extension: name.includes('.') ? '.' + name.split('.').pop() : '',
+        mimeType: item.category === '1' || name.match(/\.(mp4|mkv|mov|webm|avi|flv)$/i) ? 'video/mp4' : 'application/octet-stream',
+        thumbnail: thumbUrl,
+        downloadUrl: item.dlink || '',
+        streamUrl: item.dlink || '',
+        modifiedTime: item.server_mtime,
+      });
+    }
+  }
+
+  const breadcrumbs = [{ name: 'Root', dir: '' }];
+  if (dir) {
+    const parts = dir.split('/').filter(Boolean);
+    let accum = '';
+    for (const part of parts) {
+      accum += '/' + part;
+      breadcrumbs.push({ name: part, dir: accum });
+    }
+  }
+
+  return {
+    success: true,
+    provider: 'terabox',
+    surl,
+    currentDir: dir,
+    breadcrumbs,
+    folders: folderList,
+    files: fileList,
+    totalItems: folderList.length + fileList.length,
+    page: Number(page) || 1,
+    hasMore: items.length >= 100,
+  };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -8981,6 +9576,110 @@ export default {
         }
         if (upstream.headers.has('content-range')) {
           hdrs.set('Content-Range', upstream.headers.get('content-range'));
+        }
+        return new Response(upstream.body, { status: upstream.status, headers: hdrs });
+      }
+
+      if (pathname === '/api/v1/terapikpak/browse') {
+        if (request.method !== 'POST') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const clientIp = request.headers.get('cf-connecting-ip') || 'unknown';
+        if (!checkRateLimit(clientIp, 'terapikpak', 40)) {
+          return errorResponse(429, 'RATE_LIMITED', 'Rate Limited', 'Too many requests. Please wait a moment.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const rawUrl = String(body.url || '').trim();
+        const provider = String(body.provider || '').toLowerCase();
+        const folderId = String(body.folderId || body.parentId || '').trim();
+        const dir = String(body.dir || '').trim();
+        const page = Number(body.page) || 1;
+        const pageToken = String(body.pageToken || '').trim();
+        const pwd = String(body.pwd || body.passCode || '').trim();
+
+        try {
+          if (provider === 'pikpak' || (!provider && isPikPakUrl(rawUrl))) {
+            const result = await browseEdgePikPak({
+              url: rawUrl,
+              shareId: body.shareId,
+              parentId: folderId,
+              pageToken,
+              pwd,
+            });
+            return jsonResponse(200, result);
+          } else if (provider === 'terabox' || (!provider && isTeraBoxUrl(rawUrl))) {
+            const result = await browseEdgeTeraBox({
+              url: rawUrl,
+              surl: body.surl,
+              dir,
+              page,
+              pwd,
+            });
+            return jsonResponse(200, result);
+          } else {
+            return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Please provide a valid PikPak or TeraBox link.');
+          }
+        } catch (err) {
+          return errorResponse(500, 'EXTERNAL_ERROR', 'Service Error', err.message || 'Unable to browse cloud storage.');
+        }
+      }
+
+      if (pathname === '/api/v1/terapikpak/file') {
+        if (request.method !== 'POST') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const { provider, shareId, fileId, passCodeToken } = body;
+        if (provider === 'pikpak') {
+          try {
+            const result = await getPikPakEdgeFileInfo({ shareId, fileId, passCodeToken });
+            return jsonResponse(200, result);
+          } catch (err) {
+            return errorResponse(500, 'EXTERNAL_ERROR', 'Service Error', err.message || 'Unable to fetch file details.');
+          }
+        }
+        return errorResponse(400, 'INVALID_INPUT', 'Invalid Input', 'Provider must be pikpak');
+      }
+
+      if (pathname === '/api/v1/terapikpak/stream' || pathname === '/api/v1/terapikpak/download') {
+        let mediaUrl = '';
+        let targetFilename = '';
+        if (request.method === 'POST') {
+          const body = await request.json().catch(() => ({}));
+          mediaUrl = body.url;
+          targetFilename = body.filename;
+        } else if (request.method === 'GET' || request.method === 'HEAD') {
+          mediaUrl = url.searchParams.get('url') || '';
+          targetFilename = url.searchParams.get('filename') || 'download';
+        } else {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+
+        if (!mediaUrl || !isSafeUrl(mediaUrl)) {
+          return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is invalid or restricted.');
+        }
+
+        const upstreamHeaders = {
+          'user-agent': BROWSER_UA,
+        };
+        const rangeHdr = request.headers.get('range');
+        if (rangeHdr) upstreamHeaders['range'] = rangeHdr;
+
+        const upstream = await fetch(mediaUrl, { headers: upstreamHeaders });
+        const hdrs = new Headers();
+        hdrs.set('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
+        hdrs.set('Access-Control-Allow-Origin', '*');
+        hdrs.set('Accept-Ranges', 'bytes');
+        if (upstream.headers.has('content-length')) {
+          hdrs.set('Content-Length', upstream.headers.get('content-length'));
+        }
+        if (upstream.headers.has('content-range')) {
+          hdrs.set('Content-Range', upstream.headers.get('content-range'));
+        }
+        if (pathname.includes('/download')) {
+          const safeName = (targetFilename || 'download').replace(/"/g, '');
+          const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+          hdrs.set('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
         }
         return new Response(upstream.body, { status: upstream.status, headers: hdrs });
       }

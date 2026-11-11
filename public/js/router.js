@@ -25,6 +25,12 @@
       title: 'Media Downloader — Tiksavegram',
       description: 'Download media from TikTok, Instagram, YouTube, X, Reddit, and more.'
     },
+    '/terapikpak-downloader': {
+      view: 'terapikpak',
+      category: 'terapikpak',
+      title: 'TerapikPak Downloader — Tiksavegram',
+      description: 'Dedicated PikPak & TeraBox cloud storage browser, folder navigator, and high-speed media downloader.'
+    },
     '/fetch-media': {
       view: 'fetch',
       category: 'fetch',

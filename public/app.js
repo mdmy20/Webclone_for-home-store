@@ -61,6 +61,9 @@
   const els = {
     brandLink: document.getElementById('brandLink'),
     navHome: document.getElementById('navHome'),
+    navTerapikPak: document.getElementById('navTerapikPak'),
+    mobPillTerapikPak: document.getElementById('mobPillTerapikPak'),
+    viewTerapikpak: document.getElementById('viewTerapikpak'),
     navFetch: document.getElementById('navFetch'),
     viewFetch: document.getElementById('viewFetch'),
     fetchForm: document.getElementById('fetchForm'),
@@ -331,6 +334,7 @@
     }
 
     if (els.viewHome) els.viewHome.classList.toggle('hidden', viewName !== 'home' && viewName !== 'downloader');
+    if (els.viewTerapikpak) els.viewTerapikpak.classList.toggle('hidden', viewName !== 'terapikpak');
     if (els.viewFetch) els.viewFetch.classList.toggle('hidden', viewName !== 'fetch');
     if (els.viewHistory) els.viewHistory.classList.toggle('hidden', viewName !== 'history');
     if (els.viewSettings) els.viewSettings.classList.toggle('hidden', viewName !== 'settings');
@@ -2968,9 +2972,814 @@
       try {
         els.fetchResultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       } catch (_) {}
+  // =========================================================================
+  // TERAPIKPAK DOWNLOADER MODULE (Dedicated PikPak & TeraBox Integration)
+  // =========================================================================
+  const tpEls = {
+    view: document.getElementById('viewTerapikpak'),
+    tabPikPak: document.getElementById('tpTabPikPak'),
+    tabTeraBox: document.getElementById('tpTabTeraBox'),
+    form: document.getElementById('tpForm'),
+    urlInput: document.getElementById('tpUrlInput'),
+    pasteBtn: document.getElementById('tpPasteBtn'),
+    clearBtn: document.getElementById('tpClearBtn'),
+    submitBtn: document.getElementById('tpSubmitBtn'),
+    submitSpinner: document.getElementById('tpSubmitSpinner'),
+    passwordRow: document.getElementById('tpPasswordRow'),
+    pwdInput: document.getElementById('tpPwdInput'),
+    formError: document.getElementById('tpFormError'),
+    loadingBox: document.getElementById('tpLoadingBox'),
+    loadingText: document.getElementById('tpLoadingText'),
+    browserCard: document.getElementById('tpBrowserCard'),
+    headerBadge: document.getElementById('tpHeaderBadge'),
+    shareTitle: document.getElementById('tpShareTitle'),
+    itemCountBadge: document.getElementById('tpItemCountBadge'),
+    selectAllBtn: document.getElementById('tpSelectAllBtn'),
+    batchDownloadBtn: document.getElementById('tpBatchDownloadBtn'),
+    backBtn: document.getElementById('tpBackBtn'),
+    breadcrumbTrail: document.getElementById('tpBreadcrumbTrail'),
+    previewBox: document.getElementById('tpPreviewBox'),
+    previewTitle: document.getElementById('tpPreviewTitle'),
+    previewQualityContainer: document.getElementById('tpPreviewQualityContainer'),
+    closePreviewBtn: document.getElementById('tpClosePreviewBtn'),
+    videoPlayer: document.getElementById('tpVideoPlayer'),
+    searchInput: document.getElementById('tpSearchInput'),
+    itemsContainer: document.getElementById('tpItemsContainer'),
+    paginationBar: document.getElementById('tpPaginationBar'),
+    prevPageBtn: document.getElementById('tpPrevPageBtn'),
+    nextPageBtn: document.getElementById('tpNextPageBtn'),
+    pageIndicator: document.getElementById('tpPageIndicator'),
+  };
+
+  const tpState = {
+    provider: 'pikpak',
+    currentUrl: '',
+    shareId: '',
+    surl: '',
+    shareTitle: '',
+    currentFolderId: '',
+    currentDir: '',
+    passCodeToken: '',
+    navStack: [],
+    folders: [],
+    files: [],
+    selectedFileIds: new Set(),
+    currentPage: 1,
+    hasMore: false,
+    filterKeyword: '',
+  };
+
+  const isIOSDevice =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  function setTpProvider(p) {
+    tpState.provider = p;
+    if (tpEls.tabPikPak && tpEls.tabTeraBox) {
+      const isPik = p === 'pikpak';
+      tpEls.tabPikPak.classList.toggle('active', isPik);
+      tpEls.tabTeraBox.classList.toggle('active', !isPik);
+
+      tpEls.tabPikPak.style.background = isPik ? 'rgba(59, 130, 246, 0.22)' : 'rgba(255, 255, 255, 0.05)';
+      tpEls.tabPikPak.style.borderColor = isPik ? 'rgba(59, 130, 246, 0.45)' : 'rgba(255, 255, 255, 0.12)';
+      tpEls.tabPikPak.style.color = isPik ? '#fff' : 'var(--color-text-secondary)';
+
+      tpEls.tabTeraBox.style.background = !isPik ? 'rgba(16, 185, 129, 0.22)' : 'rgba(255, 255, 255, 0.05)';
+      tpEls.tabTeraBox.style.borderColor = !isPik ? 'rgba(16, 185, 129, 0.45)' : 'rgba(255, 255, 255, 0.12)';
+      tpEls.tabTeraBox.style.color = !isPik ? '#fff' : 'var(--color-text-secondary)';
+    }
+
+    if (tpEls.urlInput) {
+      if (p === 'pikpak') {
+        tpEls.urlInput.placeholder = 'Paste PikPak share link (e.g. https://mypikpak.com/s/...)';
+      } else {
+        tpEls.urlInput.placeholder = 'Paste TeraBox share link (e.g. https://1024tera.com/wap/share/... or https://terabox.com/s/...)';
+      }
+    }
+  }
+
+  function showTpError(msg) {
+    if (!tpEls.formError) return;
+    if (!msg) {
+      tpEls.formError.textContent = '';
+      tpEls.formError.classList.add('hidden');
+    } else {
+      tpEls.formError.textContent = msg;
+      tpEls.formError.classList.remove('hidden');
+    }
+  }
+
+  function setTpLoading(loading, message = 'Connecting to cloud storage and reading folder tree...') {
+    if (tpEls.loadingBox) tpEls.loadingBox.classList.toggle('hidden', !loading);
+    if (tpEls.loadingText) tpEls.loadingText.textContent = message;
+    if (tpEls.submitSpinner) tpEls.submitSpinner.classList.toggle('hidden', !loading);
+    if (tpEls.submitBtn) tpEls.submitBtn.disabled = loading;
+  }
+
+  async function handleTpSubmit(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    showTpError('');
+
+    const rawUrl = (tpEls.urlInput ? tpEls.urlInput.value : '').trim();
+    if (!rawUrl) {
+      showTpError('Please paste a PikPak or TeraBox sharing link.');
+      if (tpEls.urlInput) tpEls.urlInput.focus();
+      return;
+    }
+
+    // Auto-detect provider if user pasted link for other tab
+    const isPik = rawUrl.includes('pikpak');
+    const isTera = rawUrl.includes('tera') || rawUrl.includes('dubox') || rawUrl.includes('nepho') || rawUrl.includes('4fun');
+    if (isPik && tpState.provider !== 'pikpak') {
+      setTpProvider('pikpak');
+    } else if (isTera && tpState.provider !== 'terabox') {
+      setTpProvider('terabox');
+    }
+
+    tpState.currentUrl = rawUrl;
+    tpState.currentFolderId = '';
+    tpState.currentDir = '';
+    tpState.navStack = [];
+    tpState.currentPage = 1;
+    tpState.selectedFileIds.clear();
+
+    await fetchTpFolderContent();
+  }
+
+  async function fetchTpFolderContent(targetFolderId = '', targetDir = '', page = 1) {
+    setTpLoading(true, 'Accessing cloud storage directory...');
+    showTpError('');
+
+    try {
+      const pwd = tpEls.pwdInput ? tpEls.pwdInput.value.trim() : '';
+      const payload = {
+        url: tpState.currentUrl,
+        provider: tpState.provider,
+        folderId: targetFolderId || tpState.currentFolderId,
+        dir: targetDir || tpState.currentDir,
+        page,
+        pwd,
+        shareId: tpState.shareId,
+        surl: tpState.surl,
+      };
+
+      const resp = await fetch('/api/v1/terapikpak/browse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await resp.json();
+
+      if (!resp.ok || !data.success) {
+        if (data && data.requirePassword) {
+          if (tpEls.passwordRow) tpEls.passwordRow.classList.remove('hidden');
+          showTpError('This share requires a password. Please enter the password above and try again.');
+          if (tpEls.pwdInput) tpEls.pwdInput.focus();
+          return;
+        }
+        throw new Error(data.message || data.error || `Server returned ${resp.status}`);
+      }
+
+      // Update state
+      tpState.shareId = data.shareId || tpState.shareId;
+      tpState.surl = data.surl || tpState.surl;
+      tpState.shareTitle = data.shareTitle || tpState.shareTitle || 'Shared Folder';
+      tpState.currentFolderId = data.parentId || targetFolderId || '';
+      tpState.currentDir = data.currentDir || targetDir || '';
+      tpState.passCodeToken = data.passCodeToken || tpState.passCodeToken || '';
+      tpState.folders = data.folders || [];
+      tpState.files = data.files || [];
+      tpState.currentPage = data.page || page || 1;
+      tpState.hasMore = !!data.hasMore;
+
+      renderTpBrowser();
+    } catch (err) {
+      showTpError(err.message || 'Failed to read shared folder contents.');
+    } finally {
+      setTpLoading(false);
+    }
+  }
+
+  function renderTpBrowser() {
+    if (!tpEls.browserCard) return;
+    tpEls.browserCard.classList.remove('hidden');
+
+    // Update Header
+    if (tpEls.headerBadge) {
+      const isPik = tpState.provider === 'pikpak';
+      tpEls.headerBadge.textContent = isPik ? 'PIKPAK' : 'TERABOX';
+      tpEls.headerBadge.style.background = isPik ? 'rgba(59, 130, 246, 0.2)' : 'rgba(16, 185, 129, 0.2)';
+      tpEls.headerBadge.style.borderColor = isPik ? 'rgba(59, 130, 246, 0.4)' : 'rgba(16, 185, 129, 0.4)';
+      tpEls.headerBadge.style.color = isPik ? '#60a5fa' : '#34d399';
+    }
+
+    if (tpEls.shareTitle) {
+      tpEls.shareTitle.textContent = tpState.shareTitle;
+    }
+
+    const totalCount = tpState.folders.length + tpState.files.length;
+    if (tpEls.itemCountBadge) {
+      tpEls.itemCountBadge.textContent = `${totalCount} item${totalCount === 1 ? '' : 's'}`;
+    }
+
+    // Render Breadcrumbs
+    renderTpBreadcrumbs();
+
+    // Render Items
+    renderTpItems();
+
+    // Render Pagination if applicable
+    if (tpEls.paginationBar) {
+      const showPaging = tpState.hasMore || tpState.currentPage > 1;
+      tpEls.paginationBar.classList.toggle('hidden', !showPaging);
+      if (tpEls.pageIndicator) tpEls.pageIndicator.textContent = `Page ${tpState.currentPage}`;
+      if (tpEls.prevPageBtn) tpEls.prevPageBtn.disabled = tpState.currentPage <= 1;
+      if (tpEls.nextPageBtn) tpEls.nextPageBtn.disabled = !tpState.hasMore;
+    }
+
+    setTimeout(() => {
+      try {
+        tpEls.browserCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (_) {}
     }, 60);
   }
 
+  function renderTpBreadcrumbs() {
+    if (!tpEls.breadcrumbTrail) return;
+    tpEls.breadcrumbTrail.innerHTML = '';
+
+    // Root breadcrumb
+    const rootLink = document.createElement('span');
+    rootLink.textContent = 'Root';
+    rootLink.style.cursor = 'pointer';
+    rootLink.style.fontWeight = tpState.navStack.length === 0 ? '700' : '500';
+    rootLink.style.color = tpState.navStack.length === 0 ? '#fff' : 'var(--color-text-secondary)';
+    rootLink.addEventListener('click', async () => {
+      if (tpState.navStack.length === 0) return;
+      tpState.navStack = [];
+      tpState.currentFolderId = '';
+      tpState.currentDir = '';
+      await fetchTpFolderContent('', '', 1);
+    });
+    tpEls.breadcrumbTrail.appendChild(rootLink);
+
+    // Breadcrumb segments from navStack
+    tpState.navStack.forEach((seg, index) => {
+      const sep = document.createElement('span');
+      sep.textContent = '/';
+      sep.style.color = 'rgba(255,255,255,0.3)';
+      tpEls.breadcrumbTrail.appendChild(sep);
+
+      const isLast = index === tpState.navStack.length - 1;
+      const segLink = document.createElement('span');
+      segLink.textContent = seg.name;
+      segLink.style.cursor = isLast ? 'default' : 'pointer';
+      segLink.style.fontWeight = isLast ? '700' : '500';
+      segLink.style.color = isLast ? '#fff' : 'var(--color-text-secondary)';
+      if (!isLast) {
+        segLink.addEventListener('click', async () => {
+          tpState.navStack = tpState.navStack.slice(0, index + 1);
+          tpState.currentFolderId = seg.id;
+          tpState.currentDir = seg.dir;
+          await fetchTpFolderContent(seg.id, seg.dir, 1);
+        });
+      }
+      tpEls.breadcrumbTrail.appendChild(segLink);
+    });
+
+    if (tpEls.backBtn) {
+      tpEls.backBtn.disabled = tpState.navStack.length === 0;
+      tpEls.backBtn.style.opacity = tpState.navStack.length === 0 ? '0.4' : '1';
+    }
+  }
+
+  function renderTpItems() {
+    if (!tpEls.itemsContainer) return;
+    tpEls.itemsContainer.innerHTML = '';
+
+    const kw = (tpState.filterKeyword || '').toLowerCase().trim();
+    const visibleFolders = kw
+      ? tpState.folders.filter((f) => f.name.toLowerCase().includes(kw))
+      : tpState.folders;
+    const visibleFiles = kw
+      ? tpState.files.filter((f) => f.name.toLowerCase().includes(kw))
+      : tpState.files;
+
+    if (visibleFolders.length === 0 && visibleFiles.length === 0) {
+      const emptyDiv = document.createElement('div');
+      emptyDiv.style.cssText = 'text-align: center; padding: 36px 16px; color: var(--color-text-secondary);';
+      emptyDiv.innerHTML = kw
+        ? `No items match "<em>${escapeHtml(kw)}</em>"`
+        : 'This folder is empty.';
+      tpEls.itemsContainer.appendChild(emptyDiv);
+      return;
+    }
+
+    // Render Folders First
+    visibleFolders.forEach((folder) => {
+      const row = document.createElement('div');
+      row.className = 'tp-item-row tp-folder-row';
+      row.style.cssText =
+        'display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); cursor: pointer; transition: all 0.15s ease; gap: 12px;';
+
+      row.addEventListener('mouseenter', () => {
+        row.style.background = 'rgba(255,255,255,0.08)';
+        row.style.borderColor = 'rgba(255,255,255,0.18)';
+      });
+      row.addEventListener('mouseleave', () => {
+        row.style.background = 'rgba(255,255,255,0.03)';
+        row.style.borderColor = 'rgba(255,255,255,0.07)';
+      });
+
+      row.addEventListener('click', async (ev) => {
+        ev.preventDefault();
+        tpState.navStack.push({
+          id: folder.id,
+          name: folder.name,
+          dir: folder.path || (tpState.currentDir ? `${tpState.currentDir}/${folder.name}` : `/${folder.name}`),
+        });
+        tpState.currentFolderId = folder.id;
+        tpState.currentDir = folder.path || (tpState.currentDir ? `${tpState.currentDir}/${folder.name}` : `/${folder.name}`);
+        await fetchTpFolderContent(folder.id, tpState.currentDir, 1);
+      });
+
+      row.innerHTML = `
+        <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
+          <div style="width: 38px; height: 38px; border-radius: 8px; background: rgba(59, 130, 246, 0.15); display: flex; align-items: center; justify-content: center; font-size: 1.25rem; flex-shrink: 0;">
+            📁
+          </div>
+          <div style="min-width: 0; flex: 1;">
+            <div style="font-weight: 600; color: #fff; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(folder.name)}</div>
+            <div style="font-size: 0.75rem; color: var(--color-text-secondary);">Folder</div>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; color: var(--color-text-secondary); font-size: 0.82rem;">
+          <span>Open</span>
+          <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+        </div>
+      `;
+
+      tpEls.itemsContainer.appendChild(row);
+    });
+
+    // Render Files
+    visibleFiles.forEach((file) => {
+      const row = document.createElement('div');
+      row.className = 'tp-item-row tp-file-row';
+      row.style.cssText =
+        'display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06); transition: all 0.15s ease; gap: 12px; flex-wrap: wrap;';
+
+      const isVideo = file.mimeType.startsWith('video/') || /\.(mp4|mkv|mov|webm|avi|flv|m4v)$/i.test(file.name);
+      const isImage = file.mimeType.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(file.name);
+      const isAudio = file.mimeType.startsWith('audio/') || /\.(mp3|wav|m4a|flac|aac|ogg)$/i.test(file.name);
+
+      let iconDisplay = '📄';
+      if (isVideo) iconDisplay = '🎬';
+      else if (isImage) iconDisplay = '🖼️';
+      else if (isAudio) iconDisplay = '🎵';
+      else if (/\.(zip|rar|7z|tar|gz)$/i.test(file.name)) iconDisplay = '📦';
+
+      const thumbHtml = file.thumbnail
+        ? `<img src="${escapeHtml(file.thumbnail)}" alt="" style="width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: #000; flex-shrink: 0;" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" /><div style="display:none;width:44px;height:44px;border-radius:6px;background:rgba(255,255,255,0.08);align-items:center;justify-content:center;font-size:1.3rem;flex-shrink:0;">${iconDisplay}</div>`
+        : `<div style="width: 44px; height: 44px; border-radius: 6px; background: rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; font-size: 1.3rem; flex-shrink: 0;">${iconDisplay}</div>`;
+
+      const isSelected = tpState.selectedFileIds.has(file.id);
+
+      row.innerHTML = `
+        <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
+          <input type="checkbox" class="tp-file-checkbox" data-file-id="${escapeHtml(file.id)}" ${isSelected ? 'checked' : ''} style="cursor: pointer; width: 16px; height: 16px;" />
+          ${thumbHtml}
+          <div style="min-width: 0; flex: 1;">
+            <div style="font-weight: 600; color: #fff; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div>
+            <div style="display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--color-text-secondary); margin-top: 2px;">
+              <span style="font-weight: 500;">${file.sizeFormatted}</span>
+              ${file.extension ? `<span style="background: rgba(255,255,255,0.08); padding: 1px 6px; border-radius: 4px; text-transform: uppercase;">${escapeHtml(file.extension.replace('.', ''))}</span>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="tp-file-actions" style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+          ${isVideo || isAudio || isImage ? `<button type="button" class="btn-subtle tp-preview-btn" style="padding: 5px 10px; font-size: 0.78rem;">Preview</button>` : ''}
+          <button type="button" class="btn-primary tp-download-btn" style="padding: 5px 12px; font-size: 0.78rem;">Download</button>
+          ${isIOSDevice && isVideo ? `<button type="button" class="btn-primary tp-ios-save-btn" style="padding: 5px 11px; font-size: 0.78rem; background: linear-gradient(135deg, #ec4899, #8b5cf6); border: none;">Save to Photos</button>` : ''}
+        </div>
+      `;
+
+      // Checkbox event
+      const chk = row.querySelector('.tp-file-checkbox');
+      if (chk) {
+        chk.addEventListener('change', () => {
+          if (chk.checked) tpState.selectedFileIds.add(file.id);
+          else tpState.selectedFileIds.delete(file.id);
+          updateTpBatchButton();
+        });
+      }
+
+      // Preview button event
+      const prevBtn = row.querySelector('.tp-preview-btn');
+      if (prevBtn) {
+        prevBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          handleTpPreview(file);
+        });
+      }
+
+      // Download button event
+      const dlBtn = row.querySelector('.tp-download-btn');
+      if (dlBtn) {
+        dlBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          handleTpDownload(file, dlBtn);
+        });
+      }
+
+      // iOS Save to Photos button event
+      const iosBtn = row.querySelector('.tp-ios-save-btn');
+      if (iosBtn) {
+        iosBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          handleTpIosSave(file, iosBtn);
+        });
+      }
+
+      tpEls.itemsContainer.appendChild(row);
+    });
+
+    updateTpBatchButton();
+  }
+
+  function updateTpBatchButton() {
+    if (!tpEls.batchDownloadBtn) return;
+    const count = tpState.selectedFileIds.size;
+    tpEls.batchDownloadBtn.classList.toggle('hidden', count === 0);
+    tpEls.batchDownloadBtn.textContent = `Download Selected (${count})`;
+    if (tpEls.selectAllBtn) {
+      tpEls.selectAllBtn.textContent = count === tpState.files.length && count > 0 ? 'Deselect All' : 'Select All';
+    }
+  }
+
+  async function handleTpPreview(file) {
+    if (!tpEls.previewBox || !tpEls.videoPlayer) return;
+
+    try {
+      tpEls.previewBox.classList.remove('hidden');
+      if (tpEls.previewTitle) tpEls.previewTitle.textContent = file.name;
+      if (tpEls.previewQualityContainer) tpEls.previewQualityContainer.innerHTML = '';
+
+      let playUrl = file.streamUrl || file.downloadUrl;
+
+      // If PikPak, fetch direct medias stream URLs
+      if (tpState.provider === 'pikpak') {
+        const fiResp = await fetch('/api/v1/terapikpak/file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: 'pikpak',
+            shareId: tpState.shareId,
+            fileId: file.id,
+            passCodeToken: tpState.passCodeToken,
+          }),
+        });
+        const fiData = await fiResp.json();
+        if (fiData.success && fiData.medias && fiData.medias.length > 0) {
+          playUrl = fiData.medias[0].url;
+
+          // Render quality buttons
+          fiData.medias.forEach((m, idx) => {
+            const qBtn = document.createElement('button');
+            qBtn.type = 'button';
+            qBtn.textContent = m.quality || m.resolution;
+            qBtn.style.cssText =
+              'font-size: 0.72rem; padding: 2px 8px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.2); background: ' +
+              (idx === 0 ? 'rgba(59, 130, 246, 0.4)' : 'rgba(255,255,255,0.06)') +
+              '; color: #fff; cursor: pointer;';
+
+            qBtn.addEventListener('click', () => {
+              Array.from(tpEls.previewQualityContainer.children).forEach((c) => {
+                c.style.background = 'rgba(255,255,255,0.06)';
+              });
+              qBtn.style.background = 'rgba(59, 130, 246, 0.4)';
+              tpEls.videoPlayer.src = m.url;
+              tpEls.videoPlayer.play().catch(() => {});
+            });
+
+            tpEls.previewQualityContainer.appendChild(qBtn);
+          });
+        }
+      }
+
+      if (playUrl) {
+        tpEls.videoPlayer.src = playUrl;
+        tpEls.videoPlayer.poster = file.thumbnail || '';
+        tpEls.videoPlayer.play().catch(() => {});
+        tpEls.previewBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    } catch (err) {
+      showTpError(`Could not load preview: ${err.message}`);
+    }
+  }
+
+  async function handleTpDownload(file, btn) {
+    const originalText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.textContent = 'Resolving...';
+      btn.disabled = true;
+    }
+
+    try {
+      let downloadUrl = file.downloadUrl;
+
+      // For PikPak, fetch direct high-speed CDN URL
+      if (tpState.provider === 'pikpak') {
+        const fiResp = await fetch('/api/v1/terapikpak/file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: 'pikpak',
+            shareId: tpState.shareId,
+            fileId: file.id,
+            passCodeToken: tpState.passCodeToken,
+          }),
+        });
+        const fiData = await fiResp.json();
+        if (fiData.success && fiData.downloadUrl) {
+          downloadUrl = fiData.downloadUrl;
+        }
+      }
+
+      if (!downloadUrl) {
+        // Fallback to server download endpoint
+        downloadUrl = `/api/v1/terapikpak/download?provider=${tpState.provider}&shareId=${encodeURIComponent(tpState.shareId)}&fileId=${encodeURIComponent(file.id)}&filename=${encodeURIComponent(file.name)}`;
+      }
+
+      // Trigger browser download via anchor
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = file.name || 'download';
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      if (btn) btn.textContent = 'Downloaded!';
+      setTimeout(() => {
+        if (btn) {
+          btn.textContent = originalText;
+          btn.disabled = false;
+        }
+      }, 2500);
+    } catch (err) {
+      showTpError(`Download failed: ${err.message}`);
+      if (btn) {
+        btn.textContent = originalText;
+        btn.disabled = false;
+      }
+    }
+  }
+
+  async function handleTpIosSave(file, btn) {
+    const originalText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.textContent = 'Saving...';
+      btn.disabled = true;
+    }
+
+    try {
+      let sourceUrl = file.downloadUrl;
+      if (tpState.provider === 'pikpak') {
+        const fiResp = await fetch('/api/v1/terapikpak/file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: 'pikpak',
+            shareId: tpState.shareId,
+            fileId: file.id,
+            passCodeToken: tpState.passCodeToken,
+          }),
+        });
+        const fiData = await fiResp.json();
+        if (fiData.success && fiData.downloadUrl) {
+          sourceUrl = fiData.downloadUrl;
+        }
+      }
+
+      if (!sourceUrl) {
+        throw new Error('Media URL unavailable for iOS Photos export.');
+      }
+
+      // Proxy through server stream to bypass any CORS restrictions for blob creation
+      const streamUrl = `/api/v1/terapikpak/stream?url=${encodeURIComponent(sourceUrl)}&filename=${encodeURIComponent(file.name)}`;
+      const blobResp = await fetch(streamUrl);
+      if (!blobResp.ok) throw new Error(`Stream fetch failed: HTTP ${blobResp.status}`);
+      const blob = await blobResp.blob();
+
+      const safeFilename = (file.name || 'video.mp4').replace(/[^\w\.\-\+]/g, '_');
+      const shareFile = new File([blob], safeFilename, { type: file.mimeType || 'video/mp4' });
+
+      if (navigator.canShare && navigator.canShare({ files: [shareFile] })) {
+        await navigator.share({
+          files: [shareFile],
+          title: file.name,
+        });
+        if (btn) btn.textContent = 'Saved!';
+      } else {
+        // Fallback to downloading file directly
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = safeFilename;
+        a.click();
+        if (btn) btn.textContent = 'Downloaded!';
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        showTpError(`iOS Save: ${err.message}`);
+      }
+    } finally {
+      setTimeout(() => {
+        if (btn) {
+          btn.textContent = originalText;
+          btn.disabled = false;
+        }
+      }, 2500);
+    }
+  }
+
+  // Batch download of selected files
+  async function handleTpBatchDownload() {
+    const selectedList = tpState.files.filter((f) => tpState.selectedFileIds.has(f.id));
+    if (selectedList.length === 0) return;
+
+    if (tpEls.batchDownloadBtn) {
+      tpEls.batchDownloadBtn.disabled = true;
+      tpEls.batchDownloadBtn.textContent = 'Downloading...';
+    }
+
+    for (let i = 0; i < selectedList.length; i++) {
+      const f = selectedList[i];
+      if (tpEls.batchDownloadBtn) {
+        tpEls.batchDownloadBtn.textContent = `Downloading (${i + 1}/${selectedList.length})...`;
+      }
+      try {
+        await handleTpDownload(f, null);
+      } catch (_) {}
+      // Small pause between file triggers
+      await new Promise((r) => setTimeout(r, 600));
+    }
+
+    if (tpEls.batchDownloadBtn) {
+      tpEls.batchDownloadBtn.textContent = 'Completed!';
+      setTimeout(() => {
+        updateTpBatchButton();
+        if (tpEls.batchDownloadBtn) tpEls.batchDownloadBtn.disabled = false;
+      }, 2000);
+    }
+  }
+
+  function initTerapikPakEvents() {
+    // Tab switching
+    if (tpEls.tabPikPak) {
+      tpEls.tabPikPak.addEventListener('click', () => setTpProvider('pikpak'));
+    }
+    if (tpEls.tabTeraBox) {
+      tpEls.tabTeraBox.addEventListener('click', () => setTpProvider('terabox'));
+    }
+
+    // Form submit
+    if (tpEls.form) {
+      tpEls.form.addEventListener('submit', handleTpSubmit);
+    }
+    if (tpEls.submitBtn) {
+      tpEls.submitBtn.addEventListener('click', handleTpSubmit);
+    }
+
+    // Input actions: paste, clear, enter
+    if (tpEls.urlInput) {
+      tpEls.urlInput.addEventListener('input', () => {
+        if (tpEls.clearBtn) {
+          tpEls.clearBtn.classList.toggle('hidden', !tpEls.urlInput.value);
+        }
+      });
+      tpEls.urlInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleTpSubmit(e);
+        }
+      });
+    }
+
+    if (tpEls.pasteBtn) {
+      tpEls.pasteBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+            const text = await navigator.clipboard.readText();
+            if (text) {
+              tpEls.urlInput.value = text.trim();
+              if (tpEls.clearBtn) tpEls.clearBtn.classList.remove('hidden');
+              tpEls.urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+              tpEls.urlInput.focus();
+              return;
+            }
+          }
+        } catch (_) {}
+        if (tpEls.urlInput) tpEls.urlInput.focus();
+      });
+    }
+
+    if (tpEls.clearBtn) {
+      tpEls.clearBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (tpEls.urlInput) {
+          tpEls.urlInput.value = '';
+          tpEls.urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+          tpEls.urlInput.focus();
+        }
+        tpEls.clearBtn.classList.add('hidden');
+      });
+    }
+
+    // Breadcrumb Back Button
+    if (tpEls.backBtn) {
+      tpEls.backBtn.addEventListener('click', async () => {
+        if (tpState.navStack.length === 0) return;
+        tpState.navStack.pop();
+        const prev = tpState.navStack[tpState.navStack.length - 1];
+        tpState.currentFolderId = prev ? prev.id : '';
+        tpState.currentDir = prev ? prev.dir : '';
+        await fetchTpFolderContent(tpState.currentFolderId, tpState.currentDir, 1);
+      });
+    }
+
+    // In-folder search input
+    if (tpEls.searchInput) {
+      tpEls.searchInput.addEventListener('input', () => {
+        tpState.filterKeyword = tpEls.searchInput.value;
+        renderTpItems();
+      });
+    }
+
+    // Select All / Deselect All
+    if (tpEls.selectAllBtn) {
+      tpEls.selectAllBtn.addEventListener('click', () => {
+        if (tpState.selectedFileIds.size === tpState.files.length && tpState.files.length > 0) {
+          tpState.selectedFileIds.clear();
+        } else {
+          tpState.files.forEach((f) => tpState.selectedFileIds.add(f.id));
+        }
+        renderTpItems();
+      });
+    }
+
+    // Batch download button
+    if (tpEls.batchDownloadBtn) {
+      tpEls.batchDownloadBtn.addEventListener('click', handleTpBatchDownload);
+    }
+
+    // Close preview button
+    if (tpEls.closePreviewBtn) {
+      tpEls.closePreviewBtn.addEventListener('click', () => {
+        if (tpEls.videoPlayer) {
+          try {
+            tpEls.videoPlayer.pause();
+            tpEls.videoPlayer.removeAttribute('src');
+            tpEls.videoPlayer.load();
+          } catch (_) {}
+        }
+        if (tpEls.previewBox) tpEls.previewBox.classList.add('hidden');
+      });
+    }
+
+    // Pagination buttons
+    if (tpEls.prevPageBtn) {
+      tpEls.prevPageBtn.addEventListener('click', async () => {
+        if (tpState.currentPage > 1) {
+          await fetchTpFolderContent(tpState.currentFolderId, tpState.currentDir, tpState.currentPage - 1);
+        }
+      });
+    }
+    if (tpEls.nextPageBtn) {
+      tpEls.nextPageBtn.addEventListener('click', async () => {
+        if (tpState.hasMore) {
+          await fetchTpFolderContent(tpState.currentFolderId, tpState.currentDir, tpState.currentPage + 1);
+        }
+      });
+    }
+  }
+
+  // Initialize TerapikPak Events
+  initTerapikPakEvents();
+
+  // Helper escape
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
 
   // Wire explicit listeners
   if (els.fetchForm) {
@@ -3021,3 +3830,4 @@
   }
 
 })();
+

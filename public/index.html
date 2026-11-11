@@ -85,6 +85,10 @@
             <span>Downloader</span>
           </a>
 
+          <a href="/terapikpak-downloader" class="nav-link" data-view="terapikpak" data-route="/terapikpak-downloader" id="navTerapikPak">
+            <span>TerapikPak Downloader</span>
+          </a>
+
           <a href="/fetch-media" class="nav-link" data-view="fetch" data-route="/fetch-media" id="navFetch">
             <span>Fetch Media</span>
             <span class="badge-new-pill">NEW</span>
@@ -263,6 +267,9 @@
           <a href="/downloader" class="mobile-cat-pill active" data-view="home" data-route="/downloader" id="mobPillDownloader">
             <span>Downloader</span>
           </a>
+          <a href="/terapikpak-downloader" class="mobile-cat-pill" data-view="terapikpak" data-route="/terapikpak-downloader" id="mobPillTerapikPak">
+            <span>TerapikPak Downloader</span>
+          </a>
           <a href="/fetch-media" class="mobile-cat-pill fetch-pill" data-view="fetch" data-route="/fetch-media" id="mobPillFetch">
             <span>Fetch Media</span>
             <span class="badge-new-pill">NEW</span>
@@ -318,6 +325,12 @@
             <div class="mobile-item-text">
               <span class="mobile-item-title">Social Downloader</span>
               <span class="mobile-item-desc">TikTok, YouTube, Instagram, X, Reddit</span>
+            </div>
+          </a>
+          <a href="/terapikpak-downloader" class="mobile-nav-item primary-nav-item" data-view="terapikpak" data-route="/terapikpak-downloader">
+            <div class="mobile-item-text">
+              <span class="mobile-item-title">TerapikPak Downloader</span>
+              <span class="mobile-item-desc">PikPak & TeraBox Cloud Storage</span>
             </div>
           </a>
           <a href="/fetch-media" class="mobile-nav-item primary-nav-item fetch-nav-item" data-view="fetch" data-route="/fetch-media">
@@ -1077,6 +1090,176 @@
           </div>
         </div>
 
+      </section>
+
+      <!-- TERAPIKPAK DOWNLOADER VIEW (Dedicated PikPak & TeraBox Cloud Storage Integration) -->
+      <section class="view-section hidden" id="viewTerapikpak" aria-labelledby="terapikpakHeading">
+        <div class="hero-block glass-main-card">
+          <div class="glass-specular-ray" aria-hidden="true"></div>
+          <div style="display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px;">
+            <h1 class="hero-title" id="terapikpakHeading" style="margin: 0;">TerapikPak Downloader</h1>
+          </div>
+          <p class="hero-subtitle">Dedicated PikPak & TeraBox cloud storage browser, folder navigator & high-speed downloader.</p>
+
+          <!-- Provider Tabs: PikPak and TeraBox -->
+          <div class="terapikpak-tabs" id="tpProviderTabs" style="display: flex; justify-content: center; gap: 12px; margin: 18px 0 20px 0;">
+            <button type="button" class="tp-tab-btn active" id="tpTabPikPak" data-provider="pikpak" style="padding: 10px 22px; border-radius: 9999px; font-weight: 600; font-size: 0.92rem; border: 1px solid rgba(255,255,255,0.18); background: rgba(59, 130, 246, 0.22); color: #fff; cursor: pointer; transition: all 0.2s ease;">
+              <span>PikPak</span>
+            </button>
+            <button type="button" class="tp-tab-btn" id="tpTabTeraBox" data-provider="terabox" style="padding: 10px 22px; border-radius: 9999px; font-weight: 600; font-size: 0.92rem; border: 1px solid rgba(255,255,255,0.12); background: rgba(255, 255, 255, 0.05); color: var(--color-text-secondary); cursor: pointer; transition: all 0.2s ease;">
+              <span>TeraBox</span>
+            </button>
+          </div>
+
+          <!-- URL Input Form -->
+          <form class="url-form" id="tpForm" novalidate>
+            <div class="url-input-group">
+              <input
+                type="url"
+                id="tpUrlInput"
+                class="url-input"
+                name="tpUrl"
+                placeholder="Paste PikPak share link (e.g. https://mypikpak.com/s/...)"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-label="Paste PikPak or TeraBox share link"
+                required
+              />
+              <div class="input-actions-wrapper">
+                <button
+                  type="button"
+                  class="input-action-btn btn-paste"
+                  id="tpPasteBtn"
+                  title="Paste link from clipboard"
+                  aria-label="Paste link"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                  <span>Paste</span>
+                </button>
+                <button
+                  type="button"
+                  class="input-action-btn btn-delete hidden"
+                  id="tpClearBtn"
+                  title="Delete URL"
+                  aria-label="Delete URL"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  <span>Delete</span>
+                </button>
+              </div>
+              <button type="submit" class="btn-primary" id="tpSubmitBtn" style="white-space: nowrap;">
+                <span class="btn-text">Browse & Download</span>
+                <span class="btn-spinner hidden" id="tpSubmitSpinner" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <!-- Optional Password / Passcode Row (shown automatically if share requires password) -->
+            <div id="tpPasswordRow" class="hidden" style="margin-top: 10px; display: flex; gap: 8px; justify-content: center; align-items: center;">
+              <input
+                type="text"
+                id="tpPwdInput"
+                class="url-input"
+                style="max-width: 280px; padding: 8px 14px; font-size: 0.88rem;"
+                placeholder="Share password (if required)"
+                autocomplete="off"
+              />
+              <span style="font-size: 0.8rem; color: var(--color-text-secondary);">Enter 4-character share password</span>
+            </div>
+
+            <div class="form-error hidden" id="tpFormError" role="alert" style="margin-top: 10px;"></div>
+          </form>
+
+          <!-- Loading State Box -->
+          <div class="tp-loading hidden" id="tpLoadingBox" style="text-align: center; padding: 32px 16px;">
+            <div class="spinner-liquid" style="margin: 0 auto 12px auto;"></div>
+            <p id="tpLoadingText" style="font-size: 0.95rem; color: var(--color-text-secondary); margin: 0;">Connecting to cloud storage and reading folder tree...</p>
+          </div>
+
+          <!-- Browser Explorer Result Card -->
+          <div class="tp-browser-card hidden" id="tpBrowserCard" style="margin-top: 24px; text-align: left; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 20px; backdrop-filter: blur(20px);">
+            
+            <!-- Browser Top Bar: Provider Badge, Title, Item Count, Batch actions -->
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 12px;">
+              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span id="tpHeaderBadge" style="background: rgba(59, 130, 246, 0.2); border: 1px solid rgba(59, 130, 246, 0.4); color: #60a5fa; font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 9999px; text-transform: uppercase;">PIKPAK</span>
+                <h3 id="tpShareTitle" style="font-size: 1.1rem; font-weight: 700; margin: 0; color: #fff; max-width: 450px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Shared Folder</h3>
+                <span id="tpItemCountBadge" style="background: rgba(255, 255, 255, 0.1); color: var(--color-text-secondary); font-size: 0.76rem; font-weight: 600; padding: 3px 8px; border-radius: 6px;">0 items</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <button type="button" class="btn-subtle" id="tpSelectAllBtn" style="font-size: 0.78rem; padding: 5px 10px;">Select All</button>
+                <button type="button" class="btn-primary hidden" id="tpBatchDownloadBtn" style="font-size: 0.78rem; padding: 5px 12px;">Download Selected (0)</button>
+              </div>
+            </div>
+
+            <!-- Breadcrumb Navigation Bar -->
+            <div id="tpBreadcrumbBar" style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px; background: rgba(0,0,0,0.25); border-radius: 8px; padding: 8px 12px; overflow-x: auto; white-space: nowrap;">
+              <button type="button" id="tpBackBtn" title="Back to previous folder" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); color: #fff; border-radius: 6px; padding: 4px 8px; font-size: 0.8rem; cursor: pointer; display: flex; align-items: center; gap: 4px;">
+                <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 19l-7-7 7-7"/></svg>
+                <span>Back</span>
+              </button>
+              <div id="tpBreadcrumbTrail" style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--color-text-secondary);">
+                <!-- Dynamic breadcrumb links -->
+              </div>
+            </div>
+
+            <!-- Inline Media Player / Preview (Video, Audio, Image) -->
+            <div id="tpPreviewBox" class="hidden" style="margin-bottom: 20px; background: #000; border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,0.15); box-shadow: 0 4px 24px rgba(0,0,0,0.6);">
+              <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: rgba(255,255,255,0.06); border-bottom: 1px solid rgba(255,255,255,0.1);">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span style="font-size: 0.85rem; font-weight: 600; color: #fff;" id="tpPreviewTitle">Preview</span>
+                  <div id="tpPreviewQualityContainer" style="display: flex; gap: 6px;"></div>
+                </div>
+                <button type="button" id="tpClosePreviewBtn" title="Close Preview" style="background: transparent; border: none; color: #fff; cursor: pointer; padding: 4px;">
+                  <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+              </div>
+              <div style="padding: 10px; display: flex; justify-content: center; background: #000;">
+                <video id="tpVideoPlayer" controls playsinline webkit-playsinline="true" preload="metadata" style="max-height: 440px; width: 100%; border-radius: 8px;"></video>
+              </div>
+            </div>
+
+            <!-- In-Folder Quick Search Filter -->
+            <div style="margin-bottom: 14px;">
+              <input
+                type="text"
+                id="tpSearchInput"
+                class="url-input"
+                style="padding: 8px 14px; font-size: 0.85rem; width: 100%; border-radius: 8px;"
+                placeholder="Search files in current folder..."
+              />
+            </div>
+
+            <!-- Folders & Files Container -->
+            <div id="tpItemsContainer" style="display: flex; flex-direction: column; gap: 8px; max-height: 600px; overflow-y: auto; padding-right: 4px;">
+              <!-- Dynamically populated in app.js -->
+            </div>
+
+            <!-- Pagination Bar (if folder contains > 100 items) -->
+            <div id="tpPaginationBar" class="hidden" style="display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.08);">
+              <button type="button" class="btn-subtle" id="tpPrevPageBtn" style="padding: 6px 14px; font-size: 0.82rem;">Previous</button>
+              <span id="tpPageIndicator" style="font-size: 0.85rem; color: var(--color-text-secondary);">Page 1</span>
+              <button type="button" class="btn-subtle" id="tpNextPageBtn" style="padding: 6px 14px; font-size: 0.82rem;">Next</button>
+            </div>
+
+          </div>
+
+          <!-- GOOGLE ADSENSE RESPONSIVE SLOT: In-Content (TerapikPak Downloader) -->
+          <div class="ads-wrapper ads-in-content" data-slot-location="in-content-terapikpak">
+            <div class="ad-label">Advertisement</div>
+            <div class="ads-slot-container">
+              <ins class="adsbygoogle"
+                   style="display:block"
+                   data-ad-client="ca-pub-6711078190397912"
+                   data-ad-slot="OFFICIAL_SLOT_ID_IN_CONTENT_TERAPIKPAK"
+                   data-ad-format="horizontal"
+                   data-full-width-responsive="false"></ins>
+              <script>
+                   (adsbygoogle = window.adsbygoogle || []).push({});
+              </script>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- DOWNLOADER FETCH VIEW (Standalone Universal Media Downloader) -->

@@ -49,6 +49,7 @@ const { AHM7Provider } = require('./providers/ahm7');
 const { sharedStreamRegistry, getExtractorForUrl } = require('./extractors');
 const { Readable } = require('node:stream');
 const studioHandlers = require('./media-studio/api-handlers');
+const terapikpakProvider = require('./providers/terapikpakProvider');
 
 const PUBLIC_DIR = path.join(config.rootDir, 'public');
 
@@ -1443,6 +1444,7 @@ function createAppServer(options = {}) {
       pathname.startsWith('/pdf') ||
       pathname.startsWith('/file-tools') ||
       pathname.startsWith('/workspace') ||
+      pathname.startsWith('/terapikpak-downloader') ||
       pathname.startsWith('/fetch-media') ||
       pathname.startsWith('/downloader') ||
       pathname.startsWith('/downloads') ||
@@ -1801,6 +1803,102 @@ function createAppServer(options = {}) {
 
         if (req.method === 'HEAD') return res.end();
 
+        return Readable.fromWeb(upstreamRes.body).pipe(res);
+      }
+
+      // TerapikPak Downloader (PikPak & TeraBox)
+      if (pathname === '/api/v1/terapikpak/browse') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        const rl = rateLimiter.check(`terapikpak:${clientHash}`, { max: 40, windowMs: 60_000 });
+        if (!rl.allowed) {
+          res.setHeader('Retry-After', String(rl.retryAfterSec));
+          throw new AppError('RATE_LIMITED');
+        }
+        const body = await readJsonBody(req);
+        const rawUrl = String(body.url || '').trim();
+        const provider = String(body.provider || '').toLowerCase();
+        const folderId = String(body.folderId || body.parentId || '').trim();
+        const dir = String(body.dir || '').trim();
+        const page = Number(body.page) || 1;
+        const pageToken = String(body.pageToken || '').trim();
+        const pwd = String(body.pwd || body.passCode || '').trim();
+
+        if (provider === 'pikpak' || (!provider && terapikpakProvider.isPikPakUrl(rawUrl))) {
+          const result = await terapikpakProvider.browsePikPak({
+            url: rawUrl,
+            shareId: body.shareId,
+            parentId: folderId,
+            pageToken,
+            pwd,
+          });
+          return sendJson(res, 200, result);
+        } else if (provider === 'terabox' || (!provider && terapikpakProvider.isTeraBoxUrl(rawUrl))) {
+          const result = await terapikpakProvider.browseTeraBox({
+            url: rawUrl,
+            surl: body.surl,
+            dir,
+            page,
+            pwd,
+          });
+          return sendJson(res, 200, result);
+        } else {
+          throw new AppError('INVALID_URL', 'Please provide a valid PikPak or TeraBox link.');
+        }
+      }
+
+      if (pathname === '/api/v1/terapikpak/file') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        const body = await readJsonBody(req);
+        const { provider, shareId, fileId, passCodeToken } = body;
+        if (provider === 'pikpak') {
+          const result = await terapikpakProvider.getPikPakFileInfo({ shareId, fileId, passCodeToken });
+          return sendJson(res, 200, result);
+        }
+        throw new AppError('INVALID_INPUT', 'Provider must be pikpak');
+      }
+
+      if (pathname === '/api/v1/terapikpak/stream' || pathname === '/api/v1/terapikpak/download') {
+        let mediaUrl = '';
+        let targetFilename = '';
+        if (req.method === 'POST') {
+          const body = await readJsonBody(req);
+          mediaUrl = body.url;
+          targetFilename = body.filename;
+        } else if (req.method === 'GET' || req.method === 'HEAD') {
+          mediaUrl = parsedUrl ? parsedUrl.searchParams.get('url') : '';
+          targetFilename = (parsedUrl ? parsedUrl.searchParams.get('filename') : '') || 'download';
+        } else {
+          throw new AppError('METHOD_NOT_ALLOWED');
+        }
+
+        if (!mediaUrl) throw new AppError('INVALID_URL', 'Media URL is required.');
+
+        const upstreamHeaders = {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        };
+        if (req.headers.range) {
+          upstreamHeaders['Range'] = req.headers.range;
+        }
+
+        const upstreamRes = await fetch(mediaUrl, { headers: upstreamHeaders });
+        res.statusCode = upstreamRes.status;
+        const contentType = upstreamRes.headers.get('content-type') || 'application/octet-stream';
+        res.setHeader('Content-Type', contentType);
+        const contentLength = upstreamRes.headers.get('content-length');
+        if (contentLength) res.setHeader('Content-Length', contentLength);
+        const contentRange = upstreamRes.headers.get('content-range');
+        if (contentRange) res.setHeader('Content-Range', contentRange);
+        const acceptRanges = upstreamRes.headers.get('accept-ranges');
+        if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+
+        const isDownload = pathname.includes('/download');
+        if (isDownload) {
+          const safeName = (targetFilename || 'download').replace(/"/g, '');
+          const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+          res.setHeader('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+        }
+
+        if (req.method === 'HEAD') return res.end();
         return Readable.fromWeb(upstreamRes.body).pipe(res);
       }
 
