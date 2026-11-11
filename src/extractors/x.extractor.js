@@ -60,10 +60,10 @@ class XExtractor extends BaseExtractor {
 
     let tweetData = null;
 
-    // Strategy 1: Official Twitter public syndication API (fast, unauthenticated, full qualities)
+    // Strategy 1: FxTwitter API (supports sensitive & public tweets, all video qualities, multiple photos)
     try {
-      const synUrl = `https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&token=x`;
-      const sRes = await fetch(synUrl, {
+      const fxUrl = `https://api.fxtwitter.com/status/${tweetId}`;
+      const fRes = await fetch(fxUrl, {
         headers: {
           'User-Agent': USER_AGENT,
           Accept: 'application/json',
@@ -71,17 +71,40 @@ class XExtractor extends BaseExtractor {
         signal: AbortSignal.timeout(8000),
       });
 
-      if (sRes.ok) {
-        const json = await sRes.json();
-        if (json && (json.text || json.user || json.photos || json.video)) {
-          tweetData = this._parseSyndicationTweet(json, tweetId, rawUrl);
+      if (fRes.ok) {
+        const json = await fRes.json();
+        if (json && json.code === 200 && json.tweet) {
+          tweetData = this._parseFxTweet(json.tweet, tweetId, rawUrl);
         }
       }
     } catch (err) {
-      logger.debug('twitter_syndication_failed', { tweetId, error: err.message });
+      logger.debug('twitter_fxtwitter_failed', { tweetId, error: err.message });
     }
 
-    // Strategy 2: VxTwitter / FxTwitter API fallback
+    // Strategy 2: Official Twitter public syndication API (fast, unauthenticated)
+    if (!tweetData) {
+      try {
+        const synUrl = `https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&token=x`;
+        const sRes = await fetch(synUrl, {
+          headers: {
+            'User-Agent': USER_AGENT,
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(8000),
+        });
+
+        if (sRes.ok) {
+          const json = await sRes.json();
+          if (json && !json.__typename?.includes('Tombstone') && (json.text || json.user || json.photos || json.video)) {
+            tweetData = this._parseSyndicationTweet(json, tweetId, rawUrl);
+          }
+        }
+      } catch (err) {
+        logger.debug('twitter_syndication_failed', { tweetId, error: err.message });
+      }
+    }
+
+    // Strategy 3: VxTwitter API fallback
     if (!tweetData) {
       try {
         const vxUrl = `https://api.vxtwitter.com/Twitter/status/${tweetId}`;
@@ -101,7 +124,7 @@ class XExtractor extends BaseExtractor {
       }
     }
 
-    // Strategy 3: yt-dlp metadata analysis
+    // Strategy 4: yt-dlp metadata analysis
     if (!tweetData) {
       try {
         tweetData = await this._extractViaYtDlp(rawUrl, tweetId);
@@ -118,6 +141,170 @@ class XExtractor extends BaseExtractor {
     }
 
     return tweetData;
+  }
+
+  _parseFxTweet(tweet, tweetId, originalUrl) {
+    const username = tweet.author?.screen_name ? `@${tweet.author.screen_name}` : '@x';
+    const title = (tweet.text || 'X Post').replace(/\n+/g, ' ').slice(0, 140);
+    const thumbnail =
+      tweet.media?.videos?.[0]?.thumbnail_url ||
+      tweet.media?.photos?.[0]?.url ||
+      tweet.author?.avatar_url ||
+      null;
+
+    const items = [];
+    const qualities = [];
+    const downloads = {};
+    const images = [];
+    const videos = [];
+
+    const mediaList = Array.isArray(tweet.media?.all) && tweet.media.all.length > 0
+      ? tweet.media.all
+      : [...(tweet.media?.photos || []), ...(tweet.media?.videos || [])];
+
+    mediaList.forEach((m, idx) => {
+      const isVid = m.type === 'video' || m.type === 'gif' || (m.url && m.url.includes('.mp4')) || Array.isArray(m.formats);
+
+      if (isVid) {
+        let mp4Formats = (m.formats || [])
+          .filter(f => f.container === 'mp4' || (f.url && f.url.includes('.mp4')))
+          .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+
+        if (mp4Formats.length === 0 && m.url && m.url.includes('.mp4')) {
+          mp4Formats = [{ url: m.url, bitrate: 2000000 }];
+        }
+
+        const bestUrl = mp4Formats[0]?.url || m.url;
+
+        mp4Formats.forEach(f => {
+          let height = 720;
+          const hm = f.url.match(/\/(\d+)x(\d+)\//);
+          if (hm) {
+            height = parseInt(hm[2], 10);
+          } else if (f.bitrate) {
+            const br = Number(f.bitrate);
+            if (br > 2_000_000) height = 1080;
+            else if (br > 1_000_000) height = 720;
+            else if (br > 500_000) height = 480;
+            else height = 360;
+          }
+
+          const qLabel = height >= 1080 ? '1080p' : height >= 720 ? '720p' : height >= 480 ? '480p' : '360p';
+          if (!qualities.some(q => q.resolution === `${height}p`)) {
+            const token = this.registry.registerStream({
+              targetUrl: f.url,
+              username,
+              mediaKind: 'video',
+              quality: qLabel,
+              targetFormat: 'mp4',
+            });
+            const proxyUrl = `/api/download/stream/${token}`;
+            qualities.push({
+              id: `q_${height}p`,
+              quality: qLabel,
+              label: `${qLabel.toUpperCase()} (${height}p)`,
+              resolution: `${height}p`,
+              available: true,
+              url: proxyUrl,
+              type: 'video',
+            });
+            videos.push(proxyUrl);
+          }
+        });
+
+        const primaryToken = this.registry.registerStream({
+          targetUrl: bestUrl,
+          username,
+          mediaKind: 'video',
+          quality: qualities[0]?.quality || 'hd',
+          targetFormat: 'mp4',
+        });
+        const primaryProxy = `/api/download/stream/${primaryToken}`;
+
+        if (!downloads.hd) {
+          downloads.hd = primaryProxy;
+          downloads.mp4 = primaryProxy;
+          downloads.best = primaryProxy;
+        }
+
+        items.push({
+          id: `video_${idx + 1}`,
+          index: idx,
+          type: 'video',
+          url: bestUrl,
+          downloadUrl: primaryProxy,
+          thumbnail: m.thumbnail_url || thumbnail,
+          width: m.width,
+          height: m.height,
+        });
+      } else {
+        const highResUrl = m.url ? `${m.url.split('?')[0]}?name=orig` : m.url;
+        const token = this.registry.registerStream({
+          targetUrl: highResUrl,
+          username,
+          mediaKind: 'photo',
+          quality: 'original',
+          targetFormat: 'jpg',
+        });
+        const proxyUrl = `/api/download/stream/${token}`;
+        images.push(proxyUrl);
+        items.push({
+          id: `photo_${idx + 1}`,
+          index: idx,
+          type: 'photo',
+          url: highResUrl,
+          downloadUrl: proxyUrl,
+          thumbnail: m.url,
+          width: m.width,
+          height: m.height,
+        });
+      }
+    });
+
+    if (items.length === 0) return null;
+
+    let mediaType = 'video';
+    if (videos.length > 0 && images.length === 0) {
+      mediaType = 'video';
+    } else if (images.length > 1 && videos.length === 0) {
+      mediaType = 'carousel';
+      downloads.zip = '/api/download/zip';
+    } else if (images.length === 1 && videos.length === 0) {
+      mediaType = 'photo';
+      downloads.hd = images[0];
+      downloads.normal = images[0];
+      downloads.photo = images[0];
+    } else if (items.length > 1) {
+      mediaType = 'carousel';
+      downloads.zip = '/api/download/zip';
+    }
+
+    const slides = items.map((it, idx) => ({
+      index: idx + 1,
+      type: it.type,
+      isLivePhoto: false,
+      photoUrl: it.downloadUrl,
+      motionUrl: null,
+      thumbnailUrl: it.thumbnail || it.downloadUrl,
+    }));
+
+    return {
+      success: true,
+      platform: 'x',
+      provider: 'x',
+      username,
+      title,
+      type: mediaType,
+      thumbnail,
+      defaultQuality: videos.length > 0 ? (qualities[0]?.quality || 'hd') : 'photo',
+      qualities,
+      downloads,
+      images,
+      videos,
+      items,
+      slides,
+      sourceUrl: originalUrl,
+    };
   }
 
   _parseSyndicationTweet(tweet, tweetId, originalUrl) {

@@ -119,6 +119,11 @@ const ERROR_CATALOG = {
     message: 'No downloadable media was found.',
   },
   MEDIA_PRIVATE: { status: 403, title: 'Private media', message: 'This media cannot be accessed.' },
+  MEDIA_RESTRICTED: {
+    status: 403,
+    title: 'Restricted media',
+    message: 'This media is unavailable (it may be age-restricted, region-blocked, or private).',
+  },
   AUTH_REQUIRED: {
     status: 403,
     title: 'Authentication required',

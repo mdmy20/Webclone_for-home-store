@@ -28,15 +28,40 @@ class ThreadsExtractor extends BaseExtractor {
   }
 
   detect(rawUrl) {
-    if (!super.detect(rawUrl)) return false;
-    const str = String(rawUrl || '');
-    return /\/post\/[a-zA-Z0-9_-]+/i.test(str) || /\/t\/[a-zA-Z0-9_-]+/i.test(str);
+    if (!rawUrl || typeof rawUrl !== 'string') return false;
+    const str = rawUrl.trim();
+    if (!str.includes('threads.com') && !str.includes('threads.net')) return false;
+    return (
+      /\/(?:post|t|share)\/[a-zA-Z0-9_-]+/i.test(str) ||
+      /@[\w.]+\/post\/[a-zA-Z0-9_-]+/i.test(str)
+    );
   }
 
   async resolve(rawUrl) {
     if (!rawUrl) return '';
-    let target = rawUrl.trim();
+    let target = String(rawUrl || '').trim();
     if (!/^https?:\/\//i.test(target)) target = `https://${target}`;
+
+    // If shared URL with /share/, resolve HTTP 301/302 redirect to canonical post
+    if (target.includes('/share/')) {
+      try {
+        const headRes = await fetch(target, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: {
+            'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+            Accept: 'text/html,*/*',
+          },
+          signal: AbortSignal.timeout(10_000),
+        });
+        const loc = headRes.headers.get('location');
+        if (loc) {
+          target = loc;
+        }
+      } catch (err) {
+        logger.debug('threads_share_redirect_failed', { url: target, error: err.message });
+      }
+    }
 
     try {
       const parsed = new URL(target);
@@ -50,6 +75,11 @@ class ThreadsExtractor extends BaseExtractor {
     }
   }
 
+  getShortcode(url) {
+    const m = String(url || '').match(/\/(?:post|t)\/([a-zA-Z0-9_-]+)/i);
+    return m ? m[1] : null;
+  }
+
   async extract(rawUrl) {
     const canonicalUrl = await this.resolve(rawUrl);
 
@@ -59,6 +89,9 @@ class ThreadsExtractor extends BaseExtractor {
     try {
       result = await this._extractFromHtml(canonicalUrl);
     } catch (err) {
+      if (err instanceof AppError) {
+        throw err;
+      }
       logger.debug('threads_html_extraction_failed', { url: canonicalUrl, error: err.message });
     }
 
@@ -74,7 +107,7 @@ class ThreadsExtractor extends BaseExtractor {
     if (!result) {
       throw new AppError(
         'MEDIA_NOT_FOUND',
-        'Could not locate public media in this Threads post. The account or post may be private or restricted.'
+        'Could not locate public media in this Threads post. The account or post may be private, age-restricted, or contains only text.'
       );
     }
 
@@ -82,28 +115,290 @@ class ThreadsExtractor extends BaseExtractor {
   }
 
   async _extractFromHtml(canonicalUrl) {
+    const shortcode = this.getShortcode(canonicalUrl);
+
     const res = await fetch(canonicalUrl, {
       headers: {
-        'User-Agent': USER_AGENT,
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9',
         'Sec-Fetch-Mode': 'navigate',
       },
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(15_000),
       redirect: 'follow',
     });
 
     if (!res.ok) {
       if (res.status === 404) {
-        throw new AppError('MEDIA_NOT_FOUND', 'Threads post was deleted or does not exist.');
+        throw new AppError('MEDIA_NOT_FOUND', 'This Threads post was deleted or does not exist.');
       }
       if (res.status === 403 || res.status === 401) {
         throw new AppError('MEDIA_PRIVATE', 'This Threads post is private or requires login.');
       }
-      return null;
+      throw new AppError('SOURCE_UNAVAILABLE', `Threads server returned HTTP status ${res.status}.`);
     }
 
     const html = await res.text();
+
+    // Check for age restriction, region block, or login wall
+    if (html.includes('BarcelonaGeoBlockedErrorRoot') || html.includes("This content isn't available to everyone")) {
+      throw new AppError(
+        'MEDIA_RESTRICTED',
+        'This Threads post is unavailable (it may be age-restricted, region-blocked, or private).'
+      );
+    }
+
+    // 1. Primary: Extract embedded Relay / ScheduledServerJS JSON payloads
+    let parsedPost = null;
+    const mediaPool = [];
+    const scriptRegex = /<script[^>]*>([\s\S]*?)<\/script>/gi;
+    let match;
+
+    while ((match = scriptRegex.exec(html)) !== null) {
+      const s = match[1].trim();
+      if (!s.startsWith('{"require":')) continue;
+      try {
+        const json = JSON.parse(s);
+        const search = (obj) => {
+          if (!obj || typeof obj !== 'object') return;
+          if (obj.code && (obj.video_versions || obj.image_versions2 || obj.carousel_media)) {
+            mediaPool.push(obj);
+            if (shortcode && obj.code === shortcode) {
+              parsedPost = obj;
+            }
+          }
+          if (obj.media && obj.media.code) {
+            mediaPool.push(obj.media);
+            if (shortcode && obj.media.code === shortcode) {
+              parsedPost = obj.media;
+            }
+          }
+          for (const k of Object.keys(obj)) {
+            search(obj[k]);
+          }
+        };
+        search(json);
+      } catch (_) {}
+    }
+
+    if (!parsedPost && mediaPool.length > 0) {
+      parsedPost = mediaPool[0];
+    }
+
+    // Handle quoted / shared posts (e.g. quote posts where media is attached in quoted_attachment_post)
+    if (parsedPost) {
+      if (!parsedPost.video_versions?.length && !parsedPost.carousel_media?.length && !parsedPost.image_versions2?.candidates?.length) {
+        const quoted = parsedPost.text_post_app_info?.share_info?.quoted_attachment_post ||
+                       parsedPost.text_post_app_info?.share_info?.quoted_post;
+        if (quoted && (quoted.video_versions?.length || quoted.carousel_media?.length || quoted.image_versions2?.candidates?.length)) {
+          parsedPost = quoted;
+        }
+      }
+    }
+
+    if (!parsedPost && mediaPool.length > 0) {
+      parsedPost = mediaPool.find(p => p.video_versions?.length || p.carousel_media?.length || p.image_versions2?.candidates?.length);
+    }
+
+    if (parsedPost && (parsedPost.video_versions?.length || parsedPost.carousel_media?.length || parsedPost.image_versions2?.candidates?.length)) {
+      return this._formatPostData(parsedPost, canonicalUrl, html);
+    }
+
+    // 2. Secondary: Fallback to OpenGraph / JSON-LD / regex extraction
+    return this._extractFromHtmlFallback(html, canonicalUrl);
+  }
+
+  _formatPostData(post, canonicalUrl, html) {
+    let username = post.user?.username ? `@${post.user.username}` : '@threads';
+    if (username === '@threads') {
+      const uMatch = canonicalUrl.match(/@([a-zA-Z0-9._]+)/);
+      if (uMatch) username = `@${uMatch[1]}`;
+    }
+
+    let title = post.caption?.text || 'Threads Post';
+    title = title.replace(/\n+/g, ' ').trim().slice(0, 140);
+
+    const items = [];
+    const qualities = [];
+    const downloads = {};
+    const images = [];
+    const videos = [];
+
+    // Carousel Media (multiple photos/videos)
+    if (Array.isArray(post.carousel_media) && post.carousel_media.length > 0) {
+      post.carousel_media.forEach((cItem, idx) => {
+        if (Array.isArray(cItem.video_versions) && cItem.video_versions.length > 0) {
+          const sortedVids = [...cItem.video_versions].sort((a, b) => ((b.width || 0) * (b.height || 0)) - ((a.width || 0) * (a.height || 0)));
+          const bestVid = sortedVids[0];
+          const token = this.registry.registerStream({
+            targetUrl: bestVid.url,
+            username,
+            mediaKind: 'video',
+            quality: 'hd',
+            targetFormat: 'mp4',
+          });
+          const proxyUrl = `/api/download/stream/${token}`;
+          videos.push(proxyUrl);
+          const thumb = cItem.image_versions2?.candidates?.[0]?.url || null;
+          items.push({
+            id: `video_${idx + 1}`,
+            index: idx,
+            type: 'video',
+            url: bestVid.url,
+            downloadUrl: proxyUrl,
+            thumbnail: thumb,
+            width: bestVid.width,
+            height: bestVid.height,
+          });
+        } else if (Array.isArray(cItem.image_versions2?.candidates) && cItem.image_versions2.candidates.length > 0) {
+          const bestImg = cItem.image_versions2.candidates[0];
+          const token = this.registry.registerStream({
+            targetUrl: bestImg.url,
+            username,
+            mediaKind: 'photo',
+            quality: 'original',
+            targetFormat: 'jpg',
+          });
+          const proxyUrl = `/api/download/stream/${token}`;
+          images.push(proxyUrl);
+          items.push({
+            id: `photo_${idx + 1}`,
+            index: idx,
+            type: 'photo',
+            url: bestImg.url,
+            downloadUrl: proxyUrl,
+            thumbnail: bestImg.url,
+            width: bestImg.width,
+            height: bestImg.height,
+          });
+        }
+      });
+    } else if (Array.isArray(post.video_versions) && post.video_versions.length > 0) {
+      // Single Video post
+      const sortedVids = [...post.video_versions].sort((a, b) => ((b.width || 0) * (b.height || 0)) - ((a.width || 0) * (a.height || 0)));
+      const bestVid = sortedVids[0];
+      const thumb = post.image_versions2?.candidates?.[0]?.url || null;
+
+      sortedVids.forEach(v => {
+        const height = v.height || 720;
+        const qLabel = height >= 1080 ? '1080p' : height >= 720 ? '720p' : height >= 480 ? '480p' : '360p';
+        if (!qualities.some(q => q.resolution === `${height}p`)) {
+          const token = this.registry.registerStream({
+            targetUrl: v.url,
+            username,
+            mediaKind: 'video',
+            quality: qLabel,
+            targetFormat: 'mp4',
+          });
+          const proxyUrl = `/api/download/stream/${token}`;
+          qualities.push({
+            id: `q_${height}p`,
+            quality: qLabel,
+            label: `${qLabel.toUpperCase()} (${height}p)`,
+            resolution: `${height}p`,
+            available: true,
+            url: proxyUrl,
+            type: 'video',
+          });
+          videos.push(proxyUrl);
+        }
+      });
+
+      const primaryToken = this.registry.registerStream({
+        targetUrl: bestVid.url,
+        username,
+        mediaKind: 'video',
+        quality: qualities[0]?.quality || 'hd',
+        targetFormat: 'mp4',
+      });
+      const primaryProxy = `/api/download/stream/${primaryToken}`;
+
+      downloads.hd = primaryProxy;
+      downloads.mp4 = primaryProxy;
+      downloads.best = primaryProxy;
+
+      items.push({
+        id: 'video_1',
+        index: 0,
+        type: 'video',
+        url: bestVid.url,
+        downloadUrl: primaryProxy,
+        thumbnail: thumb,
+        width: bestVid.width,
+        height: bestVid.height,
+      });
+    } else if (Array.isArray(post.image_versions2?.candidates) && post.image_versions2.candidates.length > 0) {
+      // Single Photo post
+      const bestImg = post.image_versions2.candidates[0];
+      const token = this.registry.registerStream({
+        targetUrl: bestImg.url,
+        username,
+        mediaKind: 'photo',
+        quality: 'original',
+        targetFormat: 'jpg',
+      });
+      const proxyUrl = `/api/download/stream/${token}`;
+      images.push(proxyUrl);
+      downloads.hd = proxyUrl;
+      downloads.photo = proxyUrl;
+      items.push({
+        id: 'photo_1',
+        index: 0,
+        type: 'photo',
+        url: bestImg.url,
+        downloadUrl: proxyUrl,
+        thumbnail: bestImg.url,
+        width: bestImg.width,
+        height: bestImg.height,
+      });
+    }
+
+    if (items.length === 0) {
+      return null;
+    }
+
+    let mediaType = 'video';
+    if (videos.length > 0 && images.length === 0) {
+      mediaType = 'video';
+    } else if (images.length > 1 && videos.length === 0) {
+      mediaType = 'carousel';
+      downloads.zip = '/api/download/zip';
+    } else if (images.length === 1 && videos.length === 0) {
+      mediaType = 'photo';
+    } else if (items.length > 1) {
+      mediaType = 'carousel';
+      downloads.zip = '/api/download/zip';
+    }
+
+    const slides = items.map((it, idx) => ({
+      index: idx + 1,
+      type: it.type,
+      isLivePhoto: false,
+      photoUrl: it.downloadUrl,
+      motionUrl: null,
+      thumbnailUrl: it.thumbnail || it.downloadUrl,
+    }));
+
+    return {
+      success: true,
+      platform: 'threads',
+      provider: 'threads',
+      username,
+      title,
+      type: mediaType,
+      thumbnail: items[0]?.thumbnail || null,
+      defaultQuality: videos.length > 0 ? (qualities[0]?.quality || 'hd') : 'photo',
+      qualities,
+      downloads,
+      images,
+      videos,
+      items,
+      slides,
+      sourceUrl: canonicalUrl,
+    };
+  }
+
+  _extractFromHtmlFallback(html, canonicalUrl) {
 
     // Extract title & username
     let username = '@threads';
