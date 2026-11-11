@@ -1951,7 +1951,17 @@ function createAppServer(options = {}) {
 
         // 4. YouTube & other platforms -> Dedicated YouTube/Multi-source Analyzer
         req._parsedBody = body;
-        return await handleAnalyze(req, res, clientHash, requestId, body);
+        try {
+          return await handleAnalyze(req, res, clientHash, requestId, body);
+        } catch (analyzeErr) {
+          if (analyzeErr && (analyzeErr.code === 'SOURCE_UNSUPPORTED' || analyzeErr.code === 'MEDIA_NOT_FOUND')) {
+            try {
+              const fetchRes = await analyzeUniversalFetch(rawUrl);
+              return sendJson(res, 200, fetchRes);
+            } catch (_) {}
+          }
+          throw analyzeErr;
+        }
       }
 
       if (pathname === '/api/v1/analyze') {

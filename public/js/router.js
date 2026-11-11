@@ -355,6 +355,9 @@
         const target = e.target.closest('a[href], button[data-route]');
         if (!target) return;
 
+        // Never intercept file downloads or new tab links
+        if (target.hasAttribute('download') || target.getAttribute('target') === '_blank') return;
+
         let href = target.getAttribute('href') || target.getAttribute('data-route');
         if (!href) return;
 
@@ -362,10 +365,14 @@
         if (href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:')) return;
         if (href.startsWith('#')) return;
 
+        // Never intercept API routes, static assets, or media stream downloads
+        if (href.startsWith('/api/') || href.startsWith('/assets/') || href.startsWith('/storage/')) return;
+
         // Check if external link
         try {
           const parsed = new URL(href, window.location.origin);
           if (parsed.origin !== window.location.origin) return; // external
+          if (parsed.pathname.startsWith('/api/')) return;
           href = parsed.pathname;
         } catch (_) {}
 

@@ -455,7 +455,7 @@
     }
 
     const detected = detectPlatformFromUrl(rawUrl);
-    if (detected === 'fetch' || state.platform === 'other') {
+    if (detected === 'fetch' || detected === 'other' || state.platform === 'other') {
       switchView('fetch');
       if (els.fetchUrlInput) {
         els.fetchUrlInput.value = rawUrl;
@@ -525,6 +525,12 @@
       ) {
         state.tiktokData = payload;
         renderTikTokWorkspace(payload);
+        return;
+      }
+
+      if (payload.detectedMedia || payload.platform === 'fetch' || (payload.data && payload.data.detectedMedia)) {
+        switchView('fetch');
+        renderFetchMediaResults(payload, rawUrl);
         return;
       }
 
@@ -1496,6 +1502,20 @@
         return 'fetch';
       }
       if (
+        h === 'inwporn.co' || h.endsWith('.inwporn.co') ||
+        h === 'olf-thai.net' || h.endsWith('.olf-thai.net') ||
+        h === 'camwhores.tv' || h.endsWith('.camwhores.tv') ||
+        h === 'pinaycute.tv' || h.endsWith('.pinaycute.tv') ||
+        h === 'pinayflix.lu' || h.endsWith('.pinayflix.lu') ||
+        h.includes('pinayflix') ||
+        h === 'kantotin.cam' || h.endsWith('.kantotin.cam') ||
+        h === 'naiwrap.com' || h.endsWith('.naiwrap.com') ||
+        h === 'vk.com' || h === 'm.vk.com' || h === 'vk.ru' || h === 'm.vk.ru' || h === 'vkvideo.ru' || h === 'm.vkvideo.ru' ||
+        h === 'cyberlumina.com' || h.endsWith('.cyberlumina.com') ||
+        h === 'cdndlap.com' || h.endsWith('.cdndlap.com') ||
+        h === 'upnerd.net' || h.endsWith('.upnerd.net') ||
+        h === 'luluvdo.com' || h.endsWith('.luluvdo.com') ||
+        h === 'lulustream.com' || h.endsWith('.lulustream.com') ||
         h === 'pimpbunny.com' || h.endsWith('.pimpbunny.com') ||
         h === 'peachr.tv' || h.endsWith('.peachr.tv') ||
         h === 'jwplyr.com' || h.endsWith('.jwplyr.com') ||
@@ -2854,16 +2874,6 @@
           </div>
         `;
 
-        const dlBtn = document.createElement('a');
-        dlBtn.className = 'btn-primary';
-        dlBtn.style.padding = '8px 18px';
-        dlBtn.style.fontSize = '0.85rem';
-        dlBtn.style.textDecoration = 'none';
-        dlBtn.style.display = 'inline-flex';
-        dlBtn.style.alignItems = 'center';
-        dlBtn.style.gap = '6px';
-        dlBtn.style.cursor = 'pointer';
-        
         const effectiveRef = sourceUrl.includes('filecoster.com')
           ? 'https://filecoster.com/'
           : (sourceUrl.includes('jwplyr.com') || (v.url && v.url.includes('overfetch.video')))
@@ -2951,7 +2961,6 @@
         </div>
       `;
       els.fetchVariantsContainer.appendChild(iosGuide);
-    }
     }
 
     els.fetchResultCard.classList.remove('hidden');
