@@ -2985,17 +2985,18 @@ function findFirstPostUrl(html, baseUrl) {
   }
 }
 
-async function fetchVkVideoDetails(videoOidId) {
+async function fetchVkVideoDetails(videoOidId, listParam = '', userAgent = USER_AGENT) {
   try {
+    const body = 'act=show&al=1&video=' + encodeURIComponent(videoOidId) + '&list=' + encodeURIComponent(listParam || '') + '&module=direct';
     const res = await fetch('https://vk.com/al_video.php?act=show', {
       method: 'POST',
       headers: {
-        'User-Agent': USER_AGENT,
+        'User-Agent': userAgent,
         'Content-Type': 'application/x-www-form-urlencoded',
         'X-Requested-With': 'XMLHttpRequest',
         Referer: 'https://vk.com/',
       },
-      body: 'act=show&al=1&video=' + encodeURIComponent(videoOidId) + '&list=&module=direct',
+      body,
     });
     const text = await res.text();
     const titleM = text.match(/"md_title":\s*"([^"]+)"/);
@@ -3050,20 +3051,84 @@ async function analyzeVk(rawUrl) {
   if (isWall) {
     const wallMatch = rawUrl.match(/\/wall(-?\d+_\d+)/);
     const wallId = wallMatch[1];
-    const wallRes = await fetch('https://vk.com/wall' + wallId, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
-    });
-    const wallHtml = await wallRes.text();
-    const videoIds = [];
-    const regex = /(?:&quot;|")id(?:&quot;|"):(\d+),(?:&quot;|")owner_id(?:&quot;|"):(-?\d+)/g;
+    let wallHtml = '';
+
+    const candidateUrls = [
+      'https://m.vk.com/wall' + wallId + '?al=1',
+      'https://m.vk.ru/wall' + wallId + '?al=1',
+      'https://vk.com/wall' + wallId + '?al=1',
+      'https://vk.ru/wall' + wallId + '?al=1',
+      'https://vk.com/wall' + wallId,
+      'https://m.vk.com/wall' + wallId,
+    ];
+
+    for (const cu of candidateUrls) {
+      try {
+        const isPost = cu.includes('?al=1');
+        const res = await fetch(cu, {
+          method: isPost ? 'POST' : 'GET',
+          headers: {
+            'User-Agent': USER_AGENT,
+            ...(isPost ? {
+              'X-Requested-With': 'XMLHttpRequest',
+              'Content-Type': 'application/x-www-form-urlencoded',
+            } : {
+              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            }),
+            Referer: 'https://vk.com/wall' + wallId,
+          },
+          ...(isPost ? { body: 'al=1' } : {}),
+        });
+        if (res.ok) {
+          const ct = res.headers.get('content-type') || '';
+          let text = '';
+          if (ct.includes('json')) {
+            const data = await res.json().catch(() => ({}));
+            text = data.html || JSON.stringify(data);
+          } else {
+            text = await res.text();
+          }
+          if (text.includes('video')) {
+            wallHtml = text;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    const videoEntries = [];
+    const linkRegex = /(?:href=["'\\]*|\/|https?:\/\/[^"'\s]+\/)video(-?\d+_\d+)(?:\?([^"'\s\\]*))?/gi;
     let m;
-    while ((m = regex.exec(wallHtml)) !== null) {
-      const vId = m[2] + '_' + m[1];
-      if (!videoIds.includes(vId) && vId !== wallId && !videoIds.some(x => x.endsWith('_' + m[1]))) {
-        videoIds.push(vId);
+    while ((m = linkRegex.exec(wallHtml)) !== null) {
+      const vId = m[1];
+      const query = m[2] || '';
+      const listMatch = query.match(/list=([a-zA-Z0-9_-]+)/);
+      const list = listMatch ? listMatch[1] : '';
+      if (vId !== wallId && !videoEntries.some(v => v.id === vId)) {
+        videoEntries.push({ id: vId, list });
       }
     }
-    const fetchedVideos = (await Promise.all(videoIds.map(fetchVkVideoDetails))).filter(v => v && v.sources.length > 0);
+
+    const jsonRegex = /(?:&quot;|")id(?:&quot;|"):(\d+),(?:&quot;|")owner_id(?:&quot;|"):(-?\d+)/g;
+    while ((m = jsonRegex.exec(wallHtml)) !== null) {
+      const vId = m[2] + '_' + m[1];
+      if (vId !== wallId && !videoEntries.some(v => v.id === vId)) {
+        videoEntries.push({ id: vId, list: '' });
+      }
+    }
+
+    const rawVidRegex = /video(-?\d+_\d+)/g;
+    while ((m = rawVidRegex.exec(wallHtml)) !== null) {
+      const vId = m[1];
+      if (vId !== wallId && !videoEntries.some(v => v.id === vId)) {
+        videoEntries.push({ id: vId, list: '' });
+      }
+    }
+
+    const fetchedVideos = (await Promise.all(
+      videoEntries.map(entry => fetchVkVideoDetails(entry.id, entry.list, USER_AGENT))
+    )).filter(v => v && v.sources.length > 0);
+
     if (fetchedVideos.length === 0) {
       const err = new Error('No playable video items found on this VK wall post.');
       err.code = 'NO_MEDIA_FOUND';
