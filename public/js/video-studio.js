@@ -300,6 +300,11 @@ window.MDY_VIDEO_STUDIO = (function () {
    * ==========================================
    */
   function setupEditor() {
+    if (window.MDY_VIDEO_EDITOR_PRO && typeof window.MDY_VIDEO_EDITOR_PRO.init === 'function') {
+      window.MDY_VIDEO_EDITOR_PRO.init();
+      return;
+    }
+
     const uploadBtn = document.getElementById('veditorUploadBtn');
     const fileInput = document.getElementById('veditorFileInput');
     const audioInput = document.getElementById('veditorAudioInput');
@@ -405,6 +410,11 @@ window.MDY_VIDEO_STUDIO = (function () {
   }
 
   function loadEditorVideo(file) {
+    if (window.MDY_VIDEO_EDITOR_PRO && typeof window.MDY_VIDEO_EDITOR_PRO.importMediaFile === 'function') {
+      window.MDY_VIDEO_EDITOR_PRO.importMediaFile(file);
+      return;
+    }
+
     editorState.videoFile = file;
     if (editorState.videoUrl) URL.revokeObjectURL(editorState.videoUrl);
     editorState.videoUrl = URL.createObjectURL(file);

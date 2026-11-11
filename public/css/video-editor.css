@@ -1,0 +1,821 @@
+/* ==========================================================================
+   MDY Video Editor Pro — Professional Dark Interface Stylesheet
+   Inspired by CapCut, DaVinci Resolve & Non-Linear Editing Workstations
+   ========================================================================== */
+
+:root {
+  --ve-bg: #090d16;
+  --ve-surface: #0f172a;
+  --ve-surface-card: #131c33;
+  --ve-surface-hover: #1e293b;
+  --ve-border: rgba(255, 255, 255, 0.08);
+  --ve-border-active: rgba(59, 130, 246, 0.5);
+  --ve-primary: #3b82f6;
+  --ve-primary-hover: #2563eb;
+  --ve-accent: #06b6d4;
+  --ve-gold: #f59e0b;
+  --ve-text: #f8fafc;
+  --ve-text-dim: #94a3b8;
+  --ve-track-video: rgba(59, 130, 246, 0.25);
+  --ve-track-audio: rgba(6, 182, 212, 0.25);
+  --ve-track-text: rgba(236, 72, 153, 0.25);
+  --ve-clip-video: #1e3a8a;
+  --ve-clip-audio: #0e7490;
+  --ve-clip-text: #9d174d;
+}
+
+/* Master Workspace Container */
+.ve-workspace {
+  display: flex;
+  flex-direction: column;
+  background: var(--ve-bg);
+  color: var(--ve-text);
+  border-radius: 16px;
+  border: 1px solid var(--ve-border);
+  overflow: hidden;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  user-select: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  min-height: 720px;
+}
+
+/* ==========================================================================
+   1. TOP TOOLBAR
+   ========================================================================== */
+.ve-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--ve-surface);
+  border-bottom: 1px solid var(--ve-border);
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ve-brand-section {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ve-badge {
+  background: linear-gradient(135deg, #3b82f6, #06b6d4);
+  color: #fff;
+  font-weight: 800;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.ve-project-name {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ve-text);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  transition: all 0.2s;
+  max-width: 200px;
+}
+
+.ve-project-name:hover, .ve-project-name:focus {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--ve-border);
+  outline: none;
+}
+
+.ve-center-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ve-btn-icon {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--ve-border);
+  color: var(--ve-text);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.ve-btn-icon:hover {
+  background: var(--ve-surface-hover);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.ve-btn-icon:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ve-select-sm {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--ve-border);
+  color: var(--ve-text);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+}
+
+.ve-select-sm option {
+  background: var(--ve-surface);
+  color: var(--ve-text);
+}
+
+.ve-btn-export {
+  background: linear-gradient(135deg, #2563eb, #0284c7);
+  color: #fff;
+  border: none;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 6px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+  transition: all 0.2s;
+}
+
+.ve-btn-export:hover {
+  background: linear-gradient(135deg, #1d4ed8, #0369a1);
+  transform: translateY(-1px);
+}
+
+/* ==========================================================================
+   2. MAIN BODY (LEFT SIDEBAR, PREVIEW, RIGHT INSPECTOR)
+   ========================================================================== */
+.ve-main-area {
+  display: flex;
+  flex: 1;
+  min-height: 420px;
+  background: var(--ve-bg);
+  border-bottom: 1px solid var(--ve-border);
+}
+
+/* Left Sidebar (Media, Text, Audio, Transitions) */
+.ve-sidebar {
+  width: 270px;
+  background: var(--ve-surface);
+  border-right: 1px solid var(--ve-border);
+  display: flex;
+  flex-direction: column;
+}
+
+.ve-sidebar-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--ve-border);
+  background: rgba(0, 0, 0, 0.2);
+  overflow-x: auto;
+}
+
+.ve-tab-btn {
+  flex: 1;
+  padding: 10px 8px;
+  background: transparent;
+  border: none;
+  color: var(--ve-text-dim);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+
+.ve-tab-btn.active {
+  color: var(--ve-primary);
+  border-bottom-color: var(--ve-primary);
+  background: rgba(59, 130, 246, 0.05);
+}
+
+.ve-sidebar-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+/* Media Library Panel */
+.ve-upload-zone {
+  border: 2px dashed rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  padding: 18px 12px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: rgba(255, 255, 255, 0.02);
+  margin-bottom: 12px;
+}
+
+.ve-upload-zone:hover {
+  border-color: var(--ve-primary);
+  background: rgba(59, 130, 246, 0.05);
+}
+
+.ve-media-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.ve-media-item {
+  background: var(--ve-surface-card);
+  border: 1px solid var(--ve-border);
+  border-radius: 8px;
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.ve-media-item:hover {
+  border-color: var(--ve-primary);
+  transform: translateY(-2px);
+}
+
+.ve-media-thumb {
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+  background: #000;
+  display: block;
+}
+
+.ve-media-info {
+  padding: 6px;
+  font-size: 10px;
+}
+
+.ve-media-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+.ve-media-dur {
+  color: var(--ve-text-dim);
+}
+
+.ve-media-add-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: var(--ve-primary);
+  color: #fff;
+  border: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.ve-media-item:hover .ve-media-add-btn {
+  opacity: 1;
+}
+
+/* Preset Cards (Transitions, Filters, Text Styles) */
+.ve-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.ve-preset-card {
+  background: var(--ve-surface-card);
+  border: 1px solid var(--ve-border);
+  border-radius: 8px;
+  padding: 10px;
+  text-align: center;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  transition: all 0.15s;
+}
+
+.ve-preset-card:hover {
+  border-color: var(--ve-primary);
+  background: rgba(59, 130, 246, 0.1);
+}
+
+/* Center Preview Canvas */
+.ve-preview-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: #050811;
+  position: relative;
+  overflow: hidden;
+}
+
+.ve-canvas-wrapper {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  position: relative;
+}
+
+.ve-preview-canvas {
+  max-width: 100%;
+  max-height: 100%;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: #000;
+  object-fit: contain;
+}
+
+/* Preview Transport Controls */
+.ve-transport-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  background: var(--ve-surface);
+  border-top: 1px solid var(--ve-border);
+}
+
+.ve-timecode-display {
+  font-family: monospace;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ve-accent);
+  letter-spacing: 0.5px;
+}
+
+.ve-transport-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ve-btn-play {
+  background: var(--ve-primary);
+  color: #fff;
+  border: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 15px;
+  transition: all 0.15s;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.4);
+}
+
+.ve-btn-play:hover {
+  transform: scale(1.05);
+  background: var(--ve-primary-hover);
+}
+
+/* Right Inspector Panel */
+.ve-inspector {
+  width: 290px;
+  background: var(--ve-surface);
+  border-left: 1px solid var(--ve-border);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.ve-inspector-header {
+  padding: 12px;
+  border-bottom: 1px solid var(--ve-border);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--ve-text-dim);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.ve-inspector-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ve-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--ve-accent);
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ve-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 8px;
+  gap: 8px;
+}
+
+.ve-control-row label {
+  color: var(--ve-text-dim);
+  min-width: 80px;
+}
+
+.ve-control-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--ve-primary);
+}
+
+.ve-control-row input[type="number"], .ve-control-row input[type="text"] {
+  width: 60px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--ve-border);
+  color: #fff;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 12px;
+  text-align: right;
+}
+
+.ve-kf-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--ve-text-dim);
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.ve-kf-btn.active {
+  background: var(--ve-gold);
+  border-color: var(--ve-gold);
+  color: #000;
+}
+
+/* ==========================================================================
+   3. BOTTOM TIMELINE
+   ========================================================================== */
+.ve-timeline-panel {
+  background: var(--ve-surface);
+  display: flex;
+  flex-direction: column;
+  height: 280px;
+}
+
+.ve-timeline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 14px;
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 1px solid var(--ve-border);
+  gap: 8px;
+}
+
+.ve-timeline-tools-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ve-timeline-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--ve-border);
+  color: var(--ve-text);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ve-timeline-btn:hover {
+  background: var(--ve-surface-hover);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.ve-timeline-zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ve-text-dim);
+}
+
+.ve-timeline-zoom input[type="range"] {
+  width: 100px;
+  accent-color: var(--ve-primary);
+}
+
+/* Tracks & Ruler Area */
+.ve-timeline-body {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+}
+
+.ve-track-headers {
+  width: 110px;
+  background: var(--ve-surface);
+  border-right: 1px solid var(--ve-border);
+  display: flex;
+  flex-direction: column;
+  z-index: 5;
+  margin-top: 24px; /* offset for ruler */
+}
+
+.ve-track-header {
+  height: 48px;
+  border-bottom: 1px solid var(--ve-border);
+  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ve-text-dim);
+}
+
+.ve-track-controls {
+  display: flex;
+  gap: 4px;
+}
+
+.ve-track-icon-btn {
+  background: transparent;
+  border: none;
+  color: var(--ve-text-dim);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px;
+}
+
+.ve-track-icon-btn.active {
+  color: #ef4444;
+}
+
+/* Scrollable Tracks Canvas */
+.ve-tracks-scrollable {
+  flex: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+  position: relative;
+  background: #080c16;
+}
+
+.ve-timeline-ruler {
+  height: 24px;
+  background: rgba(0, 0, 0, 0.4);
+  border-bottom: 1px solid var(--ve-border);
+  position: relative;
+  cursor: pointer;
+}
+
+.ve-ruler-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.15);
+  font-size: 9px;
+  font-family: monospace;
+  color: var(--ve-text-dim);
+  padding-left: 3px;
+  pointer-events: none;
+}
+
+/* Playhead Line */
+.ve-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #ef4444;
+  z-index: 20;
+  pointer-events: none;
+  transform: translateX(-1px);
+}
+
+.ve-playhead-head {
+  position: absolute;
+  top: 0;
+  left: -6px;
+  width: 14px;
+  height: 18px;
+  background: #ef4444;
+  clip-path: polygon(0% 0%, 100% 0%, 100% 65%, 50% 100%, 0% 65%);
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+/* Track Lane */
+.ve-track-lane {
+  height: 48px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  position: relative;
+  background: rgba(255, 255, 255, 0.01);
+}
+
+/* Clip Box */
+.ve-clip {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  cursor: move;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  transition: border-color 0.1s, box-shadow 0.1s;
+}
+
+.ve-clip.clip-video {
+  background: linear-gradient(180deg, #1d4ed8, #1e3a8a);
+}
+
+.ve-clip.clip-audio {
+  background: linear-gradient(180deg, #0284c7, #0e7490);
+}
+
+.ve-clip.clip-text {
+  background: linear-gradient(180deg, #db2777, #9d174d);
+}
+
+.ve-clip.selected {
+  border-color: #facc15;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.5);
+}
+
+.ve-clip-trim-left, .ve-clip-trim-right {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  background: rgba(255, 255, 255, 0.2);
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.ve-clip-trim-left { left: 0; border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+.ve-clip-trim-right { right: 0; border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+
+.ve-clip:hover .ve-clip-trim-left, .ve-clip:hover .ve-clip-trim-right {
+  opacity: 1;
+}
+
+.ve-clip-wave-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   4. EXPORT MODAL & PROGRESS
+   ========================================================================== */
+.ve-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(8px);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.ve-modal-card {
+  background: var(--ve-surface);
+  border: 1px solid var(--ve-border);
+  border-radius: 16px;
+  width: 100%;
+  max-width: 480px;
+  padding: 24px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8);
+}
+
+.ve-progress-track {
+  width: 100%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 12px 0;
+}
+
+.ve-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3b82f6, #06b6d4);
+  width: 0%;
+  transition: width 0.1s;
+}
+
+/* ==========================================================================
+   5. MOBILE RESPONSIVE LAYOUT
+   ========================================================================== */
+@media (max-width: 900px) {
+  .ve-workspace {
+    min-height: auto;
+  }
+
+  .ve-main-area {
+    flex-direction: column;
+  }
+
+  .ve-sidebar {
+    width: 100%;
+    height: 180px;
+    border-right: none;
+    border-bottom: 1px solid var(--ve-border);
+  }
+
+  .ve-inspector {
+    width: 100%;
+    max-height: 220px;
+    border-left: none;
+    border-top: 1px solid var(--ve-border);
+  }
+
+  .ve-timeline-panel {
+    height: 220px;
+  }
+}
+
+@media (max-width: 640px) {
+  .ve-toolbar {
+    padding: 8px 10px;
+  }
+
+  .ve-brand-section span:first-child {
+    font-size: 11px;
+  }
+
+  .ve-project-name {
+    max-width: 110px;
+    font-size: 12px;
+  }
+
+  .ve-btn-export {
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+
+  .ve-preview-area {
+    min-height: 240px;
+  }
+
+  .ve-track-headers {
+    width: 70px;
+  }
+
+  .ve-track-header {
+    font-size: 9px;
+  }
+}
