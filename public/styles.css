@@ -4929,58 +4929,74 @@ button[disabled].is-analyzing::after {
    ========================================================================== */
 
 .ads-wrapper {
-  margin: 28px auto;
+  margin: 14px auto;
   width: 100%;
   max-width: 728px;
   text-align: center;
   position: relative;
-  contain: layout style;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 
 .ads-wrapper.ads-top-banner {
-  margin: 0 auto 28px auto;
+  margin: 6px auto 14px auto;
 }
 
 .ads-wrapper.ads-in-content {
-  margin: 32px auto;
+  margin: 16px auto;
 }
 
 .ads-wrapper.ads-bottom-content {
-  margin: 36px auto 16px auto;
+  margin: 18px auto 12px auto;
 }
 
 .ad-label {
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 1.5px;
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 1.2px;
   text-transform: uppercase;
   color: var(--color-text-secondary, #94a3b8);
-  opacity: 0.55;
-  margin-bottom: 8px;
+  opacity: 0.5;
+  margin-bottom: 4px;
   user-select: none;
+  line-height: 1;
 }
 
 .ads-slot-container {
-  min-height: 90px;
   width: 100%;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px dashed rgba(255, 255, 255, 0.12);
+  max-width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  transition: border-color 0.2s ease;
-}
-
-.ads-slot-container:hover {
-  border-color: rgba(255, 255, 255, 0.2);
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  padding: 0;
+  margin: 0 auto;
+  min-height: 0;
+  height: auto;
+  overflow: visible;
 }
 
 .ads-slot-container ins.adsbygoogle {
   display: block;
+  margin: 0 auto;
   width: 100%;
-  min-height: 90px;
+  max-width: 100%;
+  min-height: 0;
+  height: auto;
+}
+
+/* Hide unfilled slots completely to prevent empty whitespace */
+ins.adsbygoogle[data-ad-status="unfilled"],
+ins.adsbygoogle[data-adsbygoogle-status="done"]:empty {
+  display: none !important;
+}
+
+.ads-wrapper:has(ins.adsbygoogle[data-ad-status="unfilled"]) {
+  display: none !important;
 }
 
 /* Desktop Sidebar Rail (>= 1400px wide screens) */
@@ -5016,24 +5032,37 @@ button[disabled].is-analyzing::after {
   }
 }
 
-/* Mobile responsive adjustments */
+/* Mobile responsive adjustments for ultra-compact horizontal banner */
 @media (max-width: 640px) {
   .ads-wrapper {
-    margin: 20px auto;
+    margin: 8px auto;
     max-width: 100%;
     padding: 0 4px;
   }
 
   .ads-wrapper.ads-top-banner {
-    margin: 0 auto 20px auto;
+    margin: 4px auto 10px auto;
+  }
+
+  .ads-wrapper.ads-in-content {
+    margin: 12px auto;
+  }
+
+  .ads-wrapper.ads-bottom-content {
+    margin: 14px auto 8px auto;
+  }
+
+  .ad-label {
+    font-size: 0.52rem;
+    margin-bottom: 3px;
   }
 
   .ads-slot-container {
-    min-height: 60px;
-    border-radius: 10px;
+    min-height: 0;
+    border-radius: 6px;
   }
 
   .ads-slot-container ins.adsbygoogle {
-    min-height: 60px;
+    min-height: 0;
   }
 }
