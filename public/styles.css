@@ -4923,3 +4923,117 @@ button[disabled].is-analyzing::after {
   color: rgba(226, 232, 240, 0.6);
   line-height: 1.45;
 }
+
+/* ==========================================================================
+   GOOGLE ADSENSE RESPONSIVE DISPLAY AD SLOTS
+   ========================================================================== */
+
+.ads-wrapper {
+  margin: 28px auto;
+  width: 100%;
+  max-width: 728px;
+  text-align: center;
+  position: relative;
+  contain: layout style;
+}
+
+.ads-wrapper.ads-top-banner {
+  margin: 0 auto 28px auto;
+}
+
+.ads-wrapper.ads-in-content {
+  margin: 32px auto;
+}
+
+.ads-wrapper.ads-bottom-content {
+  margin: 36px auto 16px auto;
+}
+
+.ad-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--color-text-secondary, #94a3b8);
+  opacity: 0.55;
+  margin-bottom: 8px;
+  user-select: none;
+}
+
+.ads-slot-container {
+  min-height: 90px;
+  width: 100%;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: border-color 0.2s ease;
+}
+
+.ads-slot-container:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.ads-slot-container ins.adsbygoogle {
+  display: block;
+  width: 100%;
+  min-height: 90px;
+}
+
+/* Desktop Sidebar Rail (>= 1400px wide screens) */
+.ads-desktop-rail {
+  display: none;
+}
+
+@media (min-width: 1400px) {
+  .ads-desktop-rail {
+    display: block;
+    position: fixed;
+    top: 96px;
+    right: max(16px, calc((100vw - 820px) / 4 - 80px));
+    width: 160px;
+    min-height: 600px;
+    z-index: 90;
+    text-align: center;
+  }
+
+  .ads-desktop-rail .ads-wrapper {
+    margin: 0;
+    max-width: 160px;
+  }
+
+  .ads-desktop-rail .ads-slot-container {
+    width: 160px;
+    min-height: 600px;
+  }
+
+  .ads-desktop-rail .ads-slot-container ins.adsbygoogle {
+    width: 160px;
+    min-height: 600px;
+  }
+}
+
+/* Mobile responsive adjustments */
+@media (max-width: 640px) {
+  .ads-wrapper {
+    margin: 20px auto;
+    max-width: 100%;
+    padding: 0 4px;
+  }
+
+  .ads-wrapper.ads-top-banner {
+    margin: 0 auto 20px auto;
+  }
+
+  .ads-slot-container {
+    min-height: 60px;
+    border-radius: 10px;
+  }
+
+  .ads-slot-container ins.adsbygoogle {
+    min-height: 60px;
+  }
+}
