@@ -401,11 +401,6 @@ class FetchMediaService {
       if (!res.ok) throw new Error(`HLS playlist returned HTTP ${res.status}`);
       const text = await res.text();
 
-      // If encrypted stream, let native FFmpeg attempt decryption
-      if (text.includes('#EXT-X-KEY')) {
-        return null;
-      }
-
       const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
       const isMaster = lines.some(l => l.startsWith('#EXT-X-STREAM-INF'));
       if (isMaster) {
@@ -427,33 +422,72 @@ class FetchMediaService {
         }
       }
 
+      // Check for AES-128 encryption
+      let keyInfo = null;
+      const keyMatch = text.match(/#EXT-X-KEY:METHOD=([A-Z0-9-]+)(?:,URI=["']([^"']+)["'])?(?:,IV=0x([a-fA-F0-9]+))?/i);
+      if (keyMatch) {
+        const method = keyMatch[1].toUpperCase();
+        if (method === 'AES-128') {
+          const rawUri = keyMatch[2];
+          const keyUri = rawUri ? new URL(rawUri, currentUrl).toString() : null;
+          const ivHex = keyMatch[3] || null;
+          keyInfo = { method: 'AES-128', keyUri, ivHex };
+        } else if (method !== 'NONE') {
+          // Other encryption / DRM method -> return null so native FFmpeg can attempt
+          return null;
+        }
+      }
+
+      const mediaSeqMatch = text.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/i);
+      let mediaSeq = mediaSeqMatch ? parseInt(mediaSeqMatch[1], 10) : 0;
+
       const segments = [];
       for (const line of lines) {
         if (!line.startsWith('#')) {
-          segments.push(new URL(line, currentUrl).toString());
+          segments.push({
+            url: new URL(line, currentUrl).toString(),
+            seq: mediaSeq++,
+            keyInfo,
+          });
         }
       }
-      return segments;
+      return { segments, keyInfo };
     };
 
-    const segmentUrls = await resolvePlaylistSegments(mediaUrl);
-    if (!segmentUrls || segmentUrls.length === 0) {
+    const playlistData = await resolvePlaylistSegments(mediaUrl);
+    if (!playlistData || !playlistData.segments || playlistData.segments.length === 0) {
       return null;
+    }
+
+    const { segments: segmentItems, keyInfo } = playlistData;
+
+    // Fetch AES-128 key if encrypted
+    let keyBuf = null;
+    if (keyInfo && keyInfo.keyUri) {
+      try {
+        const kRes = await fetch(keyInfo.keyUri, {
+          headers: reqHeaders,
+          signal: AbortSignal.timeout(15000),
+        });
+        if (kRes.ok) {
+          keyBuf = Buffer.from(await kRes.arrayBuffer());
+        }
+      } catch (_) {}
     }
 
     // Download segments with concurrency pool
     const concurrency = 6;
-    const segments = new Array(segmentUrls.length);
+    const segments = new Array(segmentItems.length);
     let activeIndex = 0;
 
     const worker = async () => {
-      while (activeIndex < segmentUrls.length) {
+      while (activeIndex < segmentItems.length) {
         const idx = activeIndex++;
-        const sUrl = segmentUrls[idx];
+        const item = segmentItems[idx];
         let sRes = null;
         for (let attempt = 0; attempt < 3; attempt++) {
           try {
-            sRes = await fetch(sUrl, {
+            sRes = await fetch(item.url, {
               headers: reqHeaders,
               signal: AbortSignal.timeout(30000),
             });
@@ -461,14 +495,31 @@ class FetchMediaService {
           } catch (_) {}
         }
         if (!sRes || !sRes.ok) {
-          throw new Error(`Failed to download segment ${idx + 1}/${segmentUrls.length}`);
+          throw new Error(`Failed to download segment ${idx + 1}/${segmentItems.length}`);
         }
-        const rawBuf = Buffer.from(await sRes.arrayBuffer());
+        let rawBuf = Buffer.from(await sRes.arrayBuffer());
+
+        // Decrypt AES-128 segment if key available
+        if (item.keyInfo && keyBuf && keyBuf.length === 16) {
+          try {
+            let ivBuf;
+            if (item.keyInfo.ivHex) {
+              ivBuf = Buffer.from(item.keyInfo.ivHex.padStart(32, '0'), 'hex');
+            } else {
+              ivBuf = Buffer.alloc(16);
+              ivBuf.writeBigUInt64BE(BigInt(item.seq), 8);
+            }
+            const decipher = crypto.createDecipheriv('aes-128-cbc', keyBuf, ivBuf);
+            decipher.setAutoPadding(true);
+            rawBuf = Buffer.concat([decipher.update(rawBuf), decipher.final()]);
+          } catch (_) {}
+        }
+
         segments[idx] = stripDummyHeader(rawBuf);
       }
     };
 
-    await Promise.all(Array.from({ length: Math.min(concurrency, segmentUrls.length) }, () => worker()));
+    await Promise.all(Array.from({ length: Math.min(concurrency, segmentItems.length) }, () => worker()));
 
     // Concatenate TS segments and write to tempTs
     const combinedTs = Buffer.concat(segments);
@@ -483,13 +534,26 @@ class FetchMediaService {
       tempOutput,
     ];
 
-    const res = await runProcess(tools.ffmpeg.cmd, ffmpegArgs, { timeoutMs: 120_000 });
+    let res = await runProcess(tools.ffmpeg.cmd, ffmpegArgs, { timeoutMs: 120_000 });
+    if (res.code !== 0) {
+      // Re-try with AAC transcode if stream-copy failed
+      const transcodeArgs = [
+        '-i', tempTs,
+        '-c:v', 'copy',
+        '-c:a', 'aac',
+        '-b:a', '128k',
+        '-movflags', '+faststart',
+        '-y',
+        tempOutput,
+      ];
+      res = await runProcess(tools.ffmpeg.cmd, transcodeArgs, { timeoutMs: 120_000 });
+    }
     try { fs.unlinkSync(tempTs); } catch (_) {}
 
     if (res.code === 0 && fs.existsSync(tempOutput)) {
       const fileBuf = fs.readFileSync(tempOutput);
       try { fs.unlinkSync(tempOutput); } catch (_) {}
-      const rawBase = (targetFilename || `media_${randomId}`).replace(/\.[^.]+$/, '');
+      const rawBase = (typeof targetFilename === 'string' && targetFilename ? targetFilename : `media_${randomId}`).replace(/\.(m3u8|mpd|mp4|ts|mkv|mov|avi|webm)$/i, '');
       const fname = `${rawBase}.mp4`;
       return {
         buffer: fileBuf,
@@ -510,15 +574,21 @@ class FetchMediaService {
       throw err;
     }
 
-    const isHls = mediaUrl.includes('.m3u8');
-    const isDash = mediaUrl.includes('.mpd');
+    const isHls =
+      mediaUrl.includes('.m3u8') ||
+      mediaUrl.includes('type=M3U8') ||
+      mediaUrl.includes('/master/') ||
+      mediaUrl.includes('/hls2/') ||
+      mediaUrl.includes('/files/playlist-') ||
+      (targetFilename && targetFilename.toLowerCase().endsWith('.m3u8'));
+    const isDash = mediaUrl.includes('.mpd') || (targetFilename && targetFilename.toLowerCase().endsWith('.mpd'));
     const tools = detectToolchain();
 
-    // 1. If HLS (.m3u8) or DASH (.mpd), download & remux to MP4 using FFmpeg
+    // 1. If HLS or DASH, download & remux to MP4 using FFmpeg
     if ((isHls || isDash) && tools.ffmpeg) {
       const ref = refererUrl || mediaUrl;
 
-      // For HLS streams (including disguised segment formats), attempt segment pipeline
+      // For HLS streams (including disguised segment formats and AES-128 encryption), attempt segment pipeline
       if (isHls) {
         try {
           const hlsRes = await this.downloadAndRemuxHls(mediaUrl, ref, targetFilename, tools);
@@ -551,7 +621,8 @@ class FetchMediaService {
       if (res.code === 0 && fs.existsSync(tempOutput)) {
         const fileBuf = fs.readFileSync(tempOutput);
         try { fs.unlinkSync(tempOutput); } catch (_) {}
-        const fname = targetFilename || `mdy.web.id-media-${randomId}.mp4`;
+        const rawBase = (targetFilename || `mdy.web.id-media-${randomId}`).replace(/\.(m3u8|mpd|mp4|ts|mkv|mov|avi|webm)$/i, '');
+        const fname = `${rawBase}.mp4`;
         return {
           buffer: fileBuf,
           contentType: 'video/mp4',

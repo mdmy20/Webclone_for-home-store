@@ -1607,14 +1607,20 @@ function createAppServer(options = {}) {
           refererUrl = 'https://xtreamwatch.top/';
         } else if (mediaUrl.includes('okcdn.ru') || mediaUrl.includes('vk.com') || mediaUrl.includes('vk.ru') || mediaUrl.includes('vkvideo.ru')) {
           refererUrl = 'https://vk.com/';
-        } else if (mediaUrl.includes('camwhores.tv')) {
+        } else if (mediaUrl.includes('camwhores.tv') || mediaUrl.includes('woopeedoopcmwhrs.xyz')) {
           refererUrl = 'https://www.camwhores.tv/';
         } else if (mediaUrl.includes('upnerd.net')) {
           refererUrl = 'https://player.upnerd.net/';
+        } else if (mediaUrl.includes('cdndlap.com') || originalRefererParam.includes('cdndlap.com') || originalRefererParam.includes('inwporn.co')) {
+          refererUrl = 'https://player.cdndlap.com/';
         } else if (mediaUrl.includes('lumierecore.com') || mediaUrl.includes('nexorvantasa.com')) {
           refererUrl = 'https://lumierecore.com/';
-        } else if (mediaUrl.includes('cyberlumina.com')) {
-          refererUrl = 'https://cyberlumina.com/';
+        } else if (mediaUrl.includes('cyberlumina.com') || originalRefererParam.includes('olf-thai.net')) {
+          refererUrl = originalRefererParam || 'https://cyberlumina.com/';
+        } else if (mediaUrl.includes('terabox') || mediaUrl.includes('1024tera') || mediaUrl.includes('freeterabox') || originalRefererParam.includes('1024tera') || originalRefererParam.includes('terabox')) {
+          refererUrl = originalRefererParam || 'https://www.1024tera.com/';
+        } else if (mediaUrl.includes('tnmr.org') || mediaUrl.includes('luluvdo.com') || mediaUrl.includes('lulustream.com') || originalRefererParam.includes('pinaycute.tv')) {
+          refererUrl = originalRefererParam || 'https://luluvdo.com/';
         } else if (mediaUrl.includes('kantotin.cam')) {
           refererUrl = 'https://kantotin.cam/';
         } else if (mediaUrl.includes('naiwrap.com')) {
@@ -1726,14 +1732,20 @@ function createAppServer(options = {}) {
           refererUrl = 'https://xtreamwatch.top/';
         } else if (mediaUrl.includes('okcdn.ru') || mediaUrl.includes('vk.com') || mediaUrl.includes('vk.ru') || mediaUrl.includes('vkvideo.ru')) {
           refererUrl = 'https://vk.com/';
-        } else if (mediaUrl.includes('camwhores.tv')) {
+        } else if (mediaUrl.includes('camwhores.tv') || mediaUrl.includes('woopeedoopcmwhrs.xyz')) {
           refererUrl = 'https://www.camwhores.tv/';
         } else if (mediaUrl.includes('upnerd.net')) {
           refererUrl = 'https://player.upnerd.net/';
+        } else if (mediaUrl.includes('cdndlap.com') || originalRefererParam.includes('cdndlap.com') || originalRefererParam.includes('inwporn.co')) {
+          refererUrl = 'https://player.cdndlap.com/';
         } else if (mediaUrl.includes('lumierecore.com') || mediaUrl.includes('nexorvantasa.com')) {
           refererUrl = 'https://lumierecore.com/';
-        } else if (mediaUrl.includes('cyberlumina.com')) {
-          refererUrl = 'https://cyberlumina.com/';
+        } else if (mediaUrl.includes('cyberlumina.com') || originalRefererParam.includes('olf-thai.net')) {
+          refererUrl = originalRefererParam || 'https://cyberlumina.com/';
+        } else if (mediaUrl.includes('terabox') || mediaUrl.includes('1024tera') || mediaUrl.includes('freeterabox') || originalRefererParam.includes('1024tera') || originalRefererParam.includes('terabox')) {
+          refererUrl = originalRefererParam || 'https://www.1024tera.com/';
+        } else if (mediaUrl.includes('tnmr.org') || mediaUrl.includes('luluvdo.com') || mediaUrl.includes('lulustream.com') || originalRefererParam.includes('pinaycute.tv')) {
+          refererUrl = originalRefererParam || 'https://luluvdo.com/';
         } else if (mediaUrl.includes('kantotin.cam')) {
           refererUrl = 'https://kantotin.cam/';
         } else if (mediaUrl.includes('naiwrap.com')) {

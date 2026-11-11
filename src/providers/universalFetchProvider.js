@@ -63,6 +63,16 @@ function unpackDeanEdwards(p, a, c, kArr) {
   return p.replace(/\b\w+\b/g, (w) => dict[w] !== undefined ? dict[w] : w);
 }
 
+function unpackDeanEdwardsScript(packedScript) {
+  try {
+    const fnStr = packedScript.replace(/^eval\s*/, '');
+    const fn = new Function('return ' + fnStr);
+    return String(fn() || '');
+  } catch (_) {
+    return '';
+  }
+}
+
 function isPinayflixUrl(url) {
   try {
     const h = new URL(url).hostname.toLowerCase();
@@ -70,6 +80,126 @@ function isPinayflixUrl(url) {
   } catch (_) {
     return false;
   }
+}
+
+function isInwpornUrl(url) {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    return /(?:^|\.)inwporn\.(?:co|com|net)/i.test(h) || h.includes('inwporn') || /(?:cdndlap\.com|upnerd\.net)/i.test(h);
+  } catch (_) {
+    return false;
+  }
+}
+
+let cdndlapCache = null;
+let cdndlapCacheTime = 0;
+
+async function getCdndlapMapping() {
+  const now = Date.now();
+  if (cdndlapCache && (now - cdndlapCacheTime < 30 * 60 * 1000)) {
+    return cdndlapCache;
+  }
+  try {
+    const res = await fetch('https://player.cdndlap.com/json/codev2.json', {
+      headers: { 'User-Agent': USER_AGENT, Referer: 'https://player.cdndlap.com/' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.ok) {
+      cdndlapCache = await res.json();
+      cdndlapCacheTime = now;
+      return cdndlapCache;
+    }
+  } catch (_) {}
+  return cdndlapCache;
+}
+
+async function resolveInwpornCode(code, pageTitle, pagePoster, originUrl) {
+  if (!code) return null;
+
+  // 1. Check Cdndlap mapping
+  const cdndlapData = await getCdndlapMapping();
+  if (cdndlapData && cdndlapData[code]) {
+    const item = cdndlapData[code];
+    const r2url = `https://cdn.cdndlap.com/backup/src/hls/${item.path}`;
+    const thumb = item.thumb ? `https://thumb.cdndlap.com/dl/${item.thumb}` : pagePoster;
+    let sources = [];
+    try {
+      const plRes = await fetch(r2url, {
+        headers: { 'User-Agent': USER_AGENT, Referer: 'https://player.cdndlap.com/' },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (plRes.ok) {
+        const plText = await plRes.text();
+        const lines = plText.split('\n').map(l => l.trim()).filter(Boolean);
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
+            const resMatch = lines[i].match(/RESOLUTION=(\d+)x(\d+)/i) || lines[i].match(/NAME=['"]?(\d+p)['"]?/i);
+            const height = resMatch ? parseInt(resMatch[2] || resMatch[1], 10) : 720;
+            const qualityLabel = height ? `${height}p` : 'HD';
+            const nextLine = lines[i + 1];
+            if (nextLine && !nextLine.startsWith('#')) {
+              const subUrl = new URL(nextLine, r2url).toString();
+              sources.push({
+                url: subUrl,
+                quality: qualityLabel,
+                label: `${qualityLabel} (${height >= 1080 ? 'Full HD' : height >= 720 ? 'High Definition' : 'Standard Definition'})`,
+                format: 'mp4',
+                height,
+              });
+            }
+          }
+        }
+        sources.sort((a, b) => (b.height || 0) - (a.height || 0));
+      }
+    } catch (_) {}
+
+    if (sources.length === 0) {
+      sources = [
+        { url: r2url, quality: 'Original', label: 'Original Quality', format: 'mp4', height: 720 },
+      ];
+    }
+
+    return await buildStandardResult({
+      title: pageTitle || 'Video',
+      author: 'Inwporn',
+      duration: '',
+      thumbnail: thumb,
+      platform: 'inwporn',
+      sourceUrl: originUrl,
+      referer: 'https://player.cdndlap.com/',
+      sources,
+      customVariants: true,
+    });
+  }
+
+  // 2. Check Upnerd codeview
+  try {
+    const codeRes = await fetch(`https://codeview.upnerd.net/${code}.json`, {
+      headers: { 'User-Agent': USER_AGENT, Referer: 'https://player.upnerd.net/' },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (codeRes.ok) {
+      const cJson = await codeRes.json();
+      if (cJson && cJson.r2_url) {
+        return await buildStandardResult({
+          title: pageTitle || 'Video',
+          author: 'Inwporn',
+          duration: '',
+          thumbnail: cJson.tv_pic ? `https://img.upnerd.net/${cJson.tv_pic}` : pagePoster,
+          platform: 'inwporn',
+          sourceUrl: originUrl,
+          referer: 'https://player.upnerd.net/',
+          sources: [
+            { url: cJson.r2_url, quality: '720p', label: '720p (High Definition)', format: 'mp4', height: 720 },
+            { url: cJson.r2_url, quality: '480p', label: '480p (Standard Definition)', format: 'mp4', height: 480 },
+          ],
+          customVariants: true,
+        });
+      }
+    }
+  } catch (_) {}
+
+  return null;
 }
 
 // ============================================================================
@@ -260,13 +390,14 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
     for (let i = 0; i < validSources.length; i++) {
       const s = validSources[i];
       const sExt = s.format || 'mp4';
-      const fname = s.filename || `${cleanTitle} [${s.quality || `item_${i + 1}`}].${sExt}`;
+      const dlExt = (sExt === 'm3u8' || sExt === 'mpd') ? 'mp4' : sExt;
+      const fname = s.filename ? s.filename.replace(/\.(m3u8|mpd)$/i, '.mp4') : `${cleanTitle} [${s.quality || `item_${i + 1}`}].${dlExt}`;
       variants.push({
         id: s.id || `item_${i + 1}`,
         quality: s.quality || `Item #${i + 1}`,
         displayTag: s.displayTag || s.quality || 'MEDIA',
         label: s.label || s.quality || `Media Item #${i + 1}`,
-        format: sExt,
+        format: dlExt,
         type: sExt === 'm3u8' ? 'HLS' : sExt === 'mpd' ? 'DASH' : 'DIRECT',
         url: s.url,
         ...(s.size ? { size: s.size } : s.filesize ? { size: formatSize(s.filesize) } : {}),
@@ -281,13 +412,14 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
   } else {
     // 1. ORIGINAL Master Variant (always present as canonical download option)
     const origExt = originalSource.format || 'mp4';
-    const fnameOriginal = `${cleanTitle} [Original].${origExt}`;
+    const origDlExt = (origExt === 'm3u8' || origExt === 'mpd') ? 'mp4' : origExt;
+    const fnameOriginal = `${cleanTitle} [Original].${origDlExt}`;
     variants.push({
       id: 'original',
       quality: 'ORIGINAL',
       displayTag: 'ORIGINAL',
-      label: originalSource.label || `Original Quality (${origExt.toUpperCase()} • Source Master)`,
-      format: origExt,
+      label: originalSource.label || `Original Quality (${origDlExt.toUpperCase()} • Source Master)`,
+      format: origDlExt,
       type: origExt === 'm3u8' ? 'HLS' : origExt === 'mpd' ? 'DASH' : 'DIRECT',
       url: originalSource.url,
       downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(originalSource.url)}&filename=${encodeURIComponent(fnameOriginal)}&referer=${encodeURIComponent(effectiveReferer)}`,
@@ -342,7 +474,8 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
       if (addedQualities.has(id)) continue;
       addedQualities.add(id);
 
-      const ext = s.format || (isAudio ? 'mp3' : 'mp4');
+      const rawExt = s.format || (isAudio ? 'mp3' : 'mp4');
+      const ext = (rawExt === 'm3u8' || rawExt === 'mpd') ? 'mp4' : rawExt;
       const fname = `${cleanTitle} [${displayTag}].${ext}`;
       variants.push({
         id,
@@ -350,7 +483,7 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
         displayTag,
         label,
         format: ext,
-        type: ext === 'm3u8' ? 'HLS' : ext === 'mpd' ? 'DASH' : 'DIRECT',
+        type: rawExt === 'm3u8' ? 'HLS' : rawExt === 'mpd' ? 'DASH' : 'DIRECT',
         url: s.url,
         downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(s.url)}&filename=${encodeURIComponent(fname)}&referer=${encodeURIComponent(effectiveReferer)}`,
         streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(s.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
@@ -396,28 +529,33 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
   const previewUrl = variants.length > 0 ? variants[0].streamUrl : '';
 
   // Transform variants into detectedMedia array for Frontend UI rendering
-  const detectedMedia = variants.map((v, idx) => ({
-    id: `res_${v.id || idx}`,
-    url: v.url,
-    downloadUrl: v.downloadUrl,
-    filename: v.filename,
-    kind: v.format === 'm3u8' ? 'hls' : v.format === 'mpd' ? 'dash' : v.format === 'mp3' ? 'audio' : 'video',
-    format: (v.format || 'mp4').toUpperCase(),
-    contentType:
-      v.format === 'm3u8'
+  const detectedMedia = variants.map((v, idx) => {
+    const isAudio = v.format === 'mp3';
+    const isHls = v.type === 'HLS' || (v.url && v.url.includes('.m3u8')) || v.format === 'm3u8';
+    const isDash = v.type === 'DASH' || (v.url && v.url.includes('.mpd')) || v.format === 'mpd';
+    const cleanFname = (v.filename || 'video.mp4').replace(/\.(m3u8|mpd)$/i, '.mp4');
+    return {
+      id: `res_${v.id || idx}`,
+      url: v.url,
+      downloadUrl: v.downloadUrl,
+      filename: cleanFname,
+      kind: isHls ? 'hls' : isDash ? 'dash' : isAudio ? 'audio' : 'video',
+      format: isHls ? 'M3U8' : isDash ? 'MPD' : isAudio ? 'MP3' : (v.format || 'mp4').toUpperCase(),
+      contentType: isHls
         ? 'application/x-mpegURL'
-        : v.format === 'mpd'
+        : isDash
           ? 'application/dash+xml'
-          : v.format === 'mp3'
+          : isAudio
             ? 'audio/mpeg'
             : 'video/mp4',
-    contentLength: v.contentLength || null,
-    formattedSize: v.size || null,
-    sourceDomain: new URL(sourceUrl).hostname,
-    quality: v.quality,
-    displayTag: v.displayTag,
-    label: v.label,
-  }));
+      contentLength: v.contentLength || null,
+      formattedSize: v.size || null,
+      sourceDomain: new URL(sourceUrl).hostname,
+      quality: v.quality,
+      displayTag: v.displayTag,
+      label: v.label,
+    };
+  });
 
   return {
     success: true,
@@ -2252,6 +2390,138 @@ async function analyzeTerabox(rawUrl) {
     throw err;
   }
 
+  let pathParam = '';
+  try {
+    const u = new URL(rawUrl);
+    if (u.searchParams.has('path')) pathParam = u.searchParams.get('path');
+  } catch (_) {}
+
+  // 1. Direct page inspection and directory enumeration (supports single files and folders)
+  try {
+    const cleanSurl = surl.replace(/^1/, '');
+    const candidateUrls = [
+      rawUrl,
+      `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(cleanSurl)}${pathParam ? `&path=${encodeURIComponent(pathParam)}` : ''}`,
+      `https://www.terabox.com/sharing/link?surl=${encodeURIComponent(cleanSurl)}`,
+    ];
+
+    let state = null;
+    let finalShareUrl = rawUrl;
+    for (const sUrl of candidateUrls) {
+      try {
+        const sRes = await fetch(sUrl, {
+          headers: {
+            'User-Agent': USER_AGENT,
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (sRes.ok) {
+          const html = await sRes.text();
+          const stateMatch = html.match(/window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\});/);
+          if (stateMatch) {
+            state = JSON.parse(stateMatch[1]);
+            finalShareUrl = sUrl;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (state) {
+      const share = state.pinia?.share || state.share;
+      const shareInfo = share?.shareInfo || state.shareInfo || share;
+      const shareid = shareInfo?.shareid;
+      const uk = shareInfo?.uk;
+      const sign = shareInfo?.sign;
+      const timestamp = shareInfo?.timestamp;
+      const folderTitle =
+        shareInfo?.fileInfo?.server_filename ||
+        (pathParam ? pathParam.split('/').filter(Boolean).pop() : '') ||
+        shareInfo?.title ||
+        'TeraBox Files';
+      const rootThumb = shareInfo?.head_url || '';
+
+      // If a folder directory path is specified or root folder is available, fetch file list
+      const targetDir = pathParam || (shareInfo?.fileInfo?.isdir === '1' ? shareInfo?.fileInfo?.path : '');
+      let fileList = [];
+
+      if (targetDir) {
+        try {
+          const listApiUrl = `https://www.1024tera.com/share/list?app_id=250528&web=1&channel=dubox&clienttype=0&shorturl=${encodeURIComponent(surl)}&root=0&dir=${encodeURIComponent(targetDir)}`;
+          const listRes = await fetch(listApiUrl, {
+            headers: { 'User-Agent': USER_AGENT, Referer: finalShareUrl },
+            signal: AbortSignal.timeout(10000),
+          });
+          if (listRes.ok) {
+            const listData = await listRes.json();
+            if (Array.isArray(listData.list)) {
+              fileList = listData.list;
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (fileList.length === 0 && Array.isArray(share?.shareFiles) && share.shareFiles.length > 0) {
+        fileList = share.shareFiles;
+      }
+      if (fileList.length === 0 && share?.currentFile) {
+        fileList = [share.currentFile];
+      }
+
+      // Filter video files
+      const videoFiles = fileList.filter(
+        f =>
+          f.category === 1 ||
+          String(f.server_filename || '').match(/\.(mp4|mkv|mov|avi|webm|ts|m4v|3gp|flv)$/i)
+      );
+
+      if (videoFiles.length > 0) {
+        const sources = [];
+        for (let i = 0; i < videoFiles.length; i++) {
+          const f = videoFiles[i];
+          const fileName = f.server_filename || `video_${i + 1}.mp4`;
+          const cleanName = fileName.replace(/\.[^.]+$/, '');
+          const sizeStr = formatSize(f.size);
+
+          let mediaUrl = f.dlink || f.download_url || f.direct_link;
+          if (!mediaUrl && shareid && uk && sign && timestamp && f.fs_id) {
+            mediaUrl = `https://www.1024tera.com/share/streaming?app_id=250528&web=1&channel=dubox&clienttype=0&type=M3U8_AUTO_480&shareid=${shareid}&uk=${uk}&sign=${sign}&timestamp=${timestamp}&fid=${f.fs_id}`;
+          }
+
+          if (mediaUrl) {
+            sources.push({
+              id: `tera_${f.fs_id || i}`,
+              url: mediaUrl,
+              quality: cleanName,
+              displayTag: 'VIDEO',
+              label: `${fileName} (${sizeStr || 'HD'})`,
+              format: 'mp4',
+              filename: `${cleanName}.mp4`,
+              height: 480,
+              filesize: f.size || null,
+            });
+          }
+        }
+
+        if (sources.length > 0) {
+          const firstThumb = videoFiles[0].thumbs?.url3 || videoFiles[0].thumbs?.url2 || videoFiles[0].thumbs?.url1 || rootThumb;
+          return await buildStandardResult({
+            title: folderTitle,
+            author: 'TeraBox',
+            thumbnail: firstThumb,
+            platform: 'terabox',
+            sourceUrl: rawUrl,
+            referer: finalShareUrl,
+            sources,
+            customVariants: true,
+          });
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 2. Gateway API Fallback
   const gateways = [
     `https://terabox-dl.qtcloud.workers.dev/api/get-info?shorturl=${encodeURIComponent(surl)}`,
     `https://terabox-api.grayhat.in/api/v1/download?url=${encodeURIComponent(rawUrl)}`,
@@ -2286,41 +2556,6 @@ async function analyzeTerabox(rawUrl) {
       }
     } catch (_) {}
   }
-
-  try {
-    const cleanSurl = surl.replace(/^1/, '');
-    const shareUrl = `https://www.terabox.com/sharing/link?surl=${encodeURIComponent(cleanSurl)}`;
-    const sRes = await fetch(shareUrl, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (sRes.ok) {
-      const html = await sRes.text();
-      const stateMatch = html.match(/window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\});/);
-      if (stateMatch) {
-        const state = JSON.parse(stateMatch[1]);
-        const share = state.pinia?.share || state.share;
-        const fileList = share?.shareFiles || [];
-        const file = fileList[0] || share?.currentFile;
-        if (file && (file.dlink || file.direct_link)) {
-          const directUrl = file.dlink || file.direct_link;
-          const fileName = file.server_filename || `terabox_${surl}.mp4`;
-          return await buildStandardResult({
-            title: fileName.replace(/\.[^.]+$/, ''),
-            author: 'TeraBox',
-            thumbnail: file.thumbs?.url3 || file.thumbs?.url2 || '',
-            platform: 'terabox',
-            sourceUrl: rawUrl,
-            sources: [
-              { url: directUrl, quality: 'Original', format: fileName.split('.').pop() || 'mp4', height: 1080 },
-              { url: directUrl, quality: '1080p', format: 'mp4', height: 1080 },
-              { url: directUrl, quality: '480p', format: 'mp4', height: 480 },
-            ],
-          });
-        }
-      }
-    }
-  } catch (_) {}
 
   const err = new Error('Could not retrieve direct media download link for this TeraBox file. Link may be expired or private.');
   err.code = 'NO_MEDIA_FOUND';
@@ -3224,11 +3459,58 @@ async function analyzeCamwhores(rawUrl) {
     err.status = 404;
     throw err;
   }
-  const cleanUrl = vmatch[1].replace(/\.mp4\/\?[^'"]*/i, '.mp4').replace(/\.mp4\?[^'"]*/i, '.mp4');
+  const rndMatch = html.match(/rnd:\s*['"]([^'"]+)['"]/);
+  const rnd = rndMatch ? rndMatch[1] : '';
+  let getFileUrl = vmatch[1];
+  if (rnd && !getFileUrl.includes('rnd=')) {
+    getFileUrl += (getFileUrl.includes('?') ? '&' : '?') + 'rnd=' + encodeURIComponent(rnd);
+  }
+
   const titleM = html.match(/<title>([^<]+)<\/title>/i);
   const cleanTitle = titleM ? titleM[1].replace(/- CamWhores\.TV/i, '').replace(/- Camwhores/i, '').trim() : 'Camwhores Video';
   const posterM = html.match(/preview_url:\s*['"]([^'"]+)['"]/);
   const poster = posterM ? posterM[1] : '';
+
+  // Probe get_file to resolve 302 upstream CDN location
+  let directUrl = getFileUrl;
+  let upstreamSize = null;
+  try {
+    const gRes = await fetch(getFileUrl, {
+      headers: { 'User-Agent': USER_AGENT, Referer: rawUrl },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(7000),
+    });
+    if (gRes.status === 301 || gRes.status === 302) {
+      const loc = gRes.headers.get('location');
+      if (loc) {
+        if (loc.includes('video_error.mp4')) {
+          const err = new Error('This video has been removed or is no longer available on the CamWhores storage server (host returned 404 Video File Not Found).');
+          err.code = 'VIDEO_DELETED';
+          err.status = 404;
+          throw err;
+        }
+        directUrl = loc;
+        // Probe upstream CDN server
+        const upRes = await fetch(loc, {
+          method: 'HEAD',
+          headers: { 'User-Agent': USER_AGENT, Referer: 'https://www.camwhores.tv/' },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (upRes.status === 404) {
+          const err = new Error('This video has been removed or is no longer available on the CamWhores storage server (host returned 404 Video File Not Found).');
+          err.code = 'VIDEO_DELETED';
+          err.status = 404;
+          throw err;
+        }
+        if (upRes.ok) {
+          const cl = Number(upRes.headers.get('content-length'));
+          if (cl > 0) upstreamSize = cl;
+        }
+      }
+    }
+  } catch (probeErr) {
+    if (probeErr.code === 'VIDEO_DELETED') throw probeErr;
+  }
 
   return await buildStandardResult({
     title: cleanTitle,
@@ -3237,10 +3519,11 @@ async function analyzeCamwhores(rawUrl) {
     thumbnail: poster,
     platform: 'camwhores',
     sourceUrl: rawUrl,
+    referer: 'https://www.camwhores.tv/',
     sources: [
-      { url: cleanUrl, quality: 'Original', format: 'mp4', height: 720 },
-      { url: cleanUrl, quality: '720p', format: 'mp4', height: 720 },
-      { url: cleanUrl, quality: '480p', format: 'mp4', height: 480 },
+      { url: directUrl, quality: 'Original', format: 'mp4', height: 720, ...(upstreamSize ? { filesize: upstreamSize } : {}) },
+      { url: directUrl, quality: '720p', format: 'mp4', height: 720, ...(upstreamSize ? { filesize: upstreamSize } : {}) },
+      { url: directUrl, quality: '480p', format: 'mp4', height: 480 },
     ],
     customVariants: true,
   });
@@ -3383,7 +3666,7 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
         'Accept-Language': 'en-US,en;q=0.9',
       },
       redirect: 'follow',
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(20000),
     });
   } catch (netErr) {
     // If direct fetch has network issue, try yt-dlp before failing
@@ -3463,6 +3746,12 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
   }
 
   const html = await pageRes.text();
+  const titleM = html.match(/<title>([^<]+)<\/title>/i);
+  const ogTitleM = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
+  const ogImageM = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+  const rawPageTitle = (ogTitleM ? ogTitleM[1] : (titleM ? titleM[1] : '')).trim();
+  const cleanTitle = (rawPageTitle || 'Web Video').replace(/[/\\?%*:|"<>]/g, '').trim();
+  const pagePoster = ogImageM ? ogImageM[1].trim() : '';
 
   if (finalUrl.includes('/login') || finalUrl.includes('/signin') || finalUrl.includes('/auth')) {
     const err = new Error('Target website redirected to a login page. Content requires authentication.');
@@ -3557,33 +3846,10 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
             return await analyzeDailymotion(fullIframeUrl);
           }
 
-          const upnerdCode = fullIframeUrl.match(/(?:views|view\?s)=([a-zA-Z0-9_-]+)/i);
-          if (upnerdCode) {
-            try {
-              const codeRes = await fetch(`https://codeview.upnerd.net/${upnerdCode[1]}.json`, {
-                headers: { 'User-Agent': USER_AGENT, Referer: 'https://player.upnerd.net/' },
-                signal: AbortSignal.timeout(6000),
-              });
-              if (codeRes.ok) {
-                const cJson = await codeRes.json();
-                if (cJson && cJson.r2_url) {
-                  return await buildStandardResult({
-                    title: cleanTitle || 'Media Video',
-                    author: 'Inwporn',
-                    duration: '',
-                    thumbnail: cJson.tv_pic ? `https://img.upnerd.net/${cJson.tv_pic}` : '',
-                    platform: 'inwporn',
-                    sourceUrl: targetUrl,
-                    sources: [
-                      { url: cJson.r2_url, quality: 'Original', format: 'm3u8', height: 720 },
-                      { url: cJson.r2_url, quality: '720p', format: 'm3u8', height: 720 },
-                      { url: cJson.r2_url, quality: '480p', format: 'm3u8', height: 480 },
-                    ],
-                    customVariants: true,
-                  });
-                }
-              }
-            } catch (_) {}
+          const inwCodeMatch = fullIframeUrl.match(/(?:views|view\?s|view\.html\?s)=([a-zA-Z0-9_-]+)/i);
+          if (inwCodeMatch) {
+            const inwRes = await resolveInwpornCode(inwCodeMatch[1], cleanTitle, pagePoster, targetUrl);
+            if (inwRes) return inwRes;
           }
 
           const lumiereMatch = fullIframeUrl.match(/lumierecore\.com\/([a-f0-9-]{36})/i);
@@ -3615,20 +3881,60 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
             } catch (_) {}
           }
 
+          const luluMatch = fullIframeUrl.match(/(?:luluvdo|lulustream)\.com\/e\/([a-zA-Z0-9_-]+)/i);
+          if (luluMatch) {
+            try {
+              const luluRes = await fetch(fullIframeUrl, {
+                headers: { 'User-Agent': USER_AGENT, Referer: finalUrl },
+                signal: AbortSignal.timeout(10000),
+              });
+              if (luluRes.ok) {
+                const luluHtml = await luluRes.text();
+                const pMatch = luluHtml.match(/eval\(function\(p,a,c,k,e,d\)[\s\S]*?\.split\(['"]\|['"]\)\)\)/);
+                if (pMatch) {
+                  const unpacked = unpackDeanEdwardsScript(pMatch[0]);
+                  const m3u8Match = unpacked.match(/https?:\/\/[^\s"'\\'<>]+\.m3u8[^\s"'\\'<>]*/i);
+                  const posterMatch = unpacked.match(/poster:\s*['"]([^'"]+)['"]/i) || luluHtml.match(/poster:\s*['"]([^'"]+)['"]/i);
+                  if (m3u8Match) {
+                    const luluM3u8 = m3u8Match[0];
+                    const luluPoster = posterMatch ? posterMatch[1] : pagePoster;
+                    return await buildStandardResult({
+                      title: cleanTitle || 'Video',
+                      author: new URL(finalUrl).hostname.replace(/^www\./, ''),
+                      duration: '',
+                      thumbnail: luluPoster,
+                      platform: 'lulustream',
+                      sourceUrl: finalUrl,
+                      referer: fullIframeUrl,
+                      sources: [
+                        { url: luluM3u8, quality: '720p', label: '720p (High Definition)', format: 'mp4', height: 720 },
+                        { url: luluM3u8, quality: '480p', label: '480p (Standard Definition)', format: 'mp4', height: 480 },
+                      ],
+                      customVariants: true,
+                    });
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+
           const cyberMatch = fullIframeUrl.match(/cyberlumina\.com\/player\/([a-f0-9-]{36})/i);
           if (cyberMatch) {
             try {
               const uuid = cyberMatch[1];
-              const mUrl = `https://cyberlumina.com/master/${uuid}`;
+              const m720 = `https://cyberlumina.com/media/${uuid}/files/playlist-1100-1.m3u8`;
+              const m360 = `https://cyberlumina.com/media/${uuid}/files/playlist-600-0.m3u8`;
               return await buildStandardResult({
                 title: cleanTitle || 'OnlyFans Video',
-                author: 'OnlyFans',
+                author: new URL(finalUrl).hostname.replace(/^www\./, ''),
                 duration: '',
-                thumbnail: '',
+                thumbnail: pagePoster || `https://ckthislk78.online/${uuid}/thumb/thumb.jpg`,
                 platform: 'cyberlumina',
-                sourceUrl: targetUrl,
+                sourceUrl: finalUrl,
+                referer: fullIframeUrl,
                 sources: [
-                  { url: mUrl, quality: 'HLS', format: 'm3u8', height: 720 }
+                  { url: m720, quality: '720p', label: '720p (High Definition)', format: 'mp4', height: 720 },
+                  { url: m360, quality: '360p', label: '360p (Standard Definition)', format: 'mp4', height: 360 },
                 ],
                 customVariants: true,
               });
@@ -3641,6 +3947,15 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
           });
           if (subRes.ok) {
             const subHtml = await subRes.text();
+            const nestedIframeMatch = subHtml.match(/<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/i);
+            if (nestedIframeMatch) {
+              const nestedUrl = new URL(nestedIframeMatch[1], fullIframeUrl).toString();
+              const nestedCodeMatch = nestedUrl.match(/(?:views|view\?s|view\.html\?s)=([a-zA-Z0-9_-]+)/i);
+              if (nestedCodeMatch) {
+                const resNested = await resolveInwpornCode(nestedCodeMatch[1], cleanTitle, pagePoster, targetUrl);
+                if (resNested) return resNested;
+              }
+            }
             if (isGenuineJwPlayerHtml(subHtml, fullIframeUrl)) {
               const jwSub = await extractJwPlayerFromHtml(subHtml, fullIframeUrl, { fetchIframes: false });
               if (jwSub && jwSub.sources && jwSub.sources.length > 0) {
@@ -3777,6 +4092,7 @@ module.exports = {
   isPornhubUrl,
   isPimpbunnyUrl,
   isPinayflixUrl,
+  isInwpornUrl,
   isVkUrl,
   isCamwhoresUrl,
   isSlicedriveUrl,

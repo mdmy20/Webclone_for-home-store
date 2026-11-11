@@ -1576,6 +1576,43 @@
     }
   }
 
+  async function shareVideoToPhotos(downloadUrl, filename, triggerBtn) {
+    const origHtml = triggerBtn.innerHTML;
+    triggerBtn.disabled = true;
+    triggerBtn.innerHTML = `<span class="spin">⏳</span> Preparing...`;
+    try {
+      const res = await fetch(downloadUrl);
+      if (!res.ok) throw new Error('Failed to retrieve video stream');
+      const blob = await res.blob();
+      const cleanName = (filename || 'video.mp4').replace(/\.(m3u8|mpd)$/i, '.mp4');
+      const file = new File([blob], cleanName, { type: 'video/mp4' });
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: cleanName,
+        });
+        triggerBtn.innerHTML = `✓ Shared`;
+      } else if (navigator.share) {
+        await navigator.share({
+          title: cleanName,
+          url: window.location.origin + downloadUrl,
+        });
+      } else {
+        alert("iPhone / iPad Photos Tip:\n1. Tap 'Download' to save the video file.\n2. In Safari Downloads, tap the video.\n3. Tap Share icon -> 'Save Video' to add directly to your Photos library.");
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        alert("iPhone / iPad Photos Tip:\n1. Tap 'Download' to save the video file.\n2. In Safari Downloads, tap the video.\n3. Tap Share icon -> 'Save Video' to add directly to your Photos library.");
+      }
+    } finally {
+      setTimeout(() => {
+        triggerBtn.disabled = false;
+        triggerBtn.innerHTML = origHtml;
+      }, 3000);
+    }
+  }
+
   function renderFetchMediaResults(data) {
     if (!els.fetchResultsWrap) return;
     els.fetchResultsWrap.classList.remove('hidden');
@@ -1604,7 +1641,7 @@
 
       items.forEach(item => {
         const row = document.createElement('div');
-        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px 16px;gap:12px;';
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px 16px;gap:12px;flex-wrap:wrap;';
 
         const left = document.createElement('div');
         left.style.cssText = 'display:flex;align-items:center;gap:12px;min-width:0;flex:1;';
@@ -1645,7 +1682,7 @@
           const sep = document.createElement('span');
           sep.textContent = '•';
           const hlsSpan = document.createElement('span');
-          hlsSpan.textContent = 'HLS / Remux to MP4';
+          hlsSpan.textContent = 'Remux to MP4';
           meta.appendChild(sep);
           meta.appendChild(hlsSpan);
         }
@@ -1653,10 +1690,15 @@
         left.appendChild(info);
         row.appendChild(left);
 
+        const actions = document.createElement('div');
+        actions.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
+
+        const dlUrl = `/api/fetch-media/download?url=${encodeURIComponent(item.url)}&referer=${encodeURIComponent(data.pageUrl)}&filename=${encodeURIComponent(item.filename)}`;
+
         const dlBtn = document.createElement('button');
         dlBtn.type = 'button';
         dlBtn.className = 'btn-primary';
-        dlBtn.style.cssText = 'padding:6px 14px;font-size:0.82rem;border-radius:8px;white-space:nowrap;';
+        dlBtn.style.cssText = 'padding:6px 14px;font-size:0.82rem;border-radius:8px;white-space:nowrap;cursor:pointer;';
         dlBtn.textContent = isHls ? 'Download (MP4)' : 'Download';
 
         dlBtn.addEventListener('click', async () => {
@@ -1664,7 +1706,6 @@
           const origText = dlBtn.textContent;
           dlBtn.textContent = 'Downloading...';
           try {
-            const dlUrl = `/api/fetch-media/download?url=${encodeURIComponent(item.url)}&referer=${encodeURIComponent(data.pageUrl)}&filename=${encodeURIComponent(item.filename)}`;
             const link = document.createElement('a');
             link.href = dlUrl;
             link.download = item.filename;
@@ -1681,9 +1722,34 @@
           }
         });
 
-        row.appendChild(dlBtn);
+        const shareBtn = document.createElement('button');
+        shareBtn.type = 'button';
+        shareBtn.className = 'btn-secondary';
+        shareBtn.style.cssText = 'padding:6px 10px;font-size:0.82rem;border-radius:8px;white-space:nowrap;background:rgba(236,72,153,0.12);border:1px solid rgba(236,72,153,0.35);color:#f472b6;cursor:pointer;';
+        shareBtn.title = 'Save to Photos (iOS) or Share Video';
+        shareBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg> Photos`;
+
+        shareBtn.addEventListener('click', () => {
+          shareVideoToPhotos(dlUrl, item.filename, shareBtn);
+        });
+
+        actions.appendChild(dlBtn);
+        actions.appendChild(shareBtn);
+        row.appendChild(actions);
         els.fetchMediaList.appendChild(row);
       });
+
+      const iosGuide = document.createElement('div');
+      iosGuide.style.cssText = 'margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); font-size: 0.78rem; color: #cbd5e1;';
+      iosGuide.innerHTML = `
+        <div style="display: flex; align-items: flex-start; gap: 6px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" style="flex-shrink:0;margin-top:1px;"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <div>
+            <strong style="color: #93c5fd;">iOS Photos Tip:</strong> Tap <strong style="color:#fff;">Photos</strong> to open the iOS Share Sheet and choose <em style="color:#93c5fd;">"Save Video"</em>, or tap <strong style="color:#fff;">Download</strong> and open in Safari Downloads ➔ Share ➔ <em style="color:#93c5fd;">"Save Video"</em>.
+          </div>
+        </div>
+      `;
+      els.fetchMediaList.appendChild(iosGuide);
     }
   }
 
@@ -2810,8 +2876,8 @@
           ? 'https://vk.com/'
           : (sourceUrl.includes('camwhores') || (v.url && v.url.includes('camwhores')))
           ? 'https://www.camwhores.tv/'
-          : (sourceUrl.includes('inwporn') || (v.url && v.url.includes('upnerd.net')))
-          ? 'https://player.upnerd.net/'
+          : (sourceUrl.includes('inwporn') || (v.url && (v.url.includes('upnerd.net') || v.url.includes('cdndlap'))))
+          ? (v.url && v.url.includes('cdndlap') ? 'https://player.cdndlap.com/' : 'https://player.upnerd.net/')
           : (sourceUrl.includes('lumierecore') || (v.url && (v.url.includes('lumierecore') || v.url.includes('nexorvantasa'))))
           ? 'https://lumierecore.com/'
           : (sourceUrl.includes('cyberlumina') || (v.url && v.url.includes('cyberlumina')))
@@ -2826,6 +2892,19 @@
         if (!/\.[a-zA-Z0-9]{3,4}$/.test(outName)) outName += '.mp4';
 
         const dlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(outName)}&referer=${encodeURIComponent(effectiveRef)}`;
+
+        const actionsWrap = document.createElement('div');
+        actionsWrap.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
+
+        const dlBtn = document.createElement('a');
+        dlBtn.className = 'btn-primary';
+        dlBtn.style.padding = '8px 16px';
+        dlBtn.style.fontSize = '0.85rem';
+        dlBtn.style.textDecoration = 'none';
+        dlBtn.style.display = 'inline-flex';
+        dlBtn.style.alignItems = 'center';
+        dlBtn.style.gap = '6px';
+        dlBtn.style.cursor = 'pointer';
         dlBtn.href = dlUrl;
         dlBtn.setAttribute('download', outName);
         dlBtn.setAttribute('target', '_blank');
@@ -2839,10 +2918,40 @@
           setTimeout(() => { dlBtn.innerHTML = orig; }, 4000);
         });
 
+        const shareBtn = document.createElement('button');
+        shareBtn.type = 'button';
+        shareBtn.className = 'btn-secondary';
+        shareBtn.style.cssText = 'padding:8px 12px;font-size:0.85rem;border-radius:8px;white-space:nowrap;background:rgba(236,72,153,0.12);border:1px solid rgba(236,72,153,0.35);color:#f472b6;cursor:pointer;display:inline-flex;align-items:center;gap:6px;';
+        shareBtn.title = 'Save to Photos (iOS) or Share Video';
+        shareBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg> Save to Photos`;
+
+        shareBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          shareVideoToPhotos(dlUrl, outName, shareBtn);
+        });
+
+        actionsWrap.appendChild(dlBtn);
+        actionsWrap.appendChild(shareBtn);
+
         itemEl.appendChild(infoLeft);
-        itemEl.appendChild(dlBtn);
+        itemEl.appendChild(actionsWrap);
         els.fetchVariantsContainer.appendChild(itemEl);
       }
+
+      const iosGuide = document.createElement('div');
+      iosGuide.style.cssText = 'margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); font-size: 0.8rem; color: #cbd5e1; line-height: 1.45;';
+      iosGuide.innerHTML = `
+        <div style="display: flex; align-items: flex-start; gap: 8px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <div>
+            <strong style="color: #93c5fd;">iPhone / iPad Save to Photos:</strong>
+            Tap <strong style="color:#fff;">Save to Photos</strong> to open the native iOS Share Sheet and choose <em style="color:#93c5fd;">"Save Video"</em>, or tap <strong style="color:#fff;">Download</strong> ➔ open the file in Safari Downloads ➔ tap Share ➔ <em style="color:#93c5fd;">"Save Video"</em>.
+          </div>
+        </div>
+      `;
+      els.fetchVariantsContainer.appendChild(iosGuide);
+    }
     }
 
     els.fetchResultCard.classList.remove('hidden');

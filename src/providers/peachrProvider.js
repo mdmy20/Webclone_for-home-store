@@ -148,7 +148,7 @@ async function analyzePeachr(rawUrl) {
         const sJson = await shortsRes.json();
         if (Array.isArray(sJson.items) && sJson.items.length > 0) {
           const rawPid = targetId.replace(/^ph/, '');
-          item = sJson.items.find(it => it.id === targetId || it.pid === rawPid) || sJson.items[0];
+          item = sJson.items.find(it => it.id === targetId || it.pid === rawPid) || null;
         }
       }
     } catch (err) {
@@ -218,17 +218,20 @@ async function analyzePeachr(rawUrl) {
     }
 
     return {
-      title: photoFinalTitle,
-      rawTitle: photoTitle,
-      author: photoAuthor,
-      duration: '',
-      thumbnail: thumbImg,
-      proxiedThumb,
-      previewUrl: mainImg,
-      platform: 'peachr',
-      mediaType: 'image',
-      sourceUrl: rawUrl,
-      variants,
+      status: 'success',
+      data: {
+        title: photoFinalTitle,
+        rawTitle: photoTitle,
+        author: photoAuthor,
+        duration: '',
+        thumbnail: thumbImg,
+        proxiedThumb,
+        previewUrl: mainImg,
+        platform: 'peachr',
+        mediaType: 'image',
+        sourceUrl: rawUrl,
+        variants,
+      },
     };
   }
 
