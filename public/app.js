@@ -2972,6 +2972,9 @@
       try {
         els.fetchResultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       } catch (_) {}
+    }, 60);
+  }
+
   // =========================================================================
   // TERAPIKPAK DOWNLOADER MODULE (Dedicated PikPak & TeraBox Integration)
   // =========================================================================

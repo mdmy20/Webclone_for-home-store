@@ -82,6 +82,16 @@ test('TerapikPak Provider: URL Detection & Share Parser Suite', async (t) => {
     assert.ok(appJs.includes('Save to Photos') || appJs.includes('saveToPhotos'), 'Save to Photos logic must be present');
   });
 
+  await t.test('Client-side JavaScript syntax & form submit integrity', () => {
+    const vm = require('node:vm');
+    const appJs = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
+    assert.doesNotThrow(() => {
+      new vm.Script(appJs);
+    }, 'public/app.js must compile cleanly with 0 syntax errors');
+    assert.match(appJs, /handleTpSubmit/);
+    assert.match(appJs, /initTerapikPakEvents/);
+  });
+
   await t.test('Live PikPak browse integration test', async () => {
     const testUrl = 'https://mypikpak.com/s/VOCrc2y4aoxV42Fv5FU3a-Yto1/VO9ongNMumsbuzvdmXNcZWD1o1/AB3FHQfWtbUK3odJZfysQUN9o2_VP1';
     const result = await provider.browsePikPak({ url: testUrl });
