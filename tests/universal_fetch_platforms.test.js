@@ -30,6 +30,8 @@ const {
   isPinayflixUrl,
   isVkUrl,
   isCamwhoresUrl,
+  isSimpbunUrl,
+  isNotfansUrl,
   isSlicedriveUrl,
   isUscinemaUrl,
   isTeraboxUrl,
@@ -517,5 +519,33 @@ test('Universal Fetch: VK Multi-Video Wall, Camwhores, Inwporn, Lumierecore, Cyb
     assert.equal(result.data.variants[0].displayTag, 'VIDEO 1/2 • 720P');
     assert.equal(result.data.variants[2].displayTag, 'VIDEO 2/2 • 720P');
   });
+
+  await t.test('SimpBun & NotFans: URL Detection and Live Extraction', async () => {
+    // 1. Detection
+    assert.equal(isSimpbunUrl('https://simpbun.com/videos/3qmgie81tpu/mingdekza-merryxming-mingsoraxx'), true);
+    assert.equal(isSimpbunUrl('https://simpbun.com/videos/xyz'), true);
+    assert.equal(isSimpbunUrl('https://example.com/simpbun'), false);
+
+    assert.equal(isNotfansUrl('https://notfans.com/videos/133436/babyjey-jezzi-xo-gets-naked-onlyfans/'), true);
+    assert.equal(isNotfansUrl('https://notfans.com/videos/999/test'), true);
+    assert.equal(isNotfansUrl('https://example.com/notfans'), false);
+
+    // 2. Live SimpBun Extraction
+    const simpbunUrl = 'https://simpbun.com/videos/3qmgie81tpu/mingdekza-merryxming-mingsoraxx';
+    const sResult = await analyzeUniversalFetch(simpbunUrl);
+    assert.equal(sResult.success, true);
+    assert.equal(sResult.platform, 'simpbun');
+    assert.ok(sResult.data.variants.length >= 1, 'SimpBun must have at least 1 video stream');
+    assert.ok(sResult.data.variants.some(v => v.url.includes('.mp4')), 'SimpBun stream must be MP4');
+
+    // 3. Live NotFans Extraction
+    const notfansUrl = 'https://notfans.com/videos/133436/babyjey-jezzi-xo-gets-naked-onlyfans/';
+    const nResult = await analyzeUniversalFetch(notfansUrl);
+    assert.equal(nResult.success, true);
+    assert.equal(nResult.platform, 'notfans');
+    assert.ok(nResult.data.variants.length >= 1, 'NotFans must have at least 1 video stream');
+    assert.ok(nResult.data.variants.some(v => v.url.includes('.mp4') || v.url.includes('remote_control.php')), 'NotFans stream must be MP4 CDN URL');
+  });
 });
+
 

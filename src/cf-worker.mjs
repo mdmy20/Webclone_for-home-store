@@ -7060,6 +7060,24 @@ function isCamwhoresUrl(rawUrl) {
   }
 }
 
+function isSimpbunUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return h.includes('simpbun.com');
+  } catch (_) {
+    return false;
+  }
+}
+
+function isNotfansUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return h.includes('notfans.com');
+  } catch (_) {
+    return false;
+  }
+}
+
 function findFirstPostUrl(html, baseUrl) {
   try {
     const b = baseUrl.replace(/\/+$/, '');
@@ -7322,12 +7340,155 @@ async function handleCamwhoresAnalyze(rawUrl) {
   }
 }
 
+async function handleSimpbunAnalyze(rawUrl) {
+  try {
+    const pageRes = await fetch(rawUrl, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        Referer: rawUrl,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+    });
+    if (!pageRes.ok) {
+      return errorResponse(pageRes.status, 'ACCESS_ERROR', 'Cannot load SimpBun page', `Status: ${pageRes.status}`);
+    }
+    const html = await pageRes.text();
+
+    const titleM = html.match(/<div class="wrapped-title">(?:<span[^>]*>[^<]*<\/span>\s*)?([^<]+)<\/div>/i) ||
+                   html.match(/<h1[^>]*>(?:<span>)?(?:\[[^\]]*\]\s*)?([^<]+)(?:<\/span>)?<\/h1>/i) ||
+                   html.match(/<title>([^<]+)<\/title>/i);
+    const cleanTitle = titleM ? titleM[1].replace(/-\s*SimpBun.*$/i, '').trim() : 'SimpBun Video';
+
+    const posterM = html.match(/poster=["']([^"']+)["']/i) ||
+                    html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+    const poster = posterM ? posterM[1] : '';
+
+    const sources = [];
+    const playerBlock = html.match(/<video[^>]*class=["'][^"']*v-player[^"']*["'][^>]*>([\s\S]*?)<\/video>/i);
+    if (playerBlock) {
+      const smatches = [...playerBlock[1].matchAll(/<source[^>]+src=["']([^"']+)["'][^>]*>/gi)];
+      for (const sm of smatches) {
+        const tag = sm[0];
+        const src = sm[1];
+        const sizeM = tag.match(/size=["']([^"']+)["']/i) || tag.match(/quality=["']([^"']+)["']/i);
+        const qStr = sizeM ? `${sizeM[1]}p` : 'MP4';
+        const h = sizeM ? parseInt(sizeM[1], 10) : 720;
+        if (!sources.some(s => s.url === src)) {
+          sources.push({
+            url: src,
+            quality: qStr,
+            format: 'mp4',
+            height: h,
+          });
+        }
+      }
+    }
+
+    if (sources.length === 0) {
+      const genericSources = [...html.matchAll(/<source[^>]+src=["']([^"']+\.mp4[^"']*)["'][^>]*>/gi)];
+      for (const sm of genericSources) {
+        const src = sm[1];
+        if (!sources.some(s => s.url === src)) {
+          sources.push({ url: src, quality: 'Original', format: 'mp4', height: 720 });
+        }
+      }
+    }
+
+    if (sources.length === 0) {
+      return errorResponse(404, 'NO_MEDIA_FOUND', 'No video found', 'No playable video stream found on this SimpBun page.');
+    }
+
+    return buildStandardFetchResult({
+      title: cleanTitle,
+      author: 'SimpBun',
+      duration: '',
+      thumbnail: poster,
+      platform: 'simpbun',
+      sourceUrl: rawUrl,
+      referer: 'https://simpbun.com/',
+      sources,
+      customVariants: true,
+    });
+  } catch (err) {
+    return errorResponse(502, 'NETWORK_ERROR', 'Network error', err.message);
+  }
+}
+
+async function handleNotfansAnalyze(rawUrl) {
+  try {
+    const pageRes = await fetch(rawUrl, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        Referer: rawUrl,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+    });
+    if (!pageRes.ok) {
+      return errorResponse(pageRes.status, 'ACCESS_ERROR', 'Cannot load NotFans page', `Status: ${pageRes.status}`);
+    }
+    const html = await pageRes.text();
+
+    const titleM = html.match(/<div class="headline">\s*<h1[^>]*>([\s\S]*?)<\/h1>/i) ||
+                   html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
+                   html.match(/<title>([^<]+)<\/title>/i);
+    const cleanTitle = titleM ? titleM[1].replace(/<[^>]+>/g, '').replace(/\s*-\s*NotFans.*$/i, '').trim() : 'NotFans Video';
+
+    const posterM = html.match(/preview_url:\s*["']([^"']+)["']/i) ||
+                    html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+    const poster = posterM ? posterM[1] : '';
+
+    const vmatch = html.match(/video_url:\s*["']([^"']+)["']/i);
+    if (!vmatch) {
+      return errorResponse(404, 'NO_MEDIA_FOUND', 'No video found', 'Video stream URL not found on NotFans page.');
+    }
+    const getFileUrl = vmatch[1];
+
+    let directUrl = getFileUrl;
+    try {
+      const gRes = await fetch(getFileUrl, {
+        headers: { 'User-Agent': BROWSER_UA, Referer: 'https://notfans.com/' },
+        redirect: 'manual',
+      });
+      if (gRes.status === 301 || gRes.status === 302) {
+        const loc = gRes.headers.get('location');
+        if (loc) directUrl = loc;
+      }
+    } catch (_) {}
+
+    return buildStandardFetchResult({
+      title: cleanTitle,
+      author: 'NotFans',
+      duration: '',
+      thumbnail: poster,
+      platform: 'notfans',
+      sourceUrl: rawUrl,
+      referer: 'https://notfans.com/',
+      sources: [
+        { url: directUrl, quality: 'Original', format: 'mp4', height: 1080 },
+        { url: directUrl, quality: '720p', format: 'mp4', height: 720 },
+        { url: directUrl, quality: '480p', format: 'mp4', height: 480 },
+      ],
+      customVariants: true,
+    });
+  } catch (err) {
+    return errorResponse(502, 'NETWORK_ERROR', 'Network error', err.message);
+  }
+}
+
 async function handleUniversalFetchAnalyze(rawUrl) {
   let u = null;
   try {
     u = new URL(rawUrl);
   } catch (_) {
     return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Please enter a valid URL.');
+  }
+
+  if (isSimpbunUrl(rawUrl)) {
+    return await handleSimpbunAnalyze(rawUrl);
+  }
+
+  if (isNotfansUrl(rawUrl)) {
+    return await handleNotfansAnalyze(rawUrl);
   }
 
   if (isVkUrl(rawUrl)) {
@@ -9247,6 +9408,12 @@ export default {
           upstreamReferer = 'https://abplayer.xyz/';
         } else if (uParam.includes('cacheatdrive.cc')) {
           upstreamReferer = 'https://pinayflix.lu/';
+        } else if (uParam.includes('simpbun.com') || uParam.includes('erocdn.co') || originalRefererParam.includes('simpbun.com')) {
+          upstreamReferer = 'https://simpbun.com/';
+        } else if (uParam.includes('notfans.com') || originalRefererParam.includes('notfans.com')) {
+          upstreamReferer = 'https://notfans.com/';
+        } else if (uParam.includes('canarycdn.lol')) {
+          upstreamReferer = '';
         } else if (!upstreamReferer) {
           try {
             const mHost = new URL(uParam).hostname.toLowerCase();
@@ -9549,6 +9716,12 @@ export default {
           upstreamReferer = 'https://abplayer.xyz/';
         } else if (uParam.includes('cacheatdrive.cc')) {
           upstreamReferer = 'https://pinayflix.lu/';
+        } else if (uParam.includes('simpbun.com') || uParam.includes('erocdn.co') || originalRefererParam.includes('simpbun.com')) {
+          upstreamReferer = 'https://simpbun.com/';
+        } else if (uParam.includes('notfans.com') || originalRefererParam.includes('notfans.com')) {
+          upstreamReferer = 'https://notfans.com/';
+        } else if (uParam.includes('canarycdn.lol')) {
+          upstreamReferer = '';
         } else if (!upstreamReferer) {
           try {
             const mHost = new URL(uParam).hostname.toLowerCase();

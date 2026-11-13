@@ -1633,6 +1633,12 @@ function createAppServer(options = {}) {
           refererUrl = 'https://abplayer.xyz/';
         } else if (mediaUrl.includes('cacheatdrive.cc')) {
           refererUrl = 'https://pinayflix.lu/';
+        } else if (mediaUrl.includes('simpbun.com') || mediaUrl.includes('erocdn.co') || originalRefererParam.includes('simpbun.com')) {
+          refererUrl = 'https://simpbun.com/';
+        } else if (mediaUrl.includes('notfans.com') || originalRefererParam.includes('notfans.com')) {
+          refererUrl = 'https://notfans.com/';
+        } else if (mediaUrl.includes('canarycdn.lol')) {
+          refererUrl = '';
         } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;
@@ -1760,6 +1766,12 @@ function createAppServer(options = {}) {
           refererUrl = 'https://abplayer.xyz/';
         } else if (mediaUrl.includes('cacheatdrive.cc')) {
           refererUrl = 'https://pinayflix.lu/';
+        } else if (mediaUrl.includes('simpbun.com') || mediaUrl.includes('erocdn.co') || originalRefererParam.includes('simpbun.com')) {
+          refererUrl = 'https://simpbun.com/';
+        } else if (mediaUrl.includes('notfans.com') || originalRefererParam.includes('notfans.com')) {
+          refererUrl = 'https://notfans.com/';
+        } else if (mediaUrl.includes('canarycdn.lol')) {
+          refererUrl = '';
         } else if (!refererUrl) {
           try {
             const mHost = new URL(mediaUrl).hostname;

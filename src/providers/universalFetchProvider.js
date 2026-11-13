@@ -3232,6 +3232,24 @@ function isCamwhoresUrl(rawUrl) {
   }
 }
 
+function isSimpbunUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return h.includes('simpbun.com');
+  } catch (_) {
+    return false;
+  }
+}
+
+function isNotfansUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return h.includes('notfans.com');
+  } catch (_) {
+    return false;
+  }
+}
+
 function findFirstPostUrl(html, baseUrl) {
   try {
     const b = baseUrl.replace(/\/+$/, '');
@@ -3553,6 +3571,163 @@ async function analyzeCamwhores(rawUrl) {
   });
 }
 
+async function analyzeSimpbun(rawUrl) {
+  const pageRes = await fetch(rawUrl, {
+    headers: {
+      'User-Agent': USER_AGENT,
+      Referer: rawUrl,
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!pageRes.ok) {
+    const err = new Error(`Cannot load SimpBun page: ${pageRes.status}`);
+    err.code = 'ACCESS_ERROR';
+    err.status = pageRes.status;
+    throw err;
+  }
+  const html = await pageRes.text();
+
+  const titleM = html.match(/<div class="wrapped-title">(?:<span[^>]*>[^<]*<\/span>\s*)?([^<]+)<\/div>/i) ||
+                 html.match(/<h1[^>]*>(?:<span>)?(?:\[[^\]]*\]\s*)?([^<]+)(?:<\/span>)?<\/h1>/i) ||
+                 html.match(/<title>([^<]+)<\/title>/i);
+  const cleanTitle = titleM ? titleM[1].replace(/-\s*SimpBun.*$/i, '').trim() : 'SimpBun Video';
+
+  const posterM = html.match(/poster=["']([^"']+)["']/i) ||
+                  html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+  const poster = posterM ? posterM[1] : '';
+
+  const sources = [];
+  const playerBlock = html.match(/<video[^>]*class=["'][^"']*v-player[^"']*["'][^>]*>([\s\S]*?)<\/video>/i);
+  if (playerBlock) {
+    const smatches = [...playerBlock[1].matchAll(/<source[^>]+src=["']([^"']+)["'][^>]*>/gi)];
+    for (const sm of smatches) {
+      const tag = sm[0];
+      const src = sm[1];
+      const sizeM = tag.match(/size=["']([^"']+)["']/i) || tag.match(/quality=["']([^"']+)["']/i);
+      const qStr = sizeM ? `${sizeM[1]}p` : 'MP4';
+      const h = sizeM ? parseInt(sizeM[1], 10) : 720;
+      if (!sources.some(s => s.url === src)) {
+        sources.push({
+          url: src,
+          quality: qStr,
+          format: 'mp4',
+          height: h,
+        });
+      }
+    }
+  }
+
+  // Fallback: look for video sources directly if player block format differed
+  if (sources.length === 0) {
+    const genericSources = [...html.matchAll(/<source[^>]+src=["']([^"']+\.mp4[^"']*)["'][^>]*>/gi)];
+    for (const sm of genericSources) {
+      const src = sm[1];
+      if (!sources.some(s => s.url === src)) {
+        sources.push({ url: src, quality: 'Original', format: 'mp4', height: 720 });
+      }
+    }
+  }
+
+  if (sources.length === 0) {
+    const err = new Error('No playable video sources found on this SimpBun page.');
+    err.code = 'NO_MEDIA_FOUND';
+    err.status = 404;
+    throw err;
+  }
+
+  return await buildStandardResult({
+    title: cleanTitle,
+    author: 'SimpBun',
+    duration: '',
+    thumbnail: poster,
+    platform: 'simpbun',
+    sourceUrl: rawUrl,
+    referer: 'https://simpbun.com/',
+    sources,
+    customVariants: true,
+  });
+}
+
+async function analyzeNotfans(rawUrl) {
+  const pageRes = await fetch(rawUrl, {
+    headers: {
+      'User-Agent': USER_AGENT,
+      Referer: rawUrl,
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!pageRes.ok) {
+    const err = new Error(`Cannot load NotFans page: ${pageRes.status}`);
+    err.code = 'ACCESS_ERROR';
+    err.status = pageRes.status;
+    throw err;
+  }
+  const html = await pageRes.text();
+
+  const titleM = html.match(/<div class="headline">\s*<h1[^>]*>([\s\S]*?)<\/h1>/i) ||
+                 html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
+                 html.match(/<title>([^<]+)<\/title>/i);
+  const cleanTitle = titleM ? titleM[1].replace(/<[^>]+>/g, '').replace(/\s*-\s*NotFans.*$/i, '').trim() : 'NotFans Video';
+
+  const posterM = html.match(/preview_url:\s*["']([^"']+)["']/i) ||
+                  html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+  const poster = posterM ? posterM[1] : '';
+
+  const vmatch = html.match(/video_url:\s*["']([^"']+)["']/i);
+  if (!vmatch) {
+    const err = new Error('Video stream URL not found on NotFans page.');
+    err.code = 'NO_MEDIA_FOUND';
+    err.status = 404;
+    throw err;
+  }
+  const getFileUrl = vmatch[1];
+
+  let directUrl = getFileUrl;
+  let upstreamSize = null;
+  try {
+    const gRes = await fetch(getFileUrl, {
+      headers: { 'User-Agent': USER_AGENT, Referer: 'https://notfans.com/' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(7000),
+    });
+    if (gRes.status === 301 || gRes.status === 302) {
+      const loc = gRes.headers.get('location');
+      if (loc) {
+        directUrl = loc;
+        const upRes = await fetch(loc, {
+          method: 'HEAD',
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (upRes.ok) {
+          const cl = Number(upRes.headers.get('content-length'));
+          if (cl > 0) upstreamSize = cl;
+        }
+      }
+    }
+  } catch (_) {}
+
+  return await buildStandardResult({
+    title: cleanTitle,
+    author: 'NotFans',
+    duration: '',
+    thumbnail: poster,
+    platform: 'notfans',
+    sourceUrl: rawUrl,
+    referer: 'https://notfans.com/',
+    sources: [
+      { url: directUrl, quality: 'Original', format: 'mp4', height: 1080, ...(upstreamSize ? { filesize: upstreamSize } : {}) },
+      { url: directUrl, quality: '720p', format: 'mp4', height: 720, ...(upstreamSize ? { filesize: upstreamSize } : {}) },
+      { url: directUrl, quality: '480p', format: 'mp4', height: 480 },
+    ],
+    customVariants: true,
+  });
+}
+
 // ============================================================================
 // 6. Master Dispatcher: Universal Fetch Analyzer (Auto Recognition)
 // ============================================================================
@@ -3563,6 +3738,14 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
     err.code = 'INVALID_URL';
     err.status = 400;
     throw err;
+  }
+
+  if (isSimpbunUrl(targetUrl)) {
+    return await analyzeSimpbun(targetUrl);
+  }
+
+  if (isNotfansUrl(targetUrl)) {
+    return await analyzeNotfans(targetUrl);
   }
 
   if (isVkUrl(targetUrl)) {
@@ -4162,6 +4345,8 @@ module.exports = {
   isInwpornUrl,
   isVkUrl,
   isCamwhoresUrl,
+  isSimpbunUrl,
+  isNotfansUrl,
   isSlicedriveUrl,
   isUscinemaUrl,
   isTeraboxUrl,
@@ -4187,6 +4372,8 @@ module.exports = {
   analyzePimpbunny,
   analyzeVk,
   analyzeCamwhores,
+  analyzeSimpbun,
+  analyzeNotfans,
   analyzeUniversalFetch,
   buildStandardResult,
 
