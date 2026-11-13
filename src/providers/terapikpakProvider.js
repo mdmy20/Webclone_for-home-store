@@ -255,12 +255,17 @@ async function browsePikPak({ url, shareId, parentId = '', pageToken = '', pwd =
   shareTitle = shareData.share_title || 'PikPak Shared Folder';
   passCodeToken = shareData.pass_code_token || '';
 
+  const allRootFiles = shareData.files || [];
+  const defaultFolderId = (allRootFiles.length === 1 && allRootFiles[0].kind === 'drive#folder')
+    ? allRootFiles[0].id
+    : '';
+
   // If root contains a single folder and no subfolder requested, open it
-  if (shareData.files && shareData.files.length === 1 && shareData.files[0].kind === 'drive#folder') {
-    if (!parentId) parentId = shareData.files[0].id;
-    shareTitle = shareData.files[0].name || shareTitle;
+  if (defaultFolderId && !parentId) {
+    parentId = defaultFolderId;
+    shareTitle = allRootFiles[0].name || shareTitle;
   } else {
-    rootFiles = shareData.files || [];
+    rootFiles = allRootFiles;
   }
 
   // 2. If parentId specified, fetch folder detail with passCodeToken
@@ -279,17 +284,38 @@ async function browsePikPak({ url, shareId, parentId = '', pageToken = '', pwd =
       files = detailData.files || [];
       nextPageToken = detailData.next_page_token || '';
     } else {
-      // If detail failed (e.g. parentId was invalid/deleted or pointed to a file), fallback to root files
-      if (rootFiles.length > 0) {
-        files = rootFiles;
-        parentId = '';
-      } else {
-        const errData = await detailResp.json().catch(() => ({}));
-        throw new AppError('EXTERNAL_ERROR', errData.error_description || `PikPak HTTP ${detailResp.status}`);
+      // If detail failed (e.g. parentId was invalid/deleted or pointed to a file), try fallback to root folder
+      let fallbackSuccess = false;
+      if (defaultFolderId && defaultFolderId !== parentId) {
+        const fallbackUrl = `https://api-drive.mypikpak.net/drive/v1/share/detail?share_id=${encodeURIComponent(shareId)}&parent_id=${encodeURIComponent(defaultFolderId)}&limit=${limit}${passCodeToken ? `&pass_code_token=${encodeURIComponent(passCodeToken)}` : ''}`;
+        let fallbackResp = await fetch(fallbackUrl, { headers });
+        if (fallbackResp.status === 400 || fallbackResp.status === 401) {
+          token = await getPikPakCaptchaToken(true);
+          headers['X-Captcha-Token'] = token;
+          fallbackResp = await fetch(fallbackUrl, { headers });
+        }
+        if (fallbackResp.ok) {
+          const fallbackData = await fallbackResp.json();
+          files = fallbackData.files || [];
+          nextPageToken = fallbackData.next_page_token || '';
+          parentId = defaultFolderId;
+          shareTitle = allRootFiles[0]?.name || shareTitle;
+          fallbackSuccess = true;
+        }
+      }
+
+      if (!fallbackSuccess) {
+        if (allRootFiles.length > 0) {
+          files = allRootFiles;
+          parentId = '';
+        } else {
+          const errData = await detailResp.json().catch(() => ({}));
+          throw new AppError('EXTERNAL_ERROR', errData.error_description || `PikPak HTTP ${detailResp.status}`);
+        }
       }
     }
   } else {
-    files = rootFiles;
+    files = allRootFiles;
   }
 
   // Separate folders and files
@@ -422,72 +448,142 @@ async function browseTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
     throw new AppError('INVALID_URL', 'TeraBox surl is required.');
   }
 
-  // Pre-fetch share page HTML to extract jsToken and session cookies
-  let jsToken = '';
-  let cookieHeader = '';
-  const sharePageUrl = `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(surl)}`;
-  try {
-    const pageResp = await fetch(sharePageUrl, {
-      headers: {
-        'User-Agent': DEFAULT_UA,
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-      },
-    });
-    if (pageResp.ok) {
-      cookieHeader = pageResp.headers.get('set-cookie') || '';
-      const html = await pageResp.text();
-      const m = html.match(/fn%28%22([^%]+)%22%29/) || html.match(/"jsToken"[:=]\s*"([^"]+)"/) || html.match(/jsToken\s*=\s*['"]([^'"]+)['"]/);
-      if (m && m[1]) {
-        jsToken = m[1];
-      }
-    }
-  } catch (_) {
-    // Continue with direct API if page fetch fails
-  }
+  let data = null;
 
-  const queryParams = [
+  // 1. Primary Attempt: Direct clean request without query bloat or mismatched tokens
+  const cleanQueryParams = [
     'app_id=250528',
-    'web=1',
-    'channel=dubox',
-    'clienttype=0',
     `shorturl=${encodeURIComponent(surl)}`,
     dir ? `dir=${encodeURIComponent(dir)}` : 'root=1',
     `page=${page}`,
     'num=100',
   ];
-  if (jsToken) queryParams.push(`jsToken=${encodeURIComponent(jsToken)}`);
-  if (pwd) queryParams.push(`pwd=${encodeURIComponent(pwd)}`);
+  if (pwd) cleanQueryParams.push(`pwd=${encodeURIComponent(pwd)}`);
 
-  const apiUrl = `https://www.1024tera.com/share/list?${queryParams.join('&')}`;
-
-  const reqHeaders = {
-    'User-Agent': DEFAULT_UA,
-    'Referer': sharePageUrl,
-    'Accept': 'application/json, text/plain, */*',
-  };
-  if (cookieHeader) {
-    reqHeaders['Cookie'] = cookieHeader;
-  }
-
-  const resp = await fetch(apiUrl, { headers: reqHeaders });
-
-  if (!resp.ok) {
-    throw new AppError('EXTERNAL_ERROR', `TeraBox API HTTP ${resp.status}`);
-  }
-
-  const data = await resp.json();
-  if (data.errno !== 0) {
-    if (data.errno === 400141 || data.errno === -9 || data.errno === 2) {
-      return {
-        success: false,
-        requirePassword: true,
-        provider: 'terabox',
-        surl,
-        error: 'This TeraBox share requires a password or verification.',
-      };
+  try {
+    const cleanUrl = `https://www.1024tera.com/share/list?${cleanQueryParams.join('&')}`;
+    const cleanResp = await fetch(cleanUrl, {
+      headers: {
+        'User-Agent': DEFAULT_UA,
+        'Accept': 'application/json, text/plain, */*',
+      },
+    });
+    if (cleanResp.ok) {
+      const json = await cleanResp.json();
+      if (json && json.errno === 0) {
+        data = json;
+      } else if (json && (json.errno === 400141 || json.errno === -9 || json.errno === 2)) {
+        return {
+          success: false,
+          requirePassword: true,
+          provider: 'terabox',
+          surl,
+          error: 'This TeraBox share requires a password or verification.',
+        };
+      }
     }
-    throw new AppError('EXTERNAL_ERROR', `TeraBox error: ${data.errno}`);
+  } catch (_) {}
+
+  // 2. Second Attempt: terabox.app mirror
+  if (!data) {
+    try {
+      const altUrl = `https://terabox.app/share/list?${cleanQueryParams.join('&')}`;
+      const altResp = await fetch(altUrl, {
+        headers: {
+          'User-Agent': DEFAULT_UA,
+          'Accept': 'application/json, text/plain, */*',
+        },
+      });
+      if (altResp.ok) {
+        const json = await altResp.json();
+        if (json && json.errno === 0) {
+          data = json;
+        } else if (json && (json.errno === 400141 || json.errno === -9 || json.errno === 2)) {
+          return {
+            success: false,
+            requirePassword: true,
+            provider: 'terabox',
+            surl,
+            error: 'This TeraBox share requires a password or verification.',
+          };
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 3. Third Attempt: Fetch share page HTML to extract jsToken and clean session cookies
+  if (!data) {
+    let jsToken = '';
+    let cookieHeader = '';
+    const sharePageUrl = `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(surl)}`;
+    try {
+      const pageResp = await fetch(sharePageUrl, {
+        headers: {
+          'User-Agent': DEFAULT_UA,
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+      });
+      if (pageResp.ok) {
+        const rawSetCookie = pageResp.headers.get('set-cookie') || '';
+        cookieHeader = rawSetCookie
+          .split(/,(?=[a-zA-Z0-9_\-]+=[^;]+)/)
+          .map(c => c.split(';')[0].trim())
+          .filter(c => c && !c.toLowerCase().startsWith('path=') && !c.toLowerCase().startsWith('domain='))
+          .join('; ');
+
+        const html = await pageResp.text();
+        const m = html.match(/fn%28%22([^%]+)%22%29/) || html.match(/"jsToken"[:=]\s*"([^"]+)"/) || html.match(/jsToken\s*=\s*['"]([^'"]+)['"]/);
+        if (m && m[1]) {
+          jsToken = m[1];
+        }
+      }
+    } catch (_) {}
+
+    const queryParams = [
+      'app_id=250528',
+      'web=1',
+      'channel=dubox',
+      'clienttype=0',
+      `shorturl=${encodeURIComponent(surl)}`,
+      dir ? `dir=${encodeURIComponent(dir)}` : 'root=1',
+      `page=${page}`,
+      'num=100',
+    ];
+    if (jsToken) queryParams.push(`jsToken=${encodeURIComponent(jsToken)}`);
+    if (pwd) queryParams.push(`pwd=${encodeURIComponent(pwd)}`);
+
+    const apiUrl = `https://www.1024tera.com/share/list?${queryParams.join('&')}`;
+    const reqHeaders = {
+      'User-Agent': DEFAULT_UA,
+      'Referer': sharePageUrl,
+      'Accept': 'application/json, text/plain, */*',
+    };
+    if (cookieHeader) {
+      reqHeaders['Cookie'] = cookieHeader;
+    }
+
+    const resp = await fetch(apiUrl, { headers: reqHeaders });
+    if (resp.ok) {
+      const json = await resp.json();
+      if (json && json.errno === 0) {
+        data = json;
+      } else {
+        const errno = json?.errno;
+        if (errno === 400141 || errno === 460030 || errno === -9 || errno === 2) {
+          return {
+            success: false,
+            requirePassword: true,
+            provider: 'terabox',
+            surl,
+            error: 'This TeraBox share requires a password or verification.',
+          };
+        }
+        throw new AppError('EXTERNAL_ERROR', `TeraBox error: ${errno || resp.status}`);
+      }
+    } else {
+      throw new AppError('EXTERNAL_ERROR', `TeraBox API HTTP ${resp.status}`);
+    }
   }
 
   const folderList = [];

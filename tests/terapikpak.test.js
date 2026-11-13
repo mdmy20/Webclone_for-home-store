@@ -100,6 +100,14 @@ test('TerapikPak Provider: URL Detection & Share Parser Suite', async (t) => {
     assert.ok(result.folders.length > 0 || result.files.length > 0);
   });
 
+  await t.test('Live PikPak browse with stale parentId fallback test', async () => {
+    const testUrl = 'https://mypikpak.com/s/VOCrc2y4aoxV42Fv5FU3a-Yto1/AA_D7W_00OdOWFqyfSZrDobYo1_VO9/AB3FHQfWtbUK3odJZfysQUN9o2_VP1';
+    const result = await provider.browsePikPak({ url: testUrl });
+    assert.equal(result.success, true);
+    assert.equal(result.provider, 'pikpak');
+    assert.ok(result.folders.length > 0 || result.files.length > 0);
+  });
+
   await t.test('Live TeraBox browse integration test', async () => {
     const testUrl = 'https://www.1024tera.com/wap/share/filelist?surl=hTxgQRAswioeGdZuZc18Rw&path=%2F0b%2FKINORA%20EXCLUSIVE%20-%2FKINORA%2016.04%20-%20TG%20%40homepascolV1&isSelected=true';
     const result = await provider.browseTeraBox({ url: testUrl });
