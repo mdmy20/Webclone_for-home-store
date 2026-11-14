@@ -312,42 +312,59 @@
   }
 
   function switchView(viewName) {
-    state.currentView = viewName;
-    document.querySelectorAll('.topnav .nav-link, .mobile-cat-pill').forEach(btn => {
-      let match = false;
-      if (btn.dataset.view) {
-        match = (btn.dataset.view === viewName || (viewName === 'downloader' && btn.dataset.view === 'home'));
-      } else if (btn.dataset.category) {
-        match = (btn.dataset.category === viewName);
+    const prevView = state.currentView;
+    const applySwitch = () => {
+      state.currentView = viewName;
+      document.querySelectorAll('.topnav .nav-link, .mobile-cat-pill').forEach(btn => {
+        let match = false;
+        if (btn.dataset.view) {
+          match = (btn.dataset.view === viewName || (viewName === 'downloader' && btn.dataset.view === 'home'));
+        } else if (btn.dataset.category) {
+          match = (btn.dataset.category === viewName);
+        }
+        btn.classList.toggle('active', match);
+        if (match && typeof btn.scrollIntoView === 'function') {
+          try {
+            btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+          } catch (_) {}
+        }
+      });
+
+      const isStudioCat = ['video', 'audio', 'image', 'media-tools', 'pdf', 'file-tools', 'workspace'].includes(viewName);
+      if (isStudioCat && window.MDY_STUDIO) {
+        window.MDY_STUDIO.switchCategory(viewName);
       }
-      btn.classList.toggle('active', match);
-      if (match && typeof btn.scrollIntoView === 'function') {
-        try {
-          btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-        } catch (_) {}
+
+      if (els.viewHome) els.viewHome.classList.toggle('hidden', viewName !== 'home' && viewName !== 'downloader');
+      if (els.viewTerapikpak) els.viewTerapikpak.classList.toggle('hidden', viewName !== 'terapikpak');
+      if (els.viewFetch) els.viewFetch.classList.toggle('hidden', viewName !== 'fetch');
+      if (els.viewHistory) els.viewHistory.classList.toggle('hidden', viewName !== 'history');
+      if (els.viewSettings) els.viewSettings.classList.toggle('hidden', viewName !== 'settings');
+
+      const studioViews = document.querySelectorAll('.view-section[data-category]');
+      studioViews.forEach(v => {
+        const isTarget = v.dataset.category === viewName || v.id === `view_${viewName}` || v.id === `view${viewName.charAt(0).toUpperCase() + viewName.slice(1)}`;
+        v.classList.toggle('hidden', !isTarget);
+      });
+
+      if (viewName === 'history') {
+        renderHistory();
       }
-    });
+    };
 
-    const isStudioCat = ['video', 'audio', 'image', 'media-tools', 'pdf', 'file-tools', 'workspace'].includes(viewName);
-    if (isStudioCat && window.MDY_STUDIO) {
-      window.MDY_STUDIO.switchCategory(viewName);
+    if (
+      prevView &&
+      prevView !== viewName &&
+      typeof document !== 'undefined' &&
+      typeof document.startViewTransition === 'function' &&
+      !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    ) {
+      try {
+        document.startViewTransition(() => applySwitch());
+        return;
+      } catch (_) {}
     }
-
-    if (els.viewHome) els.viewHome.classList.toggle('hidden', viewName !== 'home' && viewName !== 'downloader');
-    if (els.viewTerapikpak) els.viewTerapikpak.classList.toggle('hidden', viewName !== 'terapikpak');
-    if (els.viewFetch) els.viewFetch.classList.toggle('hidden', viewName !== 'fetch');
-    if (els.viewHistory) els.viewHistory.classList.toggle('hidden', viewName !== 'history');
-    if (els.viewSettings) els.viewSettings.classList.toggle('hidden', viewName !== 'settings');
-
-    const studioViews = document.querySelectorAll('.view-section[data-category]');
-    studioViews.forEach(v => {
-      const isTarget = v.dataset.category === viewName || v.id === `view_${viewName}` || v.id === `view${viewName.charAt(0).toUpperCase() + viewName.slice(1)}`;
-      v.classList.toggle('hidden', !isTarget);
-    });
-
-    if (viewName === 'history') {
-      renderHistory();
-    }
+    applySwitch();
   }
 
   function stopPolling() {
@@ -2900,10 +2917,28 @@
           ? 'https://kantotin.cam/'
           : (sourceUrl.includes('naiwrap') || (v.url && (v.url.includes('naiwrap') || v.url.includes('server-cdn-streaming'))))
           ? 'https://naiwrap.com/'
+          : (sourceUrl.includes('simpbun') || (v.url && (v.url.includes('simpbun') || v.url.includes('erocdn'))))
+          ? 'https://simpbun.com/'
+          : (sourceUrl.includes('notfans') || (v.url && v.url.includes('notfans')))
+          ? 'https://notfans.com/'
+          : (v.url && v.url.includes('canarycdn.lol'))
+          ? ''
+          : (sourceUrl.includes('1024tera') || sourceUrl.includes('terabox') || (v.url && (v.url.includes('1024tera') || v.url.includes('terabox') || v.url.includes('freeterabox'))))
+          ? 'https://www.1024tera.com/'
+          : (sourceUrl.includes('mypikpak') || (v.url && v.url.includes('mypikpak')))
+          ? ''
           : sourceUrl;
 
-        let outName = (v.filename || `${data.title || 'media'}.mp4`).replace(/\.m3u8$/i, '.mp4');
-        if (!/\.[a-zA-Z0-9]{3,4}$/.test(outName)) outName += '.mp4';
+        let outName = (v.filename || `${data.title || 'media'}.mp4`)
+          .replace(/[/\\?%*:|"<>]/g, '')
+          .replace(/\.(m3u8|mpd|mkv|webm|ts)$/i, '.mp4')
+          .trim();
+        if (!/\.[a-zA-Z0-9]{2,5}$/.test(outName)) outName += '.mp4';
+        if (outName.length > 96) {
+          const extM = outName.match(/(\.[a-zA-Z0-9]{2,5})$/);
+          const ePart = extM ? extM[1] : '.mp4';
+          outName = outName.slice(0, 88).trim() + ePart;
+        }
 
         const dlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(outName)}&referer=${encodeURIComponent(effectiveRef)}`;
 
@@ -3832,5 +3867,59 @@
     });
   }
 
+  // iOS 27 Spatial 3D Liquid Glass pointer tilt & caustic light tracking
+  (function initSpatial3DGlass() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+
+    const TILT_SELECTOR = '.glass-main-card, .home-cat-card, .studio-tool-card, .home-popular-item, .tp-browser-panel, .fetch-result-card';
+    let activeCard = null;
+    let rafId = 0;
+
+    function resetCard(card) {
+      if (!card) return;
+      card.style.setProperty('--tilt-x', '0deg');
+      card.style.setProperty('--tilt-y', '0deg');
+      card.style.setProperty('--lift-z', '0px');
+      card.style.removeProperty('--mx');
+      card.style.removeProperty('--my');
+    }
+
+    document.addEventListener('pointermove', (e) => {
+      const target = e.target && e.target.closest ? e.target.closest(TILT_SELECTOR) : null;
+      if (activeCard && activeCard !== target) {
+        resetCard(activeCard);
+        activeCard = null;
+      }
+      if (!target) return;
+      activeCard = target;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        if (!activeCard) return;
+        const rect = activeCard.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        const maxDeg = activeCard.classList.contains('glass-main-card') || activeCard.classList.contains('tp-browser-panel') ? 2.2 : 5.5;
+        const rx = ((0.5 - py) * 2 * maxDeg).toFixed(2);
+        const ry = ((px - 0.5) * 2 * maxDeg).toFixed(2);
+        activeCard.style.setProperty('--tilt-x', `${rx}deg`);
+        activeCard.style.setProperty('--tilt-y', `${ry}deg`);
+        activeCard.style.setProperty('--lift-z', activeCard.classList.contains('glass-main-card') ? '6px' : '12px');
+        activeCard.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+        activeCard.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+      });
+    }, { passive: true });
+
+    document.addEventListener('pointerleave', () => {
+      if (activeCard) {
+        resetCard(activeCard);
+        activeCard = null;
+      }
+    }, { passive: true });
+  })();
+
 })();
+
 

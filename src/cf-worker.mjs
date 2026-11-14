@@ -2,6 +2,31 @@ import { connect } from 'cloudflare:sockets';
 import crypto from 'node:crypto';
 import muxjs from 'mux.js';
 
+function clampWorkerFilename(rawName, forceExt = '') {
+  const cleaned = String(rawName || 'media')
+    .replace(/[/\\?%*:|"<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const extMatch = cleaned.match(/\.([a-zA-Z0-9]{2,5})$/);
+  const ext = (forceExt || (extMatch ? extMatch[1] : '') || 'mp4').replace(/^\./, '').toLowerCase();
+  let base = extMatch ? cleaned.slice(0, -extMatch[0].length).trim() : cleaned;
+  if (!base) base = 'mdy_media';
+  if (base.length > 80) base = base.slice(0, 80).trim();
+  return ext ? `${base}.${ext}` : base;
+}
+
+function isHlsUrlWorker(rawUrl, formatHint = '') {
+  const u = String(rawUrl || '').toLowerCase();
+  const f = String(formatHint || '').toLowerCase();
+  return (
+    f === 'm3u8' ||
+    u.includes('.m3u8') ||
+    u.includes('/master/') ||
+    u.includes('type=m3u8') ||
+    u.includes('/share/streaming')
+  );
+}
+
 /**
  * Patch ISOBMFF initialization segment (ftyp + moov) durations so Apple AVFoundation
  * and iOS Photos app recognize the video as finite and valid for camera roll saving.
@@ -36,13 +61,27 @@ function patchInitSegmentDuration(initBytes, durationSec) {
     if (mvhd) {
       const ver = buf[mvhd.pos + 8];
       if (ver === 0) {
-        mvTimescale = view.getUint32(mvhd.pos + 20);
+        mvTimescale = view.getUint32(mvhd.pos + 20) || 1000;
         const mvDur = Math.round(durationSec * mvTimescale);
         view.setUint32(mvhd.pos + 24, mvDur);
       } else if (ver === 1) {
-        mvTimescale = view.getUint32(mvhd.pos + 28);
+        mvTimescale = view.getUint32(mvhd.pos + 28) || 1000;
         const mvDur = BigInt(Math.round(durationSec * mvTimescale));
         view.setBigUint64(mvhd.pos + 32, mvDur);
+      }
+    }
+
+    const mvex = moovBoxes.find(b => b.type === 'mvex');
+    if (mvex) {
+      const mvexBoxes = findBoxes(mvex.pos + 8, mvex.end);
+      const mehd = mvexBoxes.find(b => b.type === 'mehd');
+      if (mehd) {
+        const ver = buf[mehd.pos + 8];
+        if (ver === 0) {
+          view.setUint32(mehd.pos + 12, Math.round(durationSec * mvTimescale));
+        } else if (ver === 1) {
+          view.setBigUint64(mehd.pos + 12, BigInt(Math.round(durationSec * mvTimescale)));
+        }
       }
     }
 
@@ -67,11 +106,11 @@ function patchInitSegmentDuration(initBytes, durationSec) {
         if (mdhd) {
           const ver = buf[mdhd.pos + 8];
           if (ver === 0) {
-            const mediaTimescale = view.getUint32(mdhd.pos + 20);
+            const mediaTimescale = view.getUint32(mdhd.pos + 20) || mvTimescale;
             const mediaDur = Math.round(durationSec * mediaTimescale);
             view.setUint32(mdhd.pos + 24, mediaDur);
           } else if (ver === 1) {
-            const mediaTimescale = view.getUint32(mdhd.pos + 28);
+            const mediaTimescale = view.getUint32(mdhd.pos + 28) || mvTimescale;
             const mediaDur = BigInt(Math.round(durationSec * mediaTimescale));
             view.setBigUint64(mdhd.pos + 32, mediaDur);
           }
@@ -82,6 +121,240 @@ function patchInitSegmentDuration(initBytes, durationSec) {
   } catch (_) {
     return initBytes;
   }
+}
+
+function findTsSyncOffsetWorker(u8) {
+  if (!u8 || u8.length < 4) return 0;
+  // Preserve valid fMP4 / ISOBMFF boxes directly
+  if (u8.length >= 8) {
+    const b4 = String.fromCharCode(u8[4], u8[5], u8[6], u8[7]);
+    if (b4 === 'ftyp' || b4 === 'moov' || b4 === 'moof' || b4 === 'styp' || b4 === 'sidx' || b4 === 'mdat') {
+      return 0;
+    }
+  }
+  const scanLimit = Math.min(u8.length - 377, 16384);
+  for (let j = 0; j < scanLimit; j++) {
+    if (u8[j] === 0x47 && u8[j + 188] === 0x47 && u8[j + 376] === 0x47) {
+      return j;
+    }
+  }
+  const smallLimit = Math.min(u8.length - 189, 16384);
+  for (let j = 0; j < smallLimit; j++) {
+    if (u8[j] === 0x47 && u8[j + 188] === 0x47) {
+      return j;
+    }
+  }
+  return 0;
+}
+
+async function fetchWithCandidateReferers(targetUrl, candidateReferers) {
+  const uniqueRefs = [];
+  const seen = new Set();
+  for (const r of candidateReferers) {
+    const val = r === undefined || r === null ? '' : String(r);
+    if (!seen.has(val)) {
+      seen.add(val);
+      uniqueRefs.push(val);
+    }
+  }
+  for (const ref of uniqueRefs) {
+    try {
+      const hdrs = { 'user-agent': BROWSER_UA, accept: '*/*' };
+      if (ref) {
+        hdrs['Referer'] = ref;
+        hdrs['origin'] = ref.endsWith('/') ? ref.slice(0, -1) : ref;
+      }
+      const r = await fetch(targetUrl, { headers: hdrs });
+      if (r.ok) return r;
+    } catch (_) {}
+  }
+  return null;
+}
+
+async function streamHlsAsIosMp4Response(activeUrlInput, initialPlaylistText, upstreamReferer, candidateReferers, rawFilename) {
+  let activePlUrl = activeUrlInput;
+  let playlistText = initialPlaylistText;
+
+  if (playlistText.includes('#EXT-X-STREAM-INF')) {
+    const lines = playlistText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    let chosenVariant = '';
+    let bestBw = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
+        const bwMatch = lines[i].match(/BANDWIDTH=(\d+)/i);
+        const bw = bwMatch ? parseInt(bwMatch[1], 10) : 0;
+        let uriLine = '';
+        for (let k = i + 1; k < lines.length; k++) {
+          if (!lines[k].startsWith('#')) {
+            uriLine = lines[k];
+            break;
+          }
+        }
+        if (uriLine && (!chosenVariant || bw > bestBw)) {
+          bestBw = bw;
+          chosenVariant = uriLine;
+        }
+      }
+    }
+    if (!chosenVariant) {
+      chosenVariant = lines.find(l => !l.startsWith('#')) || '';
+    }
+    if (chosenVariant) {
+      const subPlUrl = new URL(chosenVariant, activePlUrl).toString();
+      const subPlRes = await fetchWithCandidateReferers(subPlUrl, [upstreamReferer, ...candidateReferers]);
+      if (subPlRes && subPlRes.ok) {
+        activePlUrl = subPlUrl;
+        playlistText = await subPlRes.text();
+      }
+    }
+  }
+
+  let totalDurationSec = 0;
+  for (const match of playlistText.matchAll(/#EXTINF:\s*([0-9.]+)/gi)) {
+    totalDurationSec += parseFloat(match[1]) || 0;
+  }
+  if (totalDurationSec <= 0) totalDurationSec = 60;
+
+  let mapUrl = '';
+  let currentKey = null;
+  let seqIdx = 0;
+  const mediaSeqMatch = playlistText.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/i);
+  if (mediaSeqMatch) seqIdx = parseInt(mediaSeqMatch[1], 10) || 0;
+
+  const segments = [];
+  const plLines = playlistText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  for (const line of plLines) {
+    if (line.startsWith('#EXT-X-MAP:')) {
+      const uMatch = line.match(/URI="([^"]+)"/i);
+      if (uMatch) mapUrl = new URL(uMatch[1], activePlUrl).toString();
+    } else if (line.startsWith('#EXT-X-KEY:')) {
+      const methodM = line.match(/METHOD=([^,\s]+)/i);
+      const method = methodM ? methodM[1].toUpperCase() : 'NONE';
+      if (method === 'NONE') {
+        currentKey = null;
+      } else if (method === 'AES-128') {
+        const uriM = line.match(/URI="([^"]+)"/i);
+        const ivM = line.match(/IV=0x([0-9a-fA-F]+)/i);
+        if (uriM) {
+          currentKey = {
+            uri: new URL(uriM[1], activePlUrl).toString(),
+            ivHex: ivM ? ivM[1].padStart(32, '0') : null,
+          };
+        }
+      }
+    } else if (!line.startsWith('#')) {
+      segments.push({
+        url: new URL(line, activePlUrl).toString(),
+        key: currentKey,
+        seq: seqIdx++,
+      });
+    }
+  }
+
+  if (segments.length === 0) return null;
+
+  const safeFilename = clampWorkerFilename(rawFilename, 'mp4');
+  const asciiFilename = safeFilename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+  const keyCache = new Map();
+
+  async function resolveCryptoKey(uri) {
+    if (keyCache.has(uri)) return keyCache.get(uri);
+    const kRes = await fetchWithCandidateReferers(uri, [upstreamReferer, ...candidateReferers]);
+    if (!kRes) return null;
+    const rawKey = await kRes.arrayBuffer();
+    const cryptoKey = await crypto.subtle.importKey('raw', rawKey, { name: 'AES-CBC' }, false, ['decrypt']);
+    keyCache.set(uri, cryptoKey);
+    return cryptoKey;
+  }
+
+  async function downloadAndPrepareChunk(seg) {
+    const sRes = await fetchWithCandidateReferers(seg.url, [upstreamReferer, ...candidateReferers]);
+    if (!sRes || !sRes.ok) return null;
+    let raw = new Uint8Array(await sRes.arrayBuffer());
+    if (seg.key) {
+      const cKey = await resolveCryptoKey(seg.key.uri);
+      if (cKey) {
+        const iv = new Uint8Array(16);
+        if (seg.key.ivHex) {
+          for (let i = 0; i < 16; i++) {
+            iv[i] = parseInt(seg.key.ivHex.slice(i * 2, i * 2 + 2), 16) || 0;
+          }
+        } else {
+          new DataView(iv.buffer).setUint32(12, seg.seq >>> 0, false);
+        }
+        try {
+          const dec = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, cKey, raw);
+          raw = new Uint8Array(dec);
+        } catch (_) {}
+      }
+    }
+    const offset = findTsSyncOffsetWorker(raw);
+    return offset > 0 ? raw.subarray(offset) : raw;
+  }
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      try {
+        // fMP4 HLS path (#EXT-X-MAP): emit patched init + fragments directly
+        if (mapUrl) {
+          const initRes = await fetchWithCandidateReferers(mapUrl, [upstreamReferer, ...candidateReferers]);
+          if (initRes && initRes.ok) {
+            const initBytes = new Uint8Array(await initRes.arrayBuffer());
+            controller.enqueue(patchInitSegmentDuration(initBytes, totalDurationSec));
+            const batchSize = 5;
+            for (let i = 0; i < segments.length; i += batchSize) {
+              const batch = segments.slice(i, i + batchSize);
+              const results = await Promise.all(batch.map(downloadAndPrepareChunk));
+              for (const chunk of results) {
+                if (chunk && chunk.byteLength > 0) controller.enqueue(chunk);
+              }
+            }
+            return;
+          }
+        }
+
+        // MPEG-TS HLS path -> mux.js fMP4 with keepOriginalTimestamps: false so AVFoundation/Photos accepts timestamps & duration
+        const transmuxer = new muxjs.mp4.Transmuxer({ remux: true, keepOriginalTimestamps: false });
+        let initSent = false;
+
+        transmuxer.on('data', (segment) => {
+          if (segment.initSegment && !initSent) {
+            initSent = true;
+            controller.enqueue(patchInitSegmentDuration(segment.initSegment, totalDurationSec));
+          }
+          if (segment.data && segment.data.byteLength > 0) {
+            controller.enqueue(segment.data);
+          }
+        });
+
+        const batchSize = 5;
+        for (let i = 0; i < segments.length; i += batchSize) {
+          const batch = segments.slice(i, i + batchSize);
+          const results = await Promise.all(batch.map(downloadAndPrepareChunk));
+          for (const cleanTs of results) {
+            if (!cleanTs || cleanTs.byteLength === 0) continue;
+            try {
+              transmuxer.push(cleanTs);
+              transmuxer.flush();
+            } catch (_) {
+              // Skip malformed/corrupt TS chunk rather than writing raw MPEG-TS bytes into an .mp4 file
+            }
+          }
+        }
+      } catch (_) {
+      } finally {
+        controller.close();
+      }
+    }
+  });
+
+  const hdrs = new Headers();
+  hdrs.set('Content-Type', 'video/mp4');
+  hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
+  hdrs.set('X-Display-Filename', asciiFilename);
+  hdrs.set('Cache-Control', 'private, no-store');
+  hdrs.set('Access-Control-Allow-Origin', '*');
+  return new Response(stream, { status: 200, headers: hdrs });
 }
 
 /**
@@ -150,6 +423,45 @@ async function getCdndlapMappingWorker() {
   return cdndlapCacheWorker || {};
 }
 
+async function parseHlsMasterSourcesWorker(masterUrl, refererUrl) {
+  const sources = [];
+  try {
+    const plRes = await fetch(masterUrl, {
+      headers: { 'User-Agent': BROWSER_UA, Referer: refererUrl }
+    });
+    if (plRes.ok) {
+      const plText = await plRes.text();
+      const lines = plText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
+          const resMatch = lines[i].match(/RESOLUTION=(\d+)x(\d+)/i) || lines[i].match(/NAME=['"]?(\d+p)['"]?/i);
+          const height = resMatch ? parseInt(resMatch[2] || resMatch[1], 10) : 720;
+          const qualityLabel = height ? `${height}p` : 'HD';
+          let nextLine = '';
+          for (let k = i + 1; k < lines.length; k++) {
+            if (!lines[k].startsWith('#')) {
+              nextLine = lines[k];
+              break;
+            }
+          }
+          if (nextLine) {
+            const subUrl = new URL(nextLine, masterUrl).toString();
+            sources.push({
+              url: subUrl,
+              quality: qualityLabel,
+              label: `MP4 ${qualityLabel} (${height >= 1080 ? 'Full HD' : height >= 720 ? 'High Definition' : 'Standard Definition'})`,
+              format: 'mp4',
+              height,
+            });
+          }
+        }
+      }
+      sources.sort((a, b) => (b.height || 0) - (a.height || 0));
+    }
+  } catch (_) {}
+  return sources;
+}
+
 async function resolveInwpornCodeWorker(code, title, poster, targetUrl) {
   if (!code) return null;
 
@@ -166,36 +478,7 @@ async function resolveInwpornCodeWorker(code, title, poster, targetUrl) {
           ? (hit.tv_pic.startsWith('http') ? hit.tv_pic : `https://player.cdndlap.com/${hit.tv_pic.replace(/^\/+/, '')}`)
           : poster);
 
-      let sources = [];
-      try {
-        const plRes = await fetch(r2url, {
-          headers: { 'User-Agent': BROWSER_UA, Referer: 'https://player.cdndlap.com/' }
-        });
-        if (plRes.ok) {
-          const plText = await plRes.text();
-          const lines = plText.split('\n').map(l => l.trim()).filter(Boolean);
-          for (let i = 0; i < lines.length; i++) {
-            if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
-              const resMatch = lines[i].match(/RESOLUTION=(\d+)x(\d+)/i) || lines[i].match(/NAME=['"]?(\d+p)['"]?/i);
-              const height = resMatch ? parseInt(resMatch[2] || resMatch[1], 10) : 720;
-              const qualityLabel = height ? `${height}p` : 'HD';
-              const nextLine = lines[i + 1];
-              if (nextLine && !nextLine.startsWith('#')) {
-                const subUrl = new URL(nextLine, r2url).toString();
-                sources.push({
-                  url: subUrl,
-                  quality: qualityLabel,
-                  label: `MP4 ${qualityLabel} (${height >= 1080 ? 'Full HD' : height >= 720 ? 'High Definition' : 'Standard Definition'})`,
-                  format: 'mp4',
-                  height,
-                });
-              }
-            }
-          }
-          sources.sort((a, b) => (b.height || 0) - (a.height || 0));
-        }
-      } catch (_) {}
-
+      let sources = await parseHlsMasterSourcesWorker(r2url, 'https://player.cdndlap.com/');
       if (sources.length === 0) {
         sources = [
           { url: r2url, quality: '720p', label: 'MP4 720p (High Definition)', format: 'mp4', height: 720 },
@@ -217,7 +500,7 @@ async function resolveInwpornCodeWorker(code, title, poster, targetUrl) {
     }
   } catch (_) {}
 
-  // 2. Fallback to upnerd codeview
+  // 2. Fallback to upnerd codeview (resolve master playlist into real variants)
   try {
     const codeRes = await fetch(`https://codeview.upnerd.net/${code}.json`, {
       headers: { 'User-Agent': BROWSER_UA, Referer: 'https://player.upnerd.net/' }
@@ -225,6 +508,14 @@ async function resolveInwpornCodeWorker(code, title, poster, targetUrl) {
     if (codeRes.ok) {
       const cJson = await codeRes.json();
       if (cJson && cJson.r2_url) {
+        const masterUrl = cJson.r2_url;
+        let sources = await parseHlsMasterSourcesWorker(masterUrl, 'https://player.upnerd.net/');
+        if (sources.length === 0) {
+          sources = [
+            { url: masterUrl, quality: '720p', label: 'MP4 720p (High Definition)', format: 'mp4', height: 720 },
+            { url: masterUrl, quality: '360p', label: 'MP4 360p (Standard Definition)', format: 'mp4', height: 360 },
+          ];
+        }
         return buildStandardFetchResult({
           title: title || 'Inwporn Video',
           author: 'Inwporn',
@@ -233,15 +524,48 @@ async function resolveInwpornCodeWorker(code, title, poster, targetUrl) {
           platform: 'inwporn',
           sourceUrl: targetUrl,
           referer: 'https://player.upnerd.net/',
-          sources: [
-            { url: cJson.r2_url, quality: '720p', label: 'MP4 720p (High Definition)', format: 'mp4', height: 720 },
-            { url: cJson.r2_url, quality: '360p', label: 'MP4 360p (Standard Definition)', format: 'mp4', height: 360 },
-          ],
+          sources,
           customVariants: true,
         });
       }
     }
   } catch (_) {}
+
+  // 3. Direct HTML inspection of player.upnerd.net / player.cdndlap.com
+  const playerPages = [
+    `https://player.upnerd.net/view?s=${encodeURIComponent(code)}`,
+    `https://player.cdndlap.com/view.html?s=${encodeURIComponent(code)}`,
+  ];
+  for (const pUrl of playerPages) {
+    try {
+      const pRef = new URL(pUrl).origin + '/';
+      const pRes = await fetch(pUrl, {
+        headers: { 'User-Agent': BROWSER_UA, Referer: targetUrl || 'https://www.inwporn.co/' }
+      });
+      if (pRes.ok) {
+        const pHtml = await pRes.text();
+        const mMatch = pHtml.match(/https?:\/\/[^\s"'<>]+\.m3u8[^\s"'<>]*/i) || pHtml.match(/https?:\/\/[^\s"'<>]+\.mp4[^\s"'<>]*/i);
+        if (mMatch) {
+          const mediaUrl = mMatch[0].replace(/&amp;/g, '&');
+          let sources = mediaUrl.includes('.m3u8') ? await parseHlsMasterSourcesWorker(mediaUrl, pRef) : [];
+          if (sources.length === 0) {
+            sources = [{ url: mediaUrl, quality: 'HD', label: 'MP4 HD (iOS Photos Ready)', format: 'mp4', height: 720 }];
+          }
+          return buildStandardFetchResult({
+            title: title || 'Inwporn Video',
+            author: 'Inwporn',
+            duration: '',
+            thumbnail: poster || '',
+            platform: 'inwporn',
+            sourceUrl: targetUrl,
+            referer: pRef,
+            sources,
+            customVariants: true,
+          });
+        }
+      }
+    } catch (_) {}
+  }
 
   return null;
 }
@@ -4817,91 +5141,274 @@ async function handleUscinemaAnalyze(rawUrl) {
   });
 }
 
+async function handlePikPakAnalyzeWorker(rawUrl) {
+  let parsed;
+  try {
+    parsed = parsePikPakShare(rawUrl);
+  } catch (err) {
+    return errorResponse(400, 'INVALID_URL', 'Invalid PikPak URL', err.message || 'Invalid PikPak share URL.');
+  }
+
+  let browse = await browseEdgePikPak({ url: rawUrl });
+  if (browse && browse.requirePassword) {
+    return errorResponse(403, 'PASSWORD_REQUIRED', 'Password Protected', 'This PikPak share is password protected. Open it in TerapikPak Downloader to enter the password.');
+  }
+
+  const passCodeToken = browse?.passCodeToken || '';
+  let targetFiles = Array.isArray(browse?.files) ? browse.files : [];
+
+  if (parsed.fileId) {
+    try {
+      const directInfo = await getPikPakEdgeFileInfo({
+        shareId: parsed.shareId,
+        fileId: parsed.fileId,
+        passCodeToken,
+      });
+      if (directInfo && directInfo.downloadUrl) {
+        const sources = [];
+        const seen = new Set();
+        const medias = Array.isArray(directInfo.medias) ? directInfo.medias : [];
+        if (directInfo.webContentLink) {
+          seen.add(directInfo.webContentLink);
+          sources.push({
+            url: directInfo.webContentLink,
+            quality: 'Original',
+            label: `Original (${directInfo.sizeFormatted || 'MP4'})`,
+            format: 'mp4',
+            height: 1080,
+          });
+        }
+        for (const m of medias) {
+          if (!m.url || seen.has(m.url)) continue;
+          seen.add(m.url);
+          sources.push({
+            url: m.url,
+            quality: m.quality || (m.height ? `${m.height}p` : 'HD'),
+            label: `${m.quality || 'HD'} (${m.resolution || directInfo.sizeFormatted || 'MP4'})`,
+            format: 'mp4',
+            height: Number(m.height) || 720,
+          });
+        }
+        if (sources.length === 0) {
+          sources.push({
+            url: directInfo.downloadUrl,
+            quality: 'Original',
+            label: `Original (${directInfo.sizeFormatted || 'MP4'})`,
+            format: 'mp4',
+            height: 1080,
+          });
+        }
+        return buildStandardFetchResult({
+          title: (directInfo.name || browse?.shareTitle || 'PikPak Video').replace(/\.[^.]+$/, ''),
+          author: 'PikPak',
+          thumbnail: directInfo.thumbnail || '',
+          platform: 'pikpak',
+          sourceUrl: rawUrl,
+          referer: '',
+          sources,
+        });
+      }
+    } catch (_) {}
+  }
+
+  if (targetFiles.length === 0 && Array.isArray(browse?.folders) && browse.folders.length > 0) {
+    for (const sub of browse.folders.slice(0, 3)) {
+      try {
+        const subRes = await browseEdgePikPak({
+          shareId: parsed.shareId,
+          parentId: sub.id,
+          pwd: parsed.pwd || '',
+        });
+        if (Array.isArray(subRes?.files) && subRes.files.length > 0) {
+          targetFiles = subRes.files;
+          browse = { ...browse, ...subRes, passCodeToken: subRes.passCodeToken || passCodeToken };
+          break;
+        }
+      } catch (_) {}
+    }
+  }
+
+  const videoFiles = targetFiles.filter(
+    f =>
+      String(f.mimeType || '').startsWith('video/') ||
+      /\.(mp4|mkv|mov|avi|webm|ts|m4v|3gp|flv)$/i.test(String(f.name || ''))
+  );
+  const candidates = videoFiles.length > 0 ? videoFiles : targetFiles.slice(0, 8);
+
+  const resolvedFiles = [];
+  for (const f of candidates.slice(0, 6)) {
+    try {
+      const info = await getPikPakEdgeFileInfo({
+        shareId: parsed.shareId,
+        fileId: f.id,
+        passCodeToken: browse?.passCodeToken || passCodeToken,
+      });
+      if (info && info.downloadUrl) {
+        resolvedFiles.push(info);
+      }
+    } catch (_) {}
+  }
+
+  if (resolvedFiles.length === 1) {
+    const only = resolvedFiles[0];
+    const sources = [];
+    const seen = new Set();
+    if (only.webContentLink) {
+      seen.add(only.webContentLink);
+      sources.push({ url: only.webContentLink, quality: 'Original', label: `Original (${only.sizeFormatted || 'MP4'})`, format: 'mp4', height: 1080 });
+    }
+    for (const m of Array.isArray(only.medias) ? only.medias : []) {
+      if (!m.url || seen.has(m.url)) continue;
+      seen.add(m.url);
+      sources.push({ url: m.url, quality: m.quality || (m.height ? `${m.height}p` : 'HD'), label: `${m.quality || 'HD'} (${m.resolution || only.sizeFormatted || 'MP4'})`, format: 'mp4', height: Number(m.height) || 720 });
+    }
+    if (sources.length === 0) {
+      sources.push({ url: only.downloadUrl, quality: 'Original', label: `Original (${only.sizeFormatted || 'MP4'})`, format: 'mp4', height: 1080 });
+    }
+    return buildStandardFetchResult({
+      title: (only.name || browse?.shareTitle || 'PikPak Video').replace(/\.[^.]+$/, ''),
+      author: 'PikPak',
+      thumbnail: only.thumbnail || '',
+      platform: 'pikpak',
+      sourceUrl: rawUrl,
+      referer: '',
+      sources,
+    });
+  }
+
+  if (resolvedFiles.length > 1) {
+    const sources = resolvedFiles.map((rf, idx) => {
+      const bestUrl = rf.webContentLink || rf.downloadUrl || rf.medias?.[0]?.url || '';
+      const cleanBase = String(rf.name || `pikpak_${idx + 1}`).replace(/\.[^.]+$/, '');
+      return {
+        id: `pikpak_${rf.fileId || idx}`,
+        url: bestUrl,
+        quality: cleanBase,
+        displayTag: 'VIDEO',
+        label: `${rf.name} (${rf.sizeFormatted || 'MP4'})`,
+        format: 'mp4',
+        filename: `${cleanBase}.mp4`,
+        height: Number(rf.medias?.[0]?.height) || 720,
+      };
+    }).filter(s => s.url);
+
+    return buildStandardFetchResult({
+      title: browse?.shareTitle || 'PikPak Shared Files',
+      author: 'PikPak',
+      thumbnail: resolvedFiles[0].thumbnail || '',
+      platform: 'pikpak',
+      sourceUrl: rawUrl,
+      referer: '',
+      sources,
+      customVariants: true,
+    });
+  }
+
+  return errorResponse(404, 'NO_MEDIA_FOUND', 'No PikPak video found', 'No downloadable video files found inside this PikPak link. Try opening subfolders in TerapikPak Downloader.');
+}
+
 async function handleTeraboxAnalyze(rawUrl) {
   const surl = extractTeraboxSurl(rawUrl);
   if (!surl) {
     return errorResponse(400, 'INVALID_URL', 'Invalid TeraBox URL', 'Could not extract TeraBox share identifier.');
   }
 
-  // 1. Try public resolver APIs
-  const gateways = [
-    `https://terabox-dl.qtcloud.workers.dev/api/get-info?shorturl=${encodeURIComponent(surl)}`,
-    `https://terabox-api.grayhat.in/api/v1/download?url=${encodeURIComponent(rawUrl)}`,
-  ];
-  for (const gw of gateways) {
-    try {
-      const gRes = await fetch(gw, {
-        headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
-        signal: AbortSignal.timeout(6000),
-      });
-      if (gRes.ok) {
-        const gData = await gRes.json();
-        const file = gData.list?.[0] || gData.files?.[0] || gData.data?.[0] || gData.data;
-        if (file && (file.dlink || file.download_url || file.direct_link)) {
-          const directUrl = file.dlink || file.download_url || file.direct_link;
-          const fileName = file.server_filename || file.file_name || file.name || `terabox_${surl}.mp4`;
-          const thumb = file.thumbs?.url3 || file.thumbs?.url2 || file.thumb || '';
-          return buildStandardFetchResult({
-            title: fileName.replace(/\.[^.]+$/, ''),
-            author: 'TeraBox',
-            duration: file.duration ? String(file.duration) : '',
-            thumbnail: thumb,
-            platform: 'terabox',
-            sourceUrl: rawUrl,
-            sources: [
-              { url: directUrl, quality: 'Original', label: `Original Master (${formatSize(file.size) || 'Direct'})`, format: fileName.split('.').pop() || 'mp4' },
-              { url: directUrl, quality: '1080p', label: '1080p (High Definition)', format: 'mp4' },
-              { url: directUrl, quality: '480p', label: '480p (Standard Definition)', format: 'mp4' },
-            ],
+  let pathParam = '';
+  let pwdParam = '';
+  try {
+    const u = new URL(rawUrl);
+    pathParam = u.searchParams.get('path') || u.searchParams.get('dir') || '';
+    pwdParam = u.searchParams.get('pwd') || '';
+  } catch (_) {}
+
+  // 1. Primary resilient extraction using browseEdgeTeraBox (handles cookies, jsToken, __INITIAL_STATE__, subfolders & M3U8_AUTO_480)
+  try {
+    let tb = await browseEdgeTeraBox({ url: rawUrl, surl: surl.replace(/^1/, ''), dir: pathParam, pwd: pwdParam });
+    if (tb && tb.requirePassword) {
+      return errorResponse(403, 'PASSWORD_REQUIRED', 'Password Protected', 'This TeraBox share requires a password. Open it in TerapikPak Downloader to enter the password.');
+    }
+
+    const pickVideos = (arr) =>
+      arr.filter(
+        f =>
+          String(f.mimeType || '').startsWith('video/') ||
+          /\.(mp4|mkv|mov|avi|webm|ts|m4v|3gp|flv)$/i.test(String(f.name || ''))
+      );
+
+    let videoFiles = pickVideos(Array.isArray(tb?.files) ? tb.files : []);
+    if (videoFiles.length === 0 && Array.isArray(tb?.folders) && tb.folders.length > 0) {
+      for (const sub of tb.folders.slice(0, 3)) {
+        try {
+          const subTb = await browseEdgeTeraBox({
+            url: rawUrl,
+            surl: tb.surl || surl.replace(/^1/, ''),
+            dir: sub.path,
+            pwd: pwdParam,
+          });
+          const subVids = pickVideos(subTb?.files || []);
+          if (subVids.length > 0) {
+            tb = subTb;
+            videoFiles = subVids;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (videoFiles.length > 0) {
+      const sharePageUrl = `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(tb.surl || surl.replace(/^1/, ''))}${tb.currentDir ? `&path=${encodeURIComponent(tb.currentDir)}` : ''}`;
+      const sources = [];
+      for (let i = 0; i < videoFiles.length; i++) {
+        const f = videoFiles[i];
+        const fileName = f.name || `terabox_${i + 1}.mp4`;
+        const cleanName = fileName.replace(/\.[^.]+$/, '');
+        const mediaUrl = f.streamUrl || '';
+        if (!mediaUrl) continue;
+
+        if (videoFiles.length === 1) {
+          sources.push({
+            url: mediaUrl,
+            quality: '480p (iOS MP4)',
+            label: `${fileName} (${f.sizeFormatted || 'MP4'})`,
+            format: 'mp4',
+            height: 480,
+          });
+        } else {
+          sources.push({
+            id: `tera_${f.id || i}`,
+            url: mediaUrl,
+            quality: cleanName,
+            displayTag: 'VIDEO',
+            label: `${fileName} (${f.sizeFormatted || 'MP4'})`,
+            format: 'mp4',
+            filename: `${cleanName}.mp4`,
+            height: 480,
           });
         }
       }
-    } catch (_) {}
-  }
 
-  // 1.5 Try TeraBox directory/folder API for folder shares
-  try {
-    let dirParam = '';
-    const parsedU = new URL(rawUrl);
-    dirParam = parsedU.searchParams.get('path') || parsedU.searchParams.get('dir') || '';
-    const listEp = `https://www.1024tera.com/share/list?app_id=250528&shorturl=${encodeURIComponent(surl)}${dirParam ? `&dir=${encodeURIComponent(dirParam)}` : ''}`;
-    const listRes = await fetch(listEp, {
-      headers: {
-        'User-Agent': BROWSER_UA,
-        'Accept': 'application/json, text/plain, */*',
-        'Referer': `https://www.1024tera.com/sharing/link?surl=${encodeURIComponent(surl)}`
-      },
-      signal: AbortSignal.timeout(6000),
-    });
-    if (listRes.ok) {
-      const lData = await listRes.json();
-      if (lData.errno === 0 && Array.isArray(lData.list) && lData.list.length > 0) {
-        const sources = lData.list.map((item, idx) => ({
-          id: String(item.fs_id || idx),
-          url: item.dlink || rawUrl,
-          quality: `File #${idx + 1}`,
-          label: `${item.server_filename || item.path || `File ${idx + 1}`} (${formatSize(item.size) || 'Cloud File'})`,
-          format: (item.server_filename || '').split('.').pop() || 'mp4',
-          filename: item.server_filename || `terabox_file_${idx + 1}.mp4`,
-        }));
-
-        const folderName = dirParam ? (dirParam.split('/').filter(Boolean).pop() || dirParam) : surl;
+      if (sources.length > 0) {
+        const folderTitle =
+          (pathParam ? pathParam.split('/').filter(Boolean).pop() : '') ||
+          (videoFiles.length === 1 ? videoFiles[0].name.replace(/\.[^.]+$/, '') : 'TeraBox Shared Videos');
         return buildStandardFetchResult({
-          title: `TeraBox Folder - ${folderName} (${sources.length} files)`,
+          title: folderTitle,
           author: 'TeraBox',
+          thumbnail: videoFiles[0].thumbnail || '',
           platform: 'terabox',
           sourceUrl: rawUrl,
+          referer: sharePageUrl,
           sources,
-          customVariants: true,
+          customVariants: sources.length > 1,
         });
       }
     }
   } catch (_) {}
 
-  // 2. Direct TeraBox web SSR fetch
+  // 2. Direct TeraBox web SSR fetch fallback
   try {
     const cleanSurl = surl.replace(/^1/, '');
-    const shareUrl = `https://www.terabox.com/sharing/link?surl=${encodeURIComponent(cleanSurl)}`;
+    const shareUrl = `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(cleanSurl)}${pathParam ? `&path=${encodeURIComponent(pathParam)}` : ''}`;
     const sRes = await fetch(shareUrl, {
       headers: {
         'User-Agent': BROWSER_UA,
@@ -4915,23 +5422,28 @@ async function handleTeraboxAnalyze(rawUrl) {
       if (stateMatch) {
         const state = JSON.parse(stateMatch[1]);
         const share = state.pinia?.share || state.share;
-        const fileList = share?.shareFiles || [];
-        const file = fileList[0] || share?.currentFile;
-        if (file && (file.dlink || file.direct_link)) {
-          const directUrl = file.dlink || file.direct_link;
-          const fileName = file.server_filename || `terabox_${surl}.mp4`;
-          return buildStandardFetchResult({
-            title: fileName.replace(/\.[^.]+$/, ''),
-            author: 'TeraBox',
-            thumbnail: file.thumbs?.url3 || file.thumbs?.url2 || '',
-            platform: 'terabox',
-            sourceUrl: rawUrl,
-            sources: [
-              { url: directUrl, quality: 'Original', format: fileName.split('.').pop() || 'mp4' },
-              { url: directUrl, quality: '1080p', format: 'mp4' },
-              { url: directUrl, quality: '480p', format: 'mp4' },
-            ],
-          });
+        const shareInfo = share?.shareInfo || state.shareInfo || share;
+        const fileList = share?.shareFiles || (share?.currentFile ? [share.currentFile] : []);
+        const file = fileList[0];
+        if (file) {
+          let directUrl = file.dlink || file.direct_link || '';
+          if (!directUrl && shareInfo?.shareid && shareInfo?.uk && shareInfo?.sign && shareInfo?.timestamp && file.fs_id) {
+            directUrl = `https://www.1024tera.com/share/streaming?app_id=250528&web=1&channel=dubox&clienttype=0&type=M3U8_AUTO_480&shareid=${shareInfo.shareid}&uk=${shareInfo.uk}&sign=${shareInfo.sign}&timestamp=${shareInfo.timestamp}&fid=${file.fs_id}`;
+          }
+          if (directUrl) {
+            const fileName = file.server_filename || `terabox_${surl}.mp4`;
+            return buildStandardFetchResult({
+              title: fileName.replace(/\.[^.]+$/, ''),
+              author: 'TeraBox',
+              thumbnail: file.thumbs?.url3 || file.thumbs?.url2 || '',
+              platform: 'terabox',
+              sourceUrl: rawUrl,
+              referer: shareUrl,
+              sources: [
+                { url: directUrl, quality: '480p (iOS MP4)', label: `${fileName} (${formatSize(file.size) || 'MP4'})`, format: 'mp4' },
+              ],
+            });
+          }
         }
       }
     }
@@ -5531,26 +6043,37 @@ async function handlePimpbunnyAnalyze(rawUrl) {
 
 function buildStandardFetchResult({ title, author, duration, thumbnail, platform, sourceUrl, sources, referer, customVariants, mediaType }) {
   const cleanTitle = (title || 'Media Video').replace(/[/\\?%*:|"<>]/g, '').trim();
+  const shortTitle = cleanTitle.length > 70 ? cleanTitle.slice(0, 70).trim() : cleanTitle;
   const variants = [];
 
-  const effectiveReferer = referer || (sourceUrl.includes('filecoster.com')
-    ? 'https://filecoster.com/'
-    : ((sourceUrl.includes('jwplyr.com') || (sources[0] && sources[0].url && sources[0].url.includes('overfetch.video')))
-      ? 'https://jwplyr.com/'
-      : (sourceUrl.includes('pimpbunny.com') ? 'https://pimpbunny.com/' : (sourceUrl.includes('thothd.com') ? 'https://thothd.com/' : (sourceUrl.includes('asianviralhub.com') ? 'https://asianviralhub.com/' : (sourceUrl.includes('picazor.com') ? 'https://picazor.com/' : (sourceUrl.includes('eporner.com') ? sourceUrl : sourceUrl)))))));
+  const effectiveReferer = typeof referer === 'string'
+    ? referer
+    : (sourceUrl.includes('filecoster.com')
+      ? 'https://filecoster.com/'
+      : ((sourceUrl.includes('jwplyr.com') || (sources[0] && sources[0].url && sources[0].url.includes('overfetch.video')))
+        ? 'https://jwplyr.com/'
+        : (sourceUrl.includes('pimpbunny.com') ? 'https://pimpbunny.com/' : (sourceUrl.includes('thothd.com') ? 'https://thothd.com/' : (sourceUrl.includes('asianviralhub.com') ? 'https://asianviralhub.com/' : (sourceUrl.includes('picazor.com') ? 'https://picazor.com/' : (sourceUrl.includes('eporner.com') ? sourceUrl : sourceUrl)))))));
+
+  const normalizeExt = (rawExt, urlStr) => {
+    const r = String(rawExt || '').toLowerCase().replace(/^\./, '');
+    if (isHlsUrlWorker(urlStr, r) || r === 'mpd' || r === 'mkv' || r === 'webm' || r === 'ts') return 'mp4';
+    return r || 'mp4';
+  };
 
   if (customVariants) {
     for (let i = 0; i < sources.length; i++) {
       const s = sources[i];
-      const ext = s.format || 'mp4';
-      const fname = s.filename || `${cleanTitle} - ${s.quality || `item_${i + 1}`}.${ext}`;
+      const rawExt = s.format || 'mp4';
+      const ext = normalizeExt(rawExt, s.url);
+      const isHls = isHlsUrlWorker(s.url, rawExt);
+      const fname = clampWorkerFilename(s.filename || `${shortTitle} - ${s.quality || `item_${i + 1}`}.${ext}`, ext);
       variants.push({
         id: s.id || `item_${i + 1}`,
         quality: s.quality || `Item #${i + 1}`,
         displayTag: s.displayTag || s.quality || 'MEDIA',
         label: s.label || s.quality || `Media Item #${i + 1}`,
         format: ext,
-        type: ext === 'm3u8' ? 'HLS' : 'DIRECT',
+        type: isHls ? 'HLS' : 'DIRECT',
         url: s.url,
         ...(s.size ? { size: s.size } : {}),
         ...(s.contentLength ? { contentLength: s.contentLength } : {}),
@@ -5571,17 +6094,18 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
       for (let i = 0; i < sources.length; i++) {
         const s = sources[i];
         const rawExt = s.format || 'mp4';
-        const ext = (rawExt === 'm3u8' || rawExt === 'mpd') ? 'mp4' : rawExt;
+        const ext = normalizeExt(rawExt, s.url);
+        const isHls = isHlsUrlWorker(s.url, rawExt);
         const qClean = String(s.quality || '').toLowerCase();
         const tag = s.displayTag || (qClean.includes('4k') || qClean.includes('2160') ? '4K 2160P' : (qClean.includes('2k') || qClean.includes('1440') ? '2K 1440P' : (s.quality || 'MEDIA').toUpperCase()));
-        const fname = s.filename || `${cleanTitle} [${tag}].${ext}`;
+        const fname = clampWorkerFilename(s.filename || `${shortTitle} [${tag}].${ext}`, ext);
         variants.push({
           id: s.id || `item_${i + 1}`,
           quality: s.quality || `Item #${i + 1}`,
           displayTag: tag,
           label: s.label || s.quality || `Media Item #${i + 1}`,
           format: ext,
-          type: (rawExt === 'm3u8') ? 'HLS' : 'DIRECT',
+          type: isHls ? 'HLS' : 'DIRECT',
           url: s.url,
           ...(s.size ? { size: s.size } : {}),
           ...(s.contentLength ? { contentLength: s.contentLength } : {}),
@@ -5598,16 +6122,15 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
       let sdSource = sources.find(s => s.quality === '480p' || s.quality === '360p' || s.quality === 'SD') || sources[sources.length - 1];
 
       const rawExtOrig = originalSource.format || 'mp4';
-      const ext = (rawExtOrig === 'm3u8' || rawExtOrig === 'mpd') ? 'mp4' : rawExtOrig;
-
-      const fnameOriginal = `${cleanTitle} [Original].${ext}`;
+      const ext = normalizeExt(rawExtOrig, originalSource.url);
+      const fnameOriginal = clampWorkerFilename(`${shortTitle} [Original].${ext}`, ext);
       variants.push({
         id: 'original',
         quality: 'ORIGINAL',
         displayTag: 'ORIGINAL',
         label: originalSource.label || `Original Quality (${ext.toUpperCase()} • Source Master)`,
         format: ext,
-        type: (rawExtOrig === 'm3u8') ? 'HLS' : 'DIRECT',
+        type: isHlsUrlWorker(originalSource.url, rawExtOrig) ? 'HLS' : 'DIRECT',
         url: originalSource.url,
         downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(originalSource.url)}&filename=${encodeURIComponent(fnameOriginal)}&referer=${encodeURIComponent(effectiveReferer)}`,
         streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(originalSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
@@ -5615,15 +6138,15 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
       });
 
       const rawExtHd = hdSource.format || 'mp4';
-      const extHd = (rawExtHd === 'm3u8' || rawExtHd === 'mpd') ? 'mp4' : rawExtHd;
-      const fnameHd = `${cleanTitle} [HD].${extHd}`;
+      const extHd = normalizeExt(rawExtHd, hdSource.url);
+      const fnameHd = clampWorkerFilename(`${shortTitle} [HD].${extHd}`, extHd);
       variants.push({
         id: '1080p',
         quality: '1080p',
         displayTag: 'HD 1080P',
         label: hdSource.label || `MP4 1080p (High Definition)`,
         format: extHd,
-        type: (rawExtHd === 'm3u8') ? 'HLS' : 'DIRECT',
+        type: isHlsUrlWorker(hdSource.url, rawExtHd) ? 'HLS' : 'DIRECT',
         url: hdSource.url,
         downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(hdSource.url)}&filename=${encodeURIComponent(fnameHd)}&referer=${encodeURIComponent(effectiveReferer)}`,
         streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(hdSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
@@ -5631,15 +6154,15 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
       });
 
       const rawExtSd = sdSource.format || 'mp4';
-      const extSd = (rawExtSd === 'm3u8' || rawExtSd === 'mpd') ? 'mp4' : rawExtSd;
-      const fnameSd = `${cleanTitle} [SD].${extSd}`;
+      const extSd = normalizeExt(rawExtSd, sdSource.url);
+      const fnameSd = clampWorkerFilename(`${shortTitle} [SD].${extSd}`, extSd);
       variants.push({
         id: '480p',
         quality: '480p',
         displayTag: 'SD 480P',
         label: sdSource.label || `MP4 480p (Standard Definition)`,
         format: extSd,
-        type: (rawExtSd === 'm3u8') ? 'HLS' : 'DIRECT',
+        type: isHlsUrlWorker(sdSource.url, rawExtSd) ? 'HLS' : 'DIRECT',
         url: sdSource.url,
         downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(sdSource.url)}&filename=${encodeURIComponent(fnameSd)}&referer=${encodeURIComponent(effectiveReferer)}`,
         streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(sdSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
@@ -8399,6 +8922,7 @@ async function getPikPakEdgeFileInfo({ shareId, fileId, passCodeToken = '' }) {
     thumbnail: info.thumbnail_link || info.icon_link || '',
     downloadUrl: primaryDownloadUrl,
     streamUrl: primaryDownloadUrl,
+    webContentLink: info.web_content_link || '',
     medias,
   };
 }
@@ -8478,11 +9002,16 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
     } catch (_) {}
   }
 
-  // 3. Third Attempt: Fetch share page HTML to extract jsToken and clean session cookies
-  if (!data) {
-    let jsToken = '';
-    let cookieHeader = '';
-    const sharePageUrl = `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(surl)}`;
+  let shareid = data?.shareid || data?.share_id || '';
+  let uk = data?.uk || '';
+  let sign = data?.sign || '';
+  let timestamp = data?.timestamp || '';
+  let jsToken = '';
+  let cookieHeader = '';
+  const sharePageUrl = `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(surl)}${dir ? `&path=${encodeURIComponent(dir)}` : ''}`;
+
+  // 3. Always enrich shareid/uk/sign/timestamp (and cookies/jsToken if needed) from share page SSR state
+  if (!data || !(shareid && uk && sign && timestamp)) {
     try {
       const pageResp = await fetch(sharePageUrl, {
         headers: {
@@ -8504,9 +9033,23 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
         if (m && m[1]) {
           jsToken = m[1];
         }
+        const stateMatch = html.match(/window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\});/);
+        if (stateMatch) {
+          try {
+            const st = JSON.parse(stateMatch[1]);
+            const sh = st.pinia?.share || st.share;
+            const si = sh?.shareInfo || st.shareInfo || sh;
+            shareid = shareid || si?.shareid || '';
+            uk = uk || si?.uk || '';
+            sign = sign || si?.sign || '';
+            timestamp = timestamp || si?.timestamp || '';
+          } catch (_) {}
+        }
       }
     } catch (_) {}
+  }
 
+  if (!data) {
     const queryParams = [
       'app_id=250528',
       'web=1',
@@ -8535,6 +9078,8 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
       const json = await resp.json();
       if (json && json.errno === 0) {
         data = json;
+        shareid = shareid || json.share_id || json.shareid || '';
+        uk = uk || json.uk || '';
       } else {
         const errno = json?.errno;
         if (errno === 400141 || errno === 460030 || errno === -9 || errno === 2) {
@@ -8563,6 +9108,7 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
     const name = item.server_filename || item.filename || 'item';
     const thumbs = item.thumbs || {};
     const thumbUrl = thumbs.url3 || thumbs.url2 || thumbs.url1 || thumbs.icon || '';
+    const isVideoFile = String(item.category) === '1' || /\.(mp4|mkv|mov|webm|avi|flv|m4v|3gp|ts)$/i.test(name);
 
     if (isDir) {
       folderList.push({
@@ -8575,6 +9121,13 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
         modifiedTime: item.server_mtime,
       });
     } else {
+      let resolvedUrl = item.dlink || item.download_url || item.direct_link || '';
+      if (!resolvedUrl && isVideoFile && shareid && uk && sign && timestamp && item.fs_id) {
+        resolvedUrl = `https://www.1024tera.com/share/streaming?app_id=250528&web=1&channel=dubox&clienttype=0&type=M3U8_AUTO_480&shareid=${encodeURIComponent(shareid)}&uk=${encodeURIComponent(uk)}&sign=${encodeURIComponent(sign)}&timestamp=${encodeURIComponent(timestamp)}&fid=${encodeURIComponent(item.fs_id)}`;
+      }
+      const proxyDlUrl = resolvedUrl
+        ? `/api/v1/terapikpak/download?url=${encodeURIComponent(resolvedUrl)}&filename=${encodeURIComponent(isVideoFile ? name.replace(/\.[^.]+$/, '.mp4') : name)}`
+        : '';
       fileList.push({
         id: String(item.fs_id),
         name,
@@ -8583,10 +9136,10 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
         size: sizeNum,
         sizeFormatted: formatBytesEdge(sizeNum),
         extension: name.includes('.') ? '.' + name.split('.').pop() : '',
-        mimeType: item.category === '1' || name.match(/\.(mp4|mkv|mov|webm|avi|flv)$/i) ? 'video/mp4' : 'application/octet-stream',
+        mimeType: isVideoFile ? 'video/mp4' : 'application/octet-stream',
         thumbnail: thumbUrl,
-        downloadUrl: item.dlink || '',
-        streamUrl: item.dlink || '',
+        downloadUrl: proxyDlUrl || resolvedUrl,
+        streamUrl: resolvedUrl,
         modifiedTime: item.server_mtime,
       });
     }
@@ -8606,6 +9159,10 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
     success: true,
     provider: 'terabox',
     surl,
+    shareid,
+    uk,
+    sign,
+    timestamp,
     currentDir: dir,
     breadcrumbs,
     folders: folderList,
@@ -9412,6 +9969,10 @@ export default {
           upstreamReferer = 'https://simpbun.com/';
         } else if (uParam.includes('notfans.com') || originalRefererParam.includes('notfans.com')) {
           upstreamReferer = 'https://notfans.com/';
+        } else if (uParam.includes('terabox') || uParam.includes('1024tera') || uParam.includes('freeterabox') || originalRefererParam.includes('1024tera') || originalRefererParam.includes('terabox')) {
+          upstreamReferer = originalRefererParam || 'https://www.1024tera.com/';
+        } else if (uParam.includes('mypikpak.com') || uParam.includes('mypikpak.net') || originalRefererParam.includes('mypikpak')) {
+          upstreamReferer = '';
         } else if (uParam.includes('canarycdn.lol')) {
           upstreamReferer = '';
         } else if (!upstreamReferer) {
@@ -9424,6 +9985,7 @@ export default {
         const candidateReferers = [
           upstreamReferer,
           '',
+          'https://www.1024tera.com/',
           'https://vk.com/',
           'https://www.camwhores.tv/',
           'https://player.upnerd.net/',
@@ -9462,7 +10024,7 @@ export default {
             try {
               const sRes = await fetchViaRawSocket(uParam, {
                 headers: {
-                  'referer': ref,
+                  ...(ref ? { 'referer': ref } : {}),
                   'user-agent': BROWSER_UA,
                   'accept': '*/*',
                   ...(rangeHdr ? { 'range': rangeHdr } : {})
@@ -9481,10 +10043,12 @@ export default {
             try {
               const upstreamHeaders = {
                 'user-agent': BROWSER_UA,
-                'Referer': ref,
-                'origin': ref.endsWith('/') ? ref.slice(0, -1) : ref,
                 'accept': '*/*',
               };
+              if (ref) {
+                upstreamHeaders['Referer'] = ref;
+                upstreamHeaders['origin'] = ref.endsWith('/') ? ref.slice(0, -1) : ref;
+              }
               if (rangeHdr) upstreamHeaders['range'] = rangeHdr;
 
               const res = await fetch(uParam, {
@@ -9523,7 +10087,7 @@ export default {
             try {
               const sRes = await fetchViaRawSocket(uParam, {
                 headers: {
-                  'referer': ref,
+                  ...(ref ? { 'referer': ref } : {}),
                   'user-agent': BROWSER_UA,
                   'accept': '*/*',
                   ...(rangeHdr ? { 'range': rangeHdr } : {})
@@ -9543,122 +10107,43 @@ export default {
 
         const ct = (upstream.headers.get('content-type') || '').toLowerCase();
 
-        // Handle HLS playlist download: transmux clean MPEG-TS segments into standard ISOBMFF MP4 with patched duration for iOS Photos compatibility
-        if (uParam.includes('.m3u8') || ct.includes('mpegurl') || uParam.includes('/master/')) {
-          let activePlUrl = uParam;
-          let playlistText = await upstream.text();
-          let segLines = playlistText.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
-          if (playlistText.includes('#EXT-X-STREAM-INF')) {
-            const firstPl = segLines.find(l => l.includes('.m3u8'));
-            if (firstPl) {
-              const subPlUrl = new URL(firstPl, activePlUrl).toString();
-              const subPlRes = await fetch(subPlUrl, {
-                headers: { 'user-agent': BROWSER_UA, 'Referer': upstreamReferer, 'accept': '*/*' }
-              });
-              if (subPlRes.ok) {
-                const subText = await subPlRes.text();
-                activePlUrl = subPlUrl;
-                playlistText = subText;
-                segLines = subText.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
-              }
-            }
+        // Handle HLS playlist download (even when disguised behind streaming URLs or query params) -> iOS Photos MP4
+        if (isHlsUrlWorker(uParam) || ct.includes('mpegurl') || ct.includes('text/plain') || fParam.toLowerCase().endsWith('.m3u8')) {
+          const maybeText = await upstream.text();
+          if (maybeText.trim().startsWith('#EXTM3U')) {
+            const mp4Resp = await streamHlsAsIosMp4Response(
+              uParam,
+              maybeText,
+              upstreamReferer,
+              candidateReferers,
+              fParam
+            );
+            if (mp4Resp) return mp4Resp;
+            return errorResponse(404, 'NO_MEDIA_FOUND', 'Playlist empty', 'HLS playlist contained no downloadable segments.');
           }
-
-          let totalDurationSec = 0;
-          for (const match of playlistText.matchAll(/#EXTINF:\s*([0-9.]+)/gi)) {
-            totalDurationSec += parseFloat(match[1]) || 0;
+          // Not an HLS playlist (or unexpected text payload) -> recreate response or reject HTML pages
+          if (ct.includes('text/html') || /^\s*<!doctype|^\s*<html/i.test(maybeText)) {
+            return errorResponse(502, 'UPSTREAM_ERROR', 'Invalid media', 'Upstream returned an HTML page instead of a playable video file.');
           }
-          if (totalDurationSec <= 0) totalDurationSec = 60;
-
-          const segmentUrls = segLines.map(l => new URL(l, activePlUrl).toString());
-          if (segmentUrls.length > 0) {
-            let safeFilename = fParam.replace(/[/\\?%*:|"<>]/g, '').trim();
-            if (!/\.mp4$/i.test(safeFilename)) {
-              safeFilename = safeFilename.replace(/\.[^.]+$/, '') + '.mp4';
-            }
-            const asciiFilename = safeFilename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
-
-            const stream = new ReadableStream({
-              async start(controller) {
-                const transmuxer = new muxjs.mp4.Transmuxer({ remux: true, keepOriginalTimestamps: true });
-                let initSent = false;
-
-                transmuxer.on('data', (segment) => {
-                  if (segment.initSegment && !initSent) {
-                    initSent = true;
-                    const patchedInit = patchInitSegmentDuration(segment.initSegment, totalDurationSec);
-                    controller.enqueue(patchedInit);
-                  }
-                  if (segment.data && segment.data.byteLength > 0) {
-                    controller.enqueue(segment.data);
-                  }
-                });
-
-                try {
-                  for (const segUrl of segmentUrls) {
-                    let sRes = null;
-                    for (const ref of candidateReferers) {
-                      try {
-                        const r = await fetch(segUrl, {
-                          headers: {
-                            'user-agent': BROWSER_UA,
-                            'Referer': ref,
-                            'accept': '*/*',
-                          }
-                        });
-                        if (r.ok) { sRes = r; break; }
-                      } catch (_) {}
-                    }
-                    if (!sRes || !sRes.ok) continue;
-
-                    const ab = await sRes.arrayBuffer();
-                    const u8 = new Uint8Array(ab);
-                    let offset = 0;
-                    for (let j = 0; j < Math.min(u8.length - 188, 2048); j++) {
-                      if (u8[j] === 0x47 && u8[j + 188] === 0x47) {
-                        offset = j;
-                        break;
-                      }
-                    }
-                    const cleanTs = offset > 0 ? u8.subarray(offset) : u8;
-                    try {
-                      transmuxer.push(cleanTs);
-                      transmuxer.flush();
-                    } catch (_) {
-                      if (!initSent) controller.enqueue(cleanTs);
-                    }
-                  }
-                } catch (_) {
-                } finally {
-                  controller.close();
-                }
-              }
-            });
-
-            const hdrs = new Headers();
-            hdrs.set('Content-Type', 'video/mp4');
-            hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
-            hdrs.set('X-Display-Filename', asciiFilename);
-            hdrs.set('Cache-Control', 'private, no-store');
-            hdrs.set('Access-Control-Allow-Origin', '*');
-            return new Response(stream, { status: 200, headers: hdrs });
-          }
+          const fallbackBytes = new TextEncoder().encode(maybeText);
+          upstream = new Response(fallbackBytes, { status: upstream.status, headers: upstream.headers });
         }
 
-        let defaultExt = '.mp4';
-        if (ct.includes('image/jpeg') || ct.includes('image/jpg')) defaultExt = '.jpg';
-        else if (ct.includes('image/png')) defaultExt = '.png';
-        else if (ct.includes('image/webp')) defaultExt = '.webp';
-        else if (ct.includes('video/webm')) defaultExt = '.webm';
-
-        let safeFilename = fParam.replace(/[/\\?%*:|"<>]/g, '').trim();
-        if (!/\.[a-zA-Z0-9]{3,4}$/.test(safeFilename)) {
-          safeFilename += defaultExt;
+        if (ct.includes('text/html')) {
+          return errorResponse(502, 'UPSTREAM_ERROR', 'Invalid media', 'Upstream returned an HTML page instead of a playable video file.');
         }
+
+        let defaultExt = 'mp4';
+        if (ct.includes('image/jpeg') || ct.includes('image/jpg')) defaultExt = 'jpg';
+        else if (ct.includes('image/png')) defaultExt = 'png';
+        else if (ct.includes('image/webp')) defaultExt = 'webp';
+        else if (ct.includes('video/webm')) defaultExt = 'webm';
+
+        const safeFilename = clampWorkerFilename(fParam, fParam.includes('.') ? '' : defaultExt).replace(/"/g, '');
         const asciiFilename = safeFilename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
 
         const hdrs = new Headers();
-        hdrs.set('Content-Type', upstream.headers.get('content-type') || (defaultExt === '.jpg' ? 'image/jpeg' : 'video/mp4'));
+        hdrs.set('Content-Type', upstream.headers.get('content-type') || (defaultExt === 'jpg' ? 'image/jpeg' : 'video/mp4'));
         hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
         hdrs.set('X-Display-Filename', asciiFilename);
         hdrs.set('Cache-Control', 'private, no-store');
@@ -9720,6 +10205,10 @@ export default {
           upstreamReferer = 'https://simpbun.com/';
         } else if (uParam.includes('notfans.com') || originalRefererParam.includes('notfans.com')) {
           upstreamReferer = 'https://notfans.com/';
+        } else if (uParam.includes('terabox') || uParam.includes('1024tera') || uParam.includes('freeterabox') || originalRefererParam.includes('1024tera') || originalRefererParam.includes('terabox')) {
+          upstreamReferer = originalRefererParam || 'https://www.1024tera.com/';
+        } else if (uParam.includes('mypikpak.com') || uParam.includes('mypikpak.net') || originalRefererParam.includes('mypikpak')) {
+          upstreamReferer = '';
         } else if (uParam.includes('canarycdn.lol')) {
           upstreamReferer = '';
         } else if (!upstreamReferer) {
@@ -9732,6 +10221,8 @@ export default {
         const isThumb = pathname.includes('/thumb');
         const candidateReferers = [
           upstreamReferer,
+          '',
+          'https://www.1024tera.com/',
           'https://vk.com/',
           'https://www.camwhores.tv/',
           'https://player.upnerd.net/',
@@ -9752,7 +10243,6 @@ export default {
           'https://www.redgifs.com/',
           'https://jwplyr.com/',
           'https://vidoy.com/',
-          '',
         ];
 
         const rangeHdr = request.headers.get('range');
@@ -9765,7 +10255,7 @@ export default {
             try {
               const sRes = await fetchViaRawSocket(uParam, {
                 headers: {
-                  'referer': ref,
+                  ...(ref ? { 'referer': ref } : {}),
                   'user-agent': BROWSER_UA,
                   'accept': '*/*',
                   ...(rangeHdr ? { 'range': rangeHdr } : {})
@@ -9784,10 +10274,12 @@ export default {
             try {
               const upstreamHeaders = {
                 'user-agent': BROWSER_UA,
-                'Referer': ref,
-                'origin': ref.endsWith('/') ? ref.slice(0, -1) : ref,
                 'accept': '*/*',
               };
+              if (ref) {
+                upstreamHeaders['Referer'] = ref;
+                upstreamHeaders['origin'] = ref.endsWith('/') ? ref.slice(0, -1) : ref;
+              }
               if (rangeHdr) upstreamHeaders['range'] = rangeHdr;
 
               const res = await fetch(uParam, {
@@ -9826,7 +10318,7 @@ export default {
             try {
               const sRes = await fetchViaRawSocket(uParam, {
                 headers: {
-                  'referer': ref,
+                  ...(ref ? { 'referer': ref } : {}),
                   'user-agent': BROWSER_UA,
                   'accept': '*/*',
                   ...(rangeHdr ? { 'range': rangeHdr } : {})
@@ -9847,7 +10339,7 @@ export default {
         const upstreamCt = (upstream.headers.get('content-type') || '').toLowerCase();
 
         // Rewrite HLS playlists to proxy segments through /api/v1/fetch/stream
-        if (uParam.includes('.m3u8') || upstreamCt.includes('mpegurl')) {
+        if (isHlsUrlWorker(uParam) || upstreamCt.includes('mpegurl')) {
           const m3u8Text = await upstream.text();
           const rewritten = m3u8Text.split('\n').map(line => {
             const trimmed = line.trim();
@@ -9867,13 +10359,7 @@ export default {
         if (uParam.includes('obchat.co') || uParam.includes('tvthai.co') || uParam.includes('.ts') || (uParam.includes('.jpg') && !isThumb)) {
           const rawBuf = await upstream.arrayBuffer();
           const u8 = new Uint8Array(rawBuf);
-          let offset = 0;
-          for (let j = 0; j < Math.min(u8.length - 188, 2048); j++) {
-            if (u8[j] === 0x47 && u8[j + 188] === 0x47) {
-              offset = j;
-              break;
-            }
-          }
+          const offset = findTsSyncOffsetWorker(u8);
           if (offset > 0 || u8[0] === 0x47) {
             const cleanBuf = offset > 0 ? u8.subarray(offset) : u8;
             const hdrs = new Headers();
@@ -9980,13 +10466,32 @@ export default {
           return errorResponse(400, 'INVALID_URL', 'Invalid URL', 'Media URL is invalid or restricted.');
         }
 
-        const upstreamHeaders = {
-          'user-agent': BROWSER_UA,
-        };
+        const isDownload = pathname.includes('/download');
+        const lowerMedia = mediaUrl.toLowerCase();
+        const isTeraboxMedia = lowerMedia.includes('1024tera') || lowerMedia.includes('terabox') || lowerMedia.includes('freeterabox');
+        const tpReferer = isTeraboxMedia ? 'https://www.1024tera.com/' : '';
+        const upstreamHeaders = { 'user-agent': BROWSER_UA };
+        if (tpReferer) upstreamHeaders['Referer'] = tpReferer;
         const rangeHdr = request.headers.get('range');
         if (rangeHdr) upstreamHeaders['range'] = rangeHdr;
 
         const upstream = await fetch(mediaUrl, { headers: upstreamHeaders });
+        const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+
+        if (isDownload && (isHlsUrlWorker(mediaUrl) || ct.includes('mpegurl'))) {
+          const plText = await upstream.text();
+          if (plText.trim().startsWith('#EXTM3U')) {
+            const mp4Resp = await streamHlsAsIosMp4Response(
+              mediaUrl,
+              plText,
+              tpReferer || 'https://www.1024tera.com/',
+              [tpReferer, 'https://www.1024tera.com/', ''],
+              targetFilename || 'terapikpak.mp4'
+            );
+            if (mp4Resp) return mp4Resp;
+          }
+        }
+
         const hdrs = new Headers();
         hdrs.set('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
         hdrs.set('Access-Control-Allow-Origin', '*');
@@ -9997,10 +10502,11 @@ export default {
         if (upstream.headers.has('content-range')) {
           hdrs.set('Content-Range', upstream.headers.get('content-range'));
         }
-        if (pathname.includes('/download')) {
-          const safeName = (targetFilename || 'download').replace(/"/g, '');
+        if (isDownload) {
+          const safeName = clampWorkerFilename(targetFilename || 'download.mp4', (targetFilename || '').includes('.') ? '' : 'mp4').replace(/"/g, '');
           const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
           hdrs.set('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+          hdrs.set('X-Display-Filename', asciiName);
         }
         return new Response(upstream.body, { status: upstream.status, headers: hdrs });
       }

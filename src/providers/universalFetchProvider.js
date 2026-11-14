@@ -11,6 +11,7 @@ const {
   parseJwPlayerFromHtmlSync,
   analyzeJwPlayer,
 } = require('./jwplayer');
+const terapikpakProvider = require('./terapikpakProvider');
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -122,6 +123,42 @@ async function getCdndlapMapping() {
   return cdndlapCache;
 }
 
+async function parseHlsMasterSourcesWorkerOrNode(masterUrl, headers) {
+  const sources = [];
+  try {
+    const plRes = await fetch(masterUrl, {
+      headers,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (plRes.ok) {
+      const plText = await plRes.text();
+      const lines = plText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
+          const resMatch = lines[i].match(/RESOLUTION=(\d+)x(\d+)/i) || lines[i].match(/NAME=['"]?(\d+p)['"]?/i);
+          const height = resMatch ? parseInt(resMatch[2] || resMatch[1], 10) : 720;
+          const qualityLabel = height ? `${height}p` : 'HD';
+          let k = i + 1;
+          while (k < lines.length && lines[k].startsWith('#')) k++;
+          const nextLine = lines[k];
+          if (nextLine) {
+            const subUrl = new URL(nextLine, masterUrl).toString();
+            sources.push({
+              url: subUrl,
+              quality: qualityLabel,
+              label: `MP4 ${qualityLabel} (${height >= 1080 ? 'Full HD' : height >= 720 ? 'High Definition' : 'Standard Definition'})`,
+              format: 'mp4',
+              height,
+            });
+          }
+        }
+      }
+      sources.sort((a, b) => (b.height || 0) - (a.height || 0));
+    }
+  } catch (_) {}
+  return sources;
+}
+
 async function resolveInwpornCode(code, pageTitle, pagePoster, originUrl) {
   if (!code) return null;
 
@@ -129,38 +166,15 @@ async function resolveInwpornCode(code, pageTitle, pagePoster, originUrl) {
   const cdndlapData = await getCdndlapMapping();
   if (cdndlapData && cdndlapData[code]) {
     const item = cdndlapData[code];
-    const r2url = `https://cdn.cdndlap.com/backup/src/hls/${item.path}`;
-    const thumb = item.thumb ? `https://thumb.cdndlap.com/dl/${item.thumb}` : pagePoster;
-    let sources = [];
-    try {
-      const plRes = await fetch(r2url, {
-        headers: { 'User-Agent': USER_AGENT, Referer: 'https://player.cdndlap.com/' },
-        signal: AbortSignal.timeout(5000),
-      });
-      if (plRes.ok) {
-        const plText = await plRes.text();
-        const lines = plText.split('\n').map(l => l.trim()).filter(Boolean);
-        for (let i = 0; i < lines.length; i++) {
-          if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
-            const resMatch = lines[i].match(/RESOLUTION=(\d+)x(\d+)/i) || lines[i].match(/NAME=['"]?(\d+p)['"]?/i);
-            const height = resMatch ? parseInt(resMatch[2] || resMatch[1], 10) : 720;
-            const qualityLabel = height ? `${height}p` : 'HD';
-            const nextLine = lines[i + 1];
-            if (nextLine && !nextLine.startsWith('#')) {
-              const subUrl = new URL(nextLine, r2url).toString();
-              sources.push({
-                url: subUrl,
-                quality: qualityLabel,
-                label: `${qualityLabel} (${height >= 1080 ? 'Full HD' : height >= 720 ? 'High Definition' : 'Standard Definition'})`,
-                format: 'mp4',
-                height,
-              });
-            }
-          }
-        }
-        sources.sort((a, b) => (b.height || 0) - (a.height || 0));
-      }
-    } catch (_) {}
+    const rawPath = item.path || item.r2_url || item.file || item.hls || item.url;
+    const r2url = rawPath.startsWith('http') ? rawPath : `https://cdn.cdndlap.com/backup/src/hls/${rawPath}`;
+    const thumb = item.thumb
+      ? (item.thumb.startsWith('http') ? item.thumb : `https://thumb.cdndlap.com/dl/${item.thumb.replace(/^\/+/, '')}`)
+      : pagePoster;
+    let sources = await parseHlsMasterSourcesWorkerOrNode(r2url, {
+      'User-Agent': USER_AGENT,
+      Referer: 'https://player.cdndlap.com/',
+    });
 
     if (sources.length === 0) {
       sources = [
@@ -181,7 +195,7 @@ async function resolveInwpornCode(code, pageTitle, pagePoster, originUrl) {
     });
   }
 
-  // 2. Check Upnerd codeview
+  // 2. Check Upnerd codeview + parse master playlist into real resolution sub-playlists
   try {
     const codeRes = await fetch(`https://codeview.upnerd.net/${code}.json`, {
       headers: { 'User-Agent': USER_AGENT, Referer: 'https://player.upnerd.net/' },
@@ -190,23 +204,72 @@ async function resolveInwpornCode(code, pageTitle, pagePoster, originUrl) {
     if (codeRes.ok) {
       const cJson = await codeRes.json();
       if (cJson && cJson.r2_url) {
+        const upThumb = cJson.tv_pic
+          ? (cJson.tv_pic.startsWith('http') ? cJson.tv_pic : `https://img.upnerd.net/${cJson.tv_pic.replace(/^\/+/, '')}`)
+          : pagePoster;
+        let sources = await parseHlsMasterSourcesWorkerOrNode(cJson.r2_url, {
+          'User-Agent': USER_AGENT,
+          Referer: 'https://player.upnerd.net/',
+        });
+        if (sources.length === 0) {
+          sources = [
+            { url: cJson.r2_url, quality: '720p', label: 'MP4 720p (High Definition)', format: 'mp4', height: 720 },
+            { url: cJson.r2_url, quality: '480p', label: 'MP4 480p (Standard Definition)', format: 'mp4', height: 480 },
+          ];
+        }
         return await buildStandardResult({
           title: pageTitle || 'Video',
           author: 'Inwporn',
           duration: '',
-          thumbnail: cJson.tv_pic ? `https://img.upnerd.net/${cJson.tv_pic}` : pagePoster,
+          thumbnail: upThumb,
           platform: 'inwporn',
           sourceUrl: originUrl,
           referer: 'https://player.upnerd.net/',
-          sources: [
-            { url: cJson.r2_url, quality: '720p', label: '720p (High Definition)', format: 'mp4', height: 720 },
-            { url: cJson.r2_url, quality: '480p', label: '480p (Standard Definition)', format: 'mp4', height: 480 },
-          ],
+          sources,
           customVariants: true,
         });
       }
     }
   } catch (_) {}
+
+  // 3. Fallback: directly inspect player.upnerd.net / player.cdndlap.com embed HTML
+  for (const playerUrl of [
+    `https://player.upnerd.net/view?s=${encodeURIComponent(code)}`,
+    `https://player.cdndlap.com/view.html?s=${encodeURIComponent(code)}`,
+  ]) {
+    try {
+      const pRef = new URL(playerUrl).origin + '/';
+      const pRes = await fetch(playerUrl, {
+        headers: { 'User-Agent': USER_AGENT, Referer: originUrl || pRef },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (pRes.ok) {
+        const pHtml = await pRes.text();
+        const m3u8M = pHtml.match(/https?:\/\/[^\s"'<>\\]+\.m3u8[^\s"'<>\\]*/i);
+        const mp4M = pHtml.match(/https?:\/\/[^\s"'<>\\]+\.mp4[^\s"'<>\\]*/i);
+        const foundUrl = (m3u8M && m3u8M[0]) || (mp4M && mp4M[0]);
+        if (foundUrl) {
+          let sources = foundUrl.includes('.m3u8')
+            ? await parseHlsMasterSourcesWorkerOrNode(foundUrl, { 'User-Agent': USER_AGENT, Referer: pRef })
+            : [];
+          if (sources.length === 0) {
+            sources = [{ url: foundUrl, quality: '720p', label: 'MP4 720p (High Definition)', format: 'mp4', height: 720 }];
+          }
+          return await buildStandardResult({
+            title: pageTitle || 'Video',
+            author: 'Inwporn',
+            duration: '',
+            thumbnail: pagePoster,
+            platform: 'inwporn',
+            sourceUrl: originUrl,
+            referer: pRef,
+            sources,
+            customVariants: true,
+          });
+        }
+      }
+    } catch (_) {}
+  }
 
   return null;
 }
@@ -376,7 +439,9 @@ function convertYtDlpInfoToSources(info, fallbackUrl) {
 // ============================================================================
 
 async function buildStandardResult({ title, author, duration, thumbnail, platform, sourceUrl, sources, referer, customVariants }) {
-  const cleanTitle = (title || 'Media Video').replace(/[/\\?%*:|"<>]/g, '').trim();
+  const fullTitle = (title || 'Media Video').replace(/[\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleanTitle = fullTitle.replace(/[/\\?%*:|"<>]/g, '').trim();
+  const fileBase = (cleanTitle || 'Media Video').slice(0, 80).trim() || 'Media Video';
   const variants = [];
 
   // Group sources by quality and deduplicate
@@ -389,25 +454,39 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
     validSources[0] ||
     { url: sourceUrl, quality: 'Original', format: 'mp4' };
 
-  const effectiveReferer = referer || (sourceUrl.includes('filecoster.com')
-    ? 'https://filecoster.com/'
-    : (sourceUrl.includes('jwplyr.com') || (originalSource && originalSource.url && originalSource.url.includes('overfetch.video')))
-    ? 'https://jwplyr.com/'
-    : sourceUrl);
+  const effectiveReferer = referer !== undefined
+    ? referer
+    : (sourceUrl.includes('filecoster.com')
+      ? 'https://filecoster.com/'
+      : (sourceUrl.includes('jwplyr.com') || (originalSource && originalSource.url && originalSource.url.includes('overfetch.video')))
+      ? 'https://jwplyr.com/'
+      : sourceUrl);
+
+  const isUrlHls = (u, fmt) =>
+    fmt === 'm3u8' ||
+    /\.m3u8(\?|$)/i.test(String(u || '')) ||
+    /type=M3U8/i.test(String(u || '')) ||
+    /\/master\//i.test(String(u || ''));
 
   if (customVariants) {
     for (let i = 0; i < validSources.length; i++) {
       const s = validSources[i];
       const sExt = s.format || 'mp4';
-      const dlExt = (sExt === 'm3u8' || sExt === 'mpd') ? 'mp4' : sExt;
-      const fname = s.filename ? s.filename.replace(/\.(m3u8|mpd)$/i, '.mp4') : `${cleanTitle} [${s.quality || `item_${i + 1}`}].${dlExt}`;
+      const dlExt = (sExt === 'm3u8' || sExt === 'mpd' || sExt === 'mkv' || sExt === 'webm' || sExt === 'ts') ? 'mp4' : sExt;
+      const rawFname = s.filename
+        ? s.filename.replace(/[/\\?%*:|"<>]/g, '').replace(/\.(m3u8|mpd|mkv|webm|ts)$/i, '.mp4').trim()
+        : `${fileBase} [${s.quality || `item_${i + 1}`}].${dlExt}`;
+      const fname = rawFname.length > 96
+        ? `${rawFname.replace(/\.[^.]+$/, '').slice(0, 85).trim()}.${dlExt}`
+        : rawFname;
+      const hlsFlag = isUrlHls(s.url, sExt);
       variants.push({
         id: s.id || `item_${i + 1}`,
         quality: s.quality || `Item #${i + 1}`,
         displayTag: s.displayTag || s.quality || 'MEDIA',
         label: s.label || s.quality || `Media Item #${i + 1}`,
         format: dlExt,
-        type: sExt === 'm3u8' ? 'HLS' : sExt === 'mpd' ? 'DASH' : 'DIRECT',
+        type: hlsFlag ? 'HLS' : sExt === 'mpd' ? 'DASH' : 'DIRECT',
         url: s.url,
         ...(s.size ? { size: s.size } : s.filesize ? { size: formatSize(s.filesize) } : {}),
         ...(s.contentLength ? { contentLength: s.contentLength } : s.filesize ? { contentLength: s.filesize } : {}),
@@ -421,15 +500,15 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
   } else {
     // 1. ORIGINAL Master Variant (always present as canonical download option)
     const origExt = originalSource.format || 'mp4';
-    const origDlExt = (origExt === 'm3u8' || origExt === 'mpd') ? 'mp4' : origExt;
-    const fnameOriginal = `${cleanTitle} [Original].${origDlExt}`;
+    const origDlExt = (origExt === 'm3u8' || origExt === 'mpd' || origExt === 'mkv' || origExt === 'webm' || origExt === 'ts') ? 'mp4' : origExt;
+    const fnameOriginal = `${fileBase} [Original].${origDlExt}`;
     variants.push({
       id: 'original',
       quality: 'ORIGINAL',
       displayTag: 'ORIGINAL',
       label: originalSource.label || `Original Quality (${origDlExt.toUpperCase()} • Source Master)`,
       format: origDlExt,
-      type: origExt === 'm3u8' ? 'HLS' : origExt === 'mpd' ? 'DASH' : 'DIRECT',
+      type: isUrlHls(originalSource.url, origExt) ? 'HLS' : origExt === 'mpd' ? 'DASH' : 'DIRECT',
       url: originalSource.url,
       downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(originalSource.url)}&filename=${encodeURIComponent(fnameOriginal)}&referer=${encodeURIComponent(effectiveReferer)}`,
       streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(originalSource.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
@@ -484,15 +563,15 @@ async function buildStandardResult({ title, author, duration, thumbnail, platfor
       addedQualities.add(id);
 
       const rawExt = s.format || (isAudio ? 'mp3' : 'mp4');
-      const ext = (rawExt === 'm3u8' || rawExt === 'mpd') ? 'mp4' : rawExt;
-      const fname = `${cleanTitle} [${displayTag}].${ext}`;
+      const ext = (rawExt === 'm3u8' || rawExt === 'mpd' || rawExt === 'mkv' || rawExt === 'webm' || rawExt === 'ts') ? 'mp4' : rawExt;
+      const fname = `${fileBase} [${displayTag}].${ext}`;
       variants.push({
         id,
         quality: id,
         displayTag,
         label,
         format: ext,
-        type: rawExt === 'm3u8' ? 'HLS' : rawExt === 'mpd' ? 'DASH' : 'DIRECT',
+        type: isUrlHls(s.url, rawExt) ? 'HLS' : rawExt === 'mpd' ? 'DASH' : 'DIRECT',
         url: s.url,
         downloadUrl: `/api/v1/fetch/download?url=${encodeURIComponent(s.url)}&filename=${encodeURIComponent(fname)}&referer=${encodeURIComponent(effectiveReferer)}`,
         streamUrl: `/api/v1/fetch/stream?url=${encodeURIComponent(s.url)}&referer=${encodeURIComponent(effectiveReferer)}`,
@@ -2360,21 +2439,215 @@ async function analyzeUscinema(rawUrl) {
   });
 }
 
-function isTeraboxUrl(rawUrl) {
+function isPikPakUrl(rawUrl) {
+  return terapikpakProvider.isPikPakUrl(rawUrl);
+}
+
+async function analyzePikPak(rawUrl) {
+  let parsed;
   try {
-    const h = new URL(rawUrl).hostname.toLowerCase();
-    return (
-      h.includes('terabox') ||
-      h.includes('1024tera') ||
-      h.includes('4funbox') ||
-      h.includes('mirrobox') ||
-      h.includes('momerybox') ||
-      h.includes('tibibox') ||
-      h.includes('terafileshare')
-    );
-  } catch (_) {
-    return false;
+    parsed = terapikpakProvider.parsePikPakShare(rawUrl);
+  } catch (err) {
+    const outErr = new Error(err.message || 'Invalid PikPak link.');
+    outErr.code = 'INVALID_URL';
+    outErr.status = 400;
+    throw outErr;
   }
+
+  let browse = await terapikpakProvider.browsePikPak({ url: rawUrl });
+  if (browse && browse.requirePassword) {
+    const err = new Error('This PikPak share is password protected. Open it in TerapikPak Downloader to enter the password.');
+    err.code = 'PASSWORD_REQUIRED';
+    err.status = 403;
+    throw err;
+  }
+
+  const passCodeToken = browse?.passCodeToken || '';
+  let targetFiles = Array.isArray(browse?.files) ? browse.files : [];
+
+  // If URL points to a specific fileId (often 3rd segment or inside subfolder), resolve it directly first
+  if (parsed.fileId) {
+    try {
+      const directInfo = await terapikpakProvider.getPikPakFileInfo({
+        shareId: parsed.shareId,
+        fileId: parsed.fileId,
+        passCodeToken,
+      });
+      if (directInfo && directInfo.downloadUrl) {
+        const sources = [];
+        const seenUrls = new Set();
+        const medias = Array.isArray(directInfo.medias) ? directInfo.medias : [];
+        for (const m of medias) {
+          if (!m.url || seenUrls.has(m.url)) continue;
+          seenUrls.add(m.url);
+          sources.push({
+            url: m.url,
+            quality: m.quality || (m.height ? `${m.height}p` : 'HD'),
+            label: `${m.quality || 'Stream'} (${m.resolution || directInfo.sizeFormatted || 'MP4'})`,
+            format: 'mp4',
+            height: Number(m.height) || 720,
+            filesize: directInfo.size || null,
+          });
+        }
+        if (directInfo.webContentLink && !seenUrls.has(directInfo.webContentLink)) {
+          sources.unshift({
+            url: directInfo.webContentLink,
+            quality: 'Original',
+            label: `Original File (${directInfo.sizeFormatted || 'MP4'})`,
+            format: 'mp4',
+            height: 1080,
+            filesize: directInfo.size || null,
+          });
+        }
+        if (sources.length === 0 && directInfo.downloadUrl) {
+          sources.push({
+            url: directInfo.downloadUrl,
+            quality: 'Original',
+            label: `Original (${directInfo.sizeFormatted || 'MP4'})`,
+            format: 'mp4',
+            height: 1080,
+            filesize: directInfo.size || null,
+          });
+        }
+        return await buildStandardResult({
+          title: (directInfo.name || browse?.shareTitle || 'PikPak Video').replace(/\.[^.]+$/, ''),
+          author: 'PikPak',
+          thumbnail: directInfo.thumbnail || '',
+          platform: 'pikpak',
+          sourceUrl: rawUrl,
+          referer: '',
+          sources,
+        });
+      }
+    } catch (_) {
+      // Fallback to browsing folder hierarchy (some PikPak URLs encode parent chain / folder id in 3rd segment)
+    }
+  }
+
+  // If root/target folder has only subfolders and no files, traverse up to 3 subfolders to find media files
+  if (targetFiles.length === 0 && Array.isArray(browse?.folders) && browse.folders.length > 0) {
+    for (const sub of browse.folders.slice(0, 3)) {
+      try {
+        const subRes = await terapikpakProvider.browsePikPak({
+          shareId: parsed.shareId,
+          parentId: sub.id,
+          pwd: parsed.pwd || '',
+        });
+        if (Array.isArray(subRes?.files) && subRes.files.length > 0) {
+          targetFiles = subRes.files;
+          browse = { ...browse, ...subRes, passCodeToken: subRes.passCodeToken || passCodeToken };
+          break;
+        }
+      } catch (_) {}
+    }
+  }
+
+  const videoFiles = targetFiles.filter(
+    f =>
+      String(f.mimeType || '').startsWith('video/') ||
+      /\.(mp4|mkv|mov|avi|webm|ts|m4v|3gp|flv)$/i.test(String(f.name || ''))
+  );
+  const candidates = videoFiles.length > 0 ? videoFiles : targetFiles.slice(0, 8);
+
+  const resolvedFiles = [];
+  for (const f of candidates.slice(0, 6)) {
+    try {
+      const info = await terapikpakProvider.getPikPakFileInfo({
+        shareId: parsed.shareId,
+        fileId: f.id,
+        passCodeToken: browse?.passCodeToken || passCodeToken,
+      });
+      if (info && info.downloadUrl) {
+        resolvedFiles.push(info);
+      }
+    } catch (_) {}
+  }
+
+  if (resolvedFiles.length === 1) {
+    const only = resolvedFiles[0];
+    const sources = [];
+    const seen = new Set();
+    if (only.webContentLink) {
+      seen.add(only.webContentLink);
+      sources.push({
+        url: only.webContentLink,
+        quality: 'Original',
+        label: `Original (${only.sizeFormatted || 'MP4'})`,
+        format: 'mp4',
+        height: 1080,
+        filesize: only.size || null,
+      });
+    }
+    for (const m of Array.isArray(only.medias) ? only.medias : []) {
+      if (!m.url || seen.has(m.url)) continue;
+      seen.add(m.url);
+      sources.push({
+        url: m.url,
+        quality: m.quality || (m.height ? `${m.height}p` : 'HD'),
+        label: `${m.quality || 'HD'} (${m.resolution || only.sizeFormatted || 'MP4'})`,
+        format: 'mp4',
+        height: Number(m.height) || 720,
+        filesize: only.size || null,
+      });
+    }
+    if (sources.length === 0 && only.downloadUrl) {
+      sources.push({
+        url: only.downloadUrl,
+        quality: 'Original',
+        label: `Original (${only.sizeFormatted || 'MP4'})`,
+        format: 'mp4',
+        height: 1080,
+        filesize: only.size || null,
+      });
+    }
+    return await buildStandardResult({
+      title: (only.name || browse?.shareTitle || 'PikPak Video').replace(/\.[^.]+$/, ''),
+      author: 'PikPak',
+      thumbnail: only.thumbnail || '',
+      platform: 'pikpak',
+      sourceUrl: rawUrl,
+      referer: '',
+      sources,
+    });
+  }
+
+  if (resolvedFiles.length > 1) {
+    const sources = resolvedFiles.map((rf, idx) => {
+      const bestUrl = rf.webContentLink || rf.downloadUrl || rf.medias?.[0]?.url || '';
+      const cleanBase = String(rf.name || `pikpak_${idx + 1}`).replace(/\.[^.]+$/, '');
+      return {
+        id: `pikpak_${rf.fileId || idx}`,
+        url: bestUrl,
+        quality: cleanBase,
+        displayTag: 'VIDEO',
+        label: `${rf.name} (${rf.sizeFormatted || 'MP4'})`,
+        format: 'mp4',
+        filename: `${cleanBase}.mp4`,
+        height: Number(rf.medias?.[0]?.height) || 720,
+        filesize: rf.size || null,
+      };
+    }).filter(s => s.url);
+
+    return await buildStandardResult({
+      title: browse?.shareTitle || 'PikPak Shared Files',
+      author: 'PikPak',
+      thumbnail: resolvedFiles[0].thumbnail || '',
+      platform: 'pikpak',
+      sourceUrl: rawUrl,
+      referer: '',
+      sources,
+      customVariants: true,
+    });
+  }
+
+  const err = new Error('No downloadable video files found inside this PikPak link. Try opening subfolders in TerapikPak Downloader.');
+  err.code = 'NO_MEDIA_FOUND';
+  err.status = 404;
+  throw err;
+}
+
+function isTeraboxUrl(rawUrl) {
+  return terapikpakProvider.isTeraBoxUrl(rawUrl);
 }
 
 function extractTeraboxSurl(rawUrl) {
@@ -2400,12 +2673,108 @@ async function analyzeTerabox(rawUrl) {
   }
 
   let pathParam = '';
+  let pwdParam = '';
   try {
     const u = new URL(rawUrl);
     if (u.searchParams.has('path')) pathParam = u.searchParams.get('path');
+    else if (u.searchParams.has('dir')) pathParam = u.searchParams.get('dir');
+    if (u.searchParams.has('pwd')) pwdParam = u.searchParams.get('pwd');
   } catch (_) {}
 
-  // 1. Direct page inspection and directory enumeration (supports single files and folders)
+  // 1. Primary resilient TeraBox resolution using TerapikPak provider (handles cookies, jsToken, __INITIAL_STATE__, subfolders & M3U8_AUTO_480)
+  try {
+    let tb = await terapikpakProvider.browseTeraBox({ url: rawUrl, surl: surl.replace(/^1/, ''), dir: pathParam, pwd: pwdParam });
+    if (tb && tb.requirePassword) {
+      const pErr = new Error('This TeraBox share requires a password. Open it in TerapikPak Downloader to enter the password.');
+      pErr.code = 'PASSWORD_REQUIRED';
+      pErr.status = 403;
+      throw pErr;
+    }
+
+    let files = Array.isArray(tb?.files) ? tb.files : [];
+    const pickVideos = (arr) =>
+      arr.filter(
+        f =>
+          String(f.mimeType || '').startsWith('video/') ||
+          /\.(mp4|mkv|mov|avi|webm|ts|m4v|3gp|flv)$/i.test(String(f.name || ''))
+      );
+
+    let videoFiles = pickVideos(files);
+    // If folder root only has subfolders, descend once into the first subfolder to locate videos
+    if (videoFiles.length === 0 && Array.isArray(tb?.folders) && tb.folders.length > 0) {
+      for (const sub of tb.folders.slice(0, 3)) {
+        try {
+          const subTb = await terapikpakProvider.browseTeraBox({
+            url: rawUrl,
+            surl: tb.surl || surl.replace(/^1/, ''),
+            dir: sub.path,
+            pwd: pwdParam,
+          });
+          const subVids = pickVideos(subTb?.files || []);
+          if (subVids.length > 0) {
+            tb = subTb;
+            videoFiles = subVids;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (videoFiles.length > 0) {
+      const sharePageUrl = `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(tb.surl || surl.replace(/^1/, ''))}${tb.currentDir ? `&path=${encodeURIComponent(tb.currentDir)}` : ''}`;
+      const sources = [];
+      for (let i = 0; i < videoFiles.length; i++) {
+        const f = videoFiles[i];
+        const fileName = f.name || `terabox_${i + 1}.mp4`;
+        const cleanName = fileName.replace(/\.[^.]+$/, '');
+        const mediaUrl = f.streamUrl || '';
+        if (!mediaUrl) continue;
+
+        if (videoFiles.length === 1) {
+          sources.push({
+            url: mediaUrl,
+            quality: '480p (iOS MP4)',
+            label: `${fileName} (${f.sizeFormatted || 'MP4'})`,
+            format: 'mp4',
+            height: 480,
+            filesize: f.size || null,
+          });
+        } else {
+          sources.push({
+            id: `tera_${f.id || i}`,
+            url: mediaUrl,
+            quality: cleanName,
+            displayTag: 'VIDEO',
+            label: `${fileName} (${f.sizeFormatted || 'MP4'})`,
+            format: 'mp4',
+            filename: `${cleanName}.mp4`,
+            height: 480,
+            filesize: f.size || null,
+          });
+        }
+      }
+
+      if (sources.length > 0) {
+        const folderTitle =
+          (pathParam ? pathParam.split('/').filter(Boolean).pop() : '') ||
+          (videoFiles.length === 1 ? videoFiles[0].name.replace(/\.[^.]+$/, '') : 'TeraBox Shared Videos');
+        return await buildStandardResult({
+          title: folderTitle,
+          author: 'TeraBox',
+          thumbnail: videoFiles[0].thumbnail || '',
+          platform: 'terabox',
+          sourceUrl: rawUrl,
+          referer: sharePageUrl,
+          sources,
+          customVariants: sources.length > 1,
+        });
+      }
+    }
+  } catch (err) {
+    if (err?.code === 'PASSWORD_REQUIRED') throw err;
+  }
+
+  // 2. Fallback direct SSR __INITIAL_STATE__ inspection (single file / sharing/link edge cases)
   try {
     const cleanSurl = surl.replace(/^1/, '');
     const candidateUrls = [
@@ -2451,34 +2820,14 @@ async function analyzeTerabox(rawUrl) {
         'TeraBox Files';
       const rootThumb = shareInfo?.head_url || '';
 
-      // If a folder directory path is specified or root folder is available, fetch file list
-      const targetDir = pathParam || (shareInfo?.fileInfo?.isdir === '1' ? shareInfo?.fileInfo?.path : '');
       let fileList = [];
-
-      if (targetDir) {
-        try {
-          const listApiUrl = `https://www.1024tera.com/share/list?app_id=250528&web=1&channel=dubox&clienttype=0&shorturl=${encodeURIComponent(surl)}&root=0&dir=${encodeURIComponent(targetDir)}`;
-          const listRes = await fetch(listApiUrl, {
-            headers: { 'User-Agent': USER_AGENT, Referer: finalShareUrl },
-            signal: AbortSignal.timeout(10000),
-          });
-          if (listRes.ok) {
-            const listData = await listRes.json();
-            if (Array.isArray(listData.list)) {
-              fileList = listData.list;
-            }
-          }
-        } catch (_) {}
-      }
-
-      if (fileList.length === 0 && Array.isArray(share?.shareFiles) && share.shareFiles.length > 0) {
+      if (Array.isArray(share?.shareFiles) && share.shareFiles.length > 0) {
         fileList = share.shareFiles;
       }
       if (fileList.length === 0 && share?.currentFile) {
         fileList = [share.currentFile];
       }
 
-      // Filter video files
       const videoFiles = fileList.filter(
         f =>
           f.category === 1 ||
@@ -2529,42 +2878,6 @@ async function analyzeTerabox(rawUrl) {
       }
     }
   } catch (_) {}
-
-  // 2. Gateway API Fallback
-  const gateways = [
-    `https://terabox-dl.qtcloud.workers.dev/api/get-info?shorturl=${encodeURIComponent(surl)}`,
-    `https://terabox-api.grayhat.in/api/v1/download?url=${encodeURIComponent(rawUrl)}`,
-  ];
-  for (const gw of gateways) {
-    try {
-      const gRes = await fetch(gw, {
-        headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-        signal: AbortSignal.timeout(6000),
-      });
-      if (gRes.ok) {
-        const gData = await gRes.json();
-        const file = gData.list?.[0] || gData.files?.[0] || gData.data?.[0] || gData.data;
-        if (file && (file.dlink || file.download_url || file.direct_link)) {
-          const directUrl = file.dlink || file.download_url || file.direct_link;
-          const fileName = file.server_filename || file.file_name || file.name || `terabox_${surl}.mp4`;
-          const thumb = file.thumbs?.url3 || file.thumbs?.url2 || file.thumb || '';
-          return await buildStandardResult({
-            title: fileName.replace(/\.[^.]+$/, ''),
-            author: 'TeraBox',
-            duration: file.duration ? String(file.duration) : '',
-            thumbnail: thumb,
-            platform: 'terabox',
-            sourceUrl: rawUrl,
-            sources: [
-              { url: directUrl, quality: 'Original', label: `Original Master (${formatSize(file.size) || 'Direct'})`, format: fileName.split('.').pop() || 'mp4', height: 1080 },
-              { url: directUrl, quality: '1080p', label: '1080p (High Definition)', format: 'mp4', height: 1080 },
-              { url: directUrl, quality: '480p', label: '480p (Standard Definition)', format: 'mp4', height: 480 },
-            ],
-          });
-        }
-      }
-    } catch (_) {}
-  }
 
   const err = new Error('Could not retrieve direct media download link for this TeraBox file. Link may be expired or private.');
   err.code = 'NO_MEDIA_FOUND';
@@ -3823,6 +4136,9 @@ async function analyzeUniversalFetch(targetUrl, options = {}) {
   if (isUscinemaUrl(targetUrl)) {
     return await analyzeUscinema(targetUrl);
   }
+  if (isPikPakUrl(targetUrl)) {
+    return await analyzePikPak(targetUrl);
+  }
   if (isTeraboxUrl(targetUrl)) {
     return await analyzeTerabox(targetUrl);
   }
@@ -4349,6 +4665,7 @@ module.exports = {
   isNotfansUrl,
   isSlicedriveUrl,
   isUscinemaUrl,
+  isPikPakUrl,
   isTeraboxUrl,
   isMegaUrl,
   isSafeUrl,
@@ -4374,6 +4691,8 @@ module.exports = {
   analyzeCamwhores,
   analyzeSimpbun,
   analyzeNotfans,
+  analyzePikPak,
+  analyzeTerabox,
   analyzeUniversalFetch,
   buildStandardResult,
 

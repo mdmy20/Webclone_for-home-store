@@ -5066,3 +5066,331 @@ ins.adsbygoogle[data-adsbygoogle-status="done"]:empty {
     min-height: 0;
   }
 }
+
+/* ==========================================================================
+   iOS 27 SPATIAL LIQUID GLASS & 3D TRANSITION SYSTEM
+   - Multi-layer optical glass refraction & Fresnel specular rim highlights
+   - Floating spatial capsule topbar + magnetic pill navigation
+   - GPU-accelerated 3D spatial view-switching & interactive depth cards
+   ========================================================================== */
+
+:root {
+  --ios27-spring: cubic-bezier(0.18, 1.15, 0.32, 1);
+  --ios27-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ios27-glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.125) 0%, rgba(255, 255, 255, 0.042) 55%, rgba(255, 255, 255, 0.085) 100%);
+  --ios27-glass-border: rgba(255, 255, 255, 0.28);
+  --ios27-rim-shadow:
+    0 28px 64px -14px rgba(0, 0, 0, 0.62),
+    0 8px 24px -6px rgba(0, 0, 0, 0.38),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.56),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.1),
+    inset 1px 0 0.5px rgba(255, 255, 255, 0.16),
+    inset -1px 0 0.5px rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="light"] {
+  --ios27-glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.72) 0%, rgba(244, 247, 255, 0.52) 55%, rgba(255, 255, 255, 0.64) 100%);
+  --ios27-glass-border: rgba(255, 255, 255, 0.85);
+}
+
+.app-shell,
+.main-content {
+  perspective: 1500px;
+  perspective-origin: 50% 24%;
+}
+
+/* Spatial 3D View Transition API Enhancement */
+@keyframes ios27VtOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotateX(0deg);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -14px, -70px) scale(0.96) rotateX(4deg);
+    filter: blur(8px);
+  }
+}
+
+@keyframes ios27VtIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 60px) scale(1.02) rotateX(-4deg);
+    filter: blur(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotateX(0deg);
+    filter: blur(0px);
+  }
+}
+
+::view-transition-old(root) {
+  animation: 0.34s var(--ios27-ease) both ios27VtOut;
+}
+
+::view-transition-new(root) {
+  animation: 0.48s var(--ios27-spring) both ios27VtIn;
+}
+
+/* 3D Spatial Section Materialization */
+.view-section:not(.hidden) {
+  animation: ios27SpatialEnter 0.62s var(--ios27-spring) both;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  will-change: transform, opacity, filter;
+}
+
+@keyframes ios27SpatialEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, -65px) rotateX(5deg) scale(0.975);
+    filter: blur(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotateX(0deg) scale(1);
+    filter: blur(0px);
+  }
+}
+
+/* Floating iOS 27 Liquid Glass Topbar & Docked Pill Nav */
+@media (min-width: 860px) {
+  .topbar {
+    top: 12px;
+    width: calc(100% - 28px);
+    max-width: 1380px;
+    margin: 0 auto;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(12, 16, 30, 0.68) 100%);
+    backdrop-filter: blur(42px) saturate(230%) brightness(1.06);
+    -webkit-backdrop-filter: blur(42px) saturate(230%) brightness(1.06);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow:
+      0 18px 44px -10px rgba(0, 0, 0, 0.55),
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.45),
+      inset 0 -1px 1px rgba(255, 255, 255, 0.08);
+  }
+
+  .topbar-inner {
+    height: 60px;
+    min-height: 60px;
+    padding: 0 18px 0 22px;
+    box-shadow: none;
+  }
+}
+
+.topnav {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 4px;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.2);
+}
+
+.topnav .nav-link {
+  border-radius: 999px;
+  transform-style: preserve-3d;
+  transition: transform 0.32s var(--ios27-spring), background 0.28s ease, box-shadow 0.28s ease, color 0.22s ease;
+}
+
+.topnav .nav-link:hover {
+  transform: translate3d(0, -1px, 8px) scale(1.03);
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.topnav .nav-link.active {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.12) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  color: #ffffff;
+  box-shadow:
+    0 8px 22px -4px rgba(56, 189, 248, 0.42),
+    0 4px 14px -2px rgba(168, 85, 247, 0.35),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.65);
+}
+
+.nav-dropdown-menu {
+  background: linear-gradient(160deg, rgba(24, 30, 52, 0.86) 0%, rgba(12, 16, 30, 0.92) 100%) !important;
+  backdrop-filter: blur(44px) saturate(220%) !important;
+  -webkit-backdrop-filter: blur(44px) saturate(220%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--ios27-rim-shadow) !important;
+  transform-origin: top center;
+  transition: transform 0.32s var(--ios27-spring), opacity 0.24s ease !important;
+}
+
+/* Primary Spatial Liquid Glass Surfaces + Interactive 3D Pointer Tilt */
+.glass-main-card,
+.tp-browser-panel,
+.fetch-result-card,
+.tiktok-workspace,
+.media-workspace,
+.download-ready-section,
+.analyzing-panel,
+.pack-summary-card,
+.home-features-banner,
+.home-cat-card,
+.studio-tool-card,
+.home-popular-item {
+  position: relative;
+  background: var(--ios27-glass-bg);
+  backdrop-filter: blur(44px) saturate(215%) brightness(1.04);
+  -webkit-backdrop-filter: blur(44px) saturate(215%) brightness(1.04);
+  border: 1px solid var(--ios27-glass-border);
+  box-shadow: var(--ios27-rim-shadow);
+  transform-style: preserve-3d;
+  transform: perspective(1200px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translate3d(0, 0, var(--lift-z, 0px));
+  transition:
+    transform 0.38s var(--ios27-spring),
+    box-shadow 0.38s var(--ios27-ease),
+    border-color 0.28s ease,
+    background 0.28s ease;
+}
+
+/* Caustic Pointer Refraction Glint Layer */
+.glass-main-card::after,
+.home-cat-card::after,
+.studio-tool-card::after,
+.tp-browser-panel::after,
+.fetch-result-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    520px circle at var(--mx, 50%) var(--my, 18%),
+    rgba(255, 255, 255, 0.16),
+    rgba(56, 189, 248, 0.05) 35%,
+    transparent 68%
+  );
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.glass-main-card:hover::after,
+.home-cat-card:hover::after,
+.studio-tool-card:hover::after,
+.tp-browser-panel:hover::after,
+.fetch-result-card:hover::after {
+  opacity: 1;
+}
+
+.home-cat-card:hover,
+.studio-tool-card:hover,
+.home-popular-item:hover {
+  border-color: rgba(255, 255, 255, 0.46);
+  box-shadow:
+    0 28px 56px -12px rgba(0, 0, 0, 0.72),
+    0 0 32px -4px rgba(56, 189, 248, 0.28),
+    inset 0 1.5px 1.2px rgba(255, 255, 255, 0.65);
+}
+
+/* 3D Liquid Glass Variant Rows, TerapikPak File Rows & Slide Cards */
+.variant-item,
+.tp-item-row,
+.slide-item {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.035) 100%) !important;
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: 18px !important;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.28), 0 8px 20px -8px rgba(0, 0, 0, 0.45);
+  transition: transform 0.3s var(--ios27-spring), border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease !important;
+}
+
+.variant-item:hover,
+.tp-item-row:hover,
+.slide-item:hover {
+  transform: translate3d(0, -3px, 10px) scale(1.008) !important;
+  border-color: rgba(255, 255, 255, 0.38) !important;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.06) 100%) !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), 0 16px 32px -10px rgba(0, 0, 0, 0.62) !important;
+}
+
+/* iOS 27 Glass Pill Inputs & Capsule Controls */
+.url-input-group,
+.tp-search-bar,
+.tp-input-group {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.115) 0%, rgba(255, 255, 255, 0.065) 100%) !important;
+  backdrop-filter: blur(28px) saturate(210%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(210%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.32),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.18),
+    0 12px 30px -8px rgba(0, 0, 0, 0.42) !important;
+}
+
+/* Tactile 3D Liquid Capsule Buttons */
+.btn-glass,
+.btn-primary,
+.btn-hero-primary,
+.btn-secondary,
+.btn-hero-secondary,
+.tp-tab-btn,
+.platform-btn {
+  transform-style: preserve-3d;
+  transition: transform 0.28s var(--ios27-spring), box-shadow 0.28s ease, filter 0.22s ease, border-color 0.22s ease !important;
+}
+
+.btn-glass:hover:not(:disabled),
+.btn-primary:hover:not(:disabled),
+.btn-hero-primary:hover:not(:disabled) {
+  transform: translate3d(0, -2px, 10px) scale(1.028) !important;
+  filter: brightness(1.08);
+}
+
+.btn-glass:active:not(:disabled),
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-hero-primary:active:not(:disabled) {
+  transform: translate3d(0, 1px, -6px) scale(0.965) !important;
+}
+
+.tp-tab-btn.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.34), rgba(168, 85, 247, 0.32)) !important;
+  border-color: rgba(255, 255, 255, 0.45) !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55), 0 8px 20px -4px rgba(56, 189, 248, 0.35) !important;
+}
+
+/* Mobile Dock & Modals Spatial Glass Upgrade */
+.mobile-cat-pill {
+  backdrop-filter: blur(22px) saturate(200%);
+  -webkit-backdrop-filter: blur(22px) saturate(200%);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.28);
+  transition: transform 0.28s var(--ios27-spring), background 0.25s ease !important;
+}
+
+.mobile-cat-pill.active {
+  transform: translate3d(0, -1px, 6px) scale(1.04);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55), 0 6px 18px rgba(56, 189, 248, 0.36);
+}
+
+.modal-content,
+.photo-lightbox-content {
+  backdrop-filter: blur(50px) saturate(230%) !important;
+  -webkit-backdrop-filter: blur(50px) saturate(230%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  box-shadow: var(--ios27-rim-shadow) !important;
+  animation: ios27SpatialEnter 0.42s var(--ios27-spring) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-section:not(.hidden),
+  .glass-main-card,
+  .home-cat-card,
+  .studio-tool-card,
+  .variant-item,
+  .tp-item-row,
+  .btn-glass,
+  .btn-primary {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+

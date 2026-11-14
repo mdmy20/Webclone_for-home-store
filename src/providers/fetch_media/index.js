@@ -353,6 +353,100 @@ class FetchMediaService {
     };
   }
 
+  clampFilename(name, targetExt = 'mp4') {
+    const cleaned = String(name || 'mdy_media')
+      .replace(/[\r\n\t\x00-\x1f\x7f]/g, '')
+      .replace(/[/\\?%*:|"<>]/g, '')
+      .trim();
+    const base = cleaned
+      .replace(/\.(m3u8|mpd|mp4|ts|mkv|mov|avi|webm|flv|m4v)$/i, '')
+      .trim();
+    const safeBase = (base || 'mdy_media').slice(0, 85).trim() || 'mdy_media';
+    return `${safeBase}.${targetExt.replace(/^\./, '')}`;
+  }
+
+  async probeMediaFile(filePath, tools = null) {
+    if (!tools) tools = detectToolchain();
+    if (!tools.ffmpeg) return null;
+    const ffmpegCmd = tools.ffmpeg.cmd || 'ffmpeg';
+    const ffprobeCmd = ffmpegCmd.endsWith('ffmpeg')
+      ? `${ffmpegCmd.slice(0, -6)}ffprobe`
+      : 'ffprobe';
+    try {
+      const probeRes = await runProcess(ffprobeCmd, [
+        '-v', 'error',
+        '-show_entries', 'format=format_name,start_time,duration:stream=codec_type,codec_name,profile,pix_fmt,level',
+        '-of', 'json',
+        filePath,
+      ], { timeoutMs: 15_000 });
+      if (probeRes.code === 0 && probeRes.stdout) {
+        const parsed = JSON.parse(probeRes.stdout);
+        const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+        const vStream = streams.find(s => s.codec_type === 'video');
+        const aStream = streams.find(s => s.codec_type === 'audio');
+        const fmtName = String(parsed.format?.format_name || '').toLowerCase();
+        const isH264 = !vStream || (vStream.codec_name === 'h264' && String(vStream.pix_fmt || 'yuv420p') === 'yuv420p');
+        const isAac = !aStream || aStream.codec_name === 'aac';
+        const isMp4Container = fmtName.includes('mp4') || fmtName.includes('mov') || fmtName.includes('m4a');
+        return {
+          hasVideo: Boolean(vStream),
+          hasAudio: Boolean(aStream),
+          videoCodec: vStream?.codec_name || null,
+          audioCodec: aStream?.codec_name || null,
+          pixFmt: vStream?.pix_fmt || null,
+          isIosCompatible: Boolean(isH264 && isAac && isMp4Container),
+        };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async ensureIosMp4File(inputPath, outputPath, tools = null, { forceFaststart = true } = {}) {
+    if (!tools) tools = detectToolchain();
+    if (!tools.ffmpeg || !fs.existsSync(inputPath)) return false;
+
+    const probe = await this.probeMediaFile(inputPath, tools);
+    if (probe && probe.isIosCompatible) {
+      // Lossless remux to ensure moov atom at front (+faststart) and zeroed start timestamps
+      const copyArgs = [
+        '-fflags', '+genpts+igndts',
+        '-i', inputPath,
+        '-c', 'copy',
+        '-movflags', '+faststart',
+        '-avoid_negative_ts', 'make_zero',
+        '-y',
+        outputPath,
+      ];
+      const copyRes = await runProcess(tools.ffmpeg.cmd, copyArgs, { timeoutMs: 120_000 });
+      if (copyRes.code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 256) {
+        return true;
+      }
+    }
+
+    // Full transcode to universal iOS Photos / Android Gallery MP4 (H.264 High@4.1 yuv420p + AAC LC 44.1kHz)
+    const transcodeArgs = [
+      '-fflags', '+genpts+igndts',
+      '-i', inputPath,
+      '-c:v', 'libx264',
+      '-profile:v', 'high',
+      '-level:v', '4.1',
+      '-pix_fmt', 'yuv420p',
+      '-preset', 'veryfast',
+      '-crf', '22',
+      '-c:a', 'aac',
+      '-b:a', '128k',
+      '-ac', '2',
+      '-ar', '44100',
+      '-movflags', '+faststart',
+      '-avoid_negative_ts', 'make_zero',
+      '-max_muxing_queue_size', '1024',
+      '-y',
+      outputPath,
+    ];
+    const transRes = await runProcess(tools.ffmpeg.cmd, transcodeArgs, { timeoutMs: 180_000 });
+    return transRes.code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 256;
+  }
+
   async downloadAndRemuxHls(mediaUrl, refererUrl = '', targetFilename = null, tools = null) {
     if (!tools) tools = detectToolchain();
     if (!tools.ffmpeg) throw new Error('FFmpeg is required for HLS remuxing.');
@@ -363,19 +457,27 @@ class FetchMediaService {
     }
     const randomId = crypto.randomBytes(4).toString('hex');
     const tempOutput = path.join(tempDir, `fetch_stream_${randomId}.mp4`);
-    const tempTs = path.join(tempDir, `fetch_stream_${randomId}.ts`);
+    const tempIosOutput = path.join(tempDir, `fetch_ios_${randomId}.mp4`);
+    const tempInput = path.join(tempDir, `fetch_stream_${randomId}.ts`);
     const ref = refererUrl || mediaUrl;
 
     const reqHeaders = {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-      'Referer': ref,
+      ...(ref ? { 'Referer': ref } : {}),
       'Accept': '*/*',
     };
 
-    // Helper: Strip dummy image headers (JPEG ffd8 / PNG 89504e47) to reach MPEG-TS sync packets
+    // Helper: Strip dummy image headers (JPEG ffd8 / PNG 89504e47 / GIF) to reach MPEG-TS sync packets
     const stripDummyHeader = (buf) => {
       if (!buf || buf.length < 188) return buf;
+      // Do not strip valid ISOBMFF (fMP4 / moof / styp) boxes
+      if (buf.length >= 8) {
+        const boxTag = buf.subarray(4, 8).toString('ascii');
+        if (boxTag === 'ftyp' || boxTag === 'styp' || boxTag === 'moof' || boxTag === 'sidx' || boxTag === 'emsg') {
+          return buf;
+        }
+      }
       if (buf[0] === 0x47 && buf[188] === 0x47) return buf;
       const maxSearch = Math.min(buf.length - 188 * 3, 16384);
       for (let i = 0; i < maxSearch; i++) {
@@ -386,9 +488,9 @@ class FetchMediaService {
       return buf;
     };
 
-    // Recursive playlist parser to resolve sub-playlists / master playlists and handle 404 fallback
+    // Recursive playlist parser handling master variants, EXT-X-MAP, and per-segment EXT-X-KEY rotation
     const resolvePlaylistSegments = async (currentUrl, depth = 0) => {
-      if (depth > 3) throw new Error('Too many playlist redirects');
+      if (depth > 4) throw new Error('Too many playlist redirects');
       let res = await fetch(currentUrl, { headers: reqHeaders });
       if (!res.ok && res.status === 404 && currentUrl.endsWith('/index.m3u8')) {
         const candidateUrl = currentUrl.replace(/\/index\.m3u8$/, '/video/index.m3u8');
@@ -400,8 +502,11 @@ class FetchMediaService {
       }
       if (!res.ok) throw new Error(`HLS playlist returned HTTP ${res.status}`);
       const text = await res.text();
+      if (!text.includes('#EXTM3U') && !text.includes('#EXTINF') && !text.includes('#EXT-X-')) {
+        throw new Error('Response is not a valid M3U8 playlist');
+      }
 
-      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
       const isMaster = lines.some(l => l.startsWith('#EXT-X-STREAM-INF'));
       if (isMaster) {
         let bestSubUrl = null;
@@ -410,8 +515,10 @@ class FetchMediaService {
           if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
             const bwMatch = lines[i].match(/BANDWIDTH=(\d+)/i);
             const bw = bwMatch ? parseInt(bwMatch[1], 10) : 0;
-            const nextLine = lines[i + 1];
-            if (nextLine && !nextLine.startsWith('#') && bw >= maxBw) {
+            let k = i + 1;
+            while (k < lines.length && lines[k].startsWith('#')) k++;
+            const nextLine = lines[k];
+            if (nextLine && bw >= maxBw) {
               maxBw = bw;
               bestSubUrl = new URL(nextLine, currentUrl).toString();
             }
@@ -422,36 +529,48 @@ class FetchMediaService {
         }
       }
 
-      // Check for AES-128 encryption
-      let keyInfo = null;
-      const keyMatch = text.match(/#EXT-X-KEY:METHOD=([A-Z0-9-]+)(?:,URI=["']([^"']+)["'])?(?:,IV=0x([a-fA-F0-9]+))?/i);
-      if (keyMatch) {
-        const method = keyMatch[1].toUpperCase();
-        if (method === 'AES-128') {
-          const rawUri = keyMatch[2];
-          const keyUri = rawUri ? new URL(rawUri, currentUrl).toString() : null;
-          const ivHex = keyMatch[3] || null;
-          keyInfo = { method: 'AES-128', keyUri, ivHex };
-        } else if (method !== 'NONE') {
-          // Other encryption / DRM method -> return null so native FFmpeg can attempt
-          return null;
-        }
-      }
-
+      let currentKeyInfo = null;
+      let initMapUrl = null;
       const mediaSeqMatch = text.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/i);
       let mediaSeq = mediaSeqMatch ? parseInt(mediaSeqMatch[1], 10) : 0;
 
       const segments = [];
       for (const line of lines) {
+        if (line.startsWith('#EXT-X-MAP:')) {
+          const uriM = line.match(/URI=["']([^"']+)["']/i);
+          if (uriM && uriM[1]) {
+            initMapUrl = new URL(uriM[1], currentUrl).toString();
+          }
+          continue;
+        }
+        if (line.startsWith('#EXT-X-KEY:')) {
+          const methodM = line.match(/METHOD=([A-Z0-9-]+)/i);
+          const method = methodM ? methodM[1].toUpperCase() : 'NONE';
+          if (method === 'AES-128') {
+            const uriM = line.match(/URI=["']([^"']+)["']/i);
+            const ivM = line.match(/IV=0x([a-fA-F0-9]+)/i);
+            currentKeyInfo = {
+              method: 'AES-128',
+              keyUri: uriM && uriM[1] ? new URL(uriM[1], currentUrl).toString() : null,
+              ivHex: ivM ? ivM[1] : null,
+            };
+          } else if (method === 'NONE') {
+            currentKeyInfo = null;
+          } else {
+            // Non-AES-128 encryption -> let native FFmpeg attempt
+            return null;
+          }
+          continue;
+        }
         if (!line.startsWith('#')) {
           segments.push({
             url: new URL(line, currentUrl).toString(),
             seq: mediaSeq++,
-            keyInfo,
+            keyInfo: currentKeyInfo,
           });
         }
       }
-      return { segments, keyInfo };
+      return { segments, initMapUrl };
     };
 
     const playlistData = await resolvePlaylistSegments(mediaUrl);
@@ -459,21 +578,36 @@ class FetchMediaService {
       return null;
     }
 
-    const { segments: segmentItems, keyInfo } = playlistData;
+    const { segments: segmentItems, initMapUrl } = playlistData;
 
-    // Fetch AES-128 key if encrypted
-    let keyBuf = null;
-    if (keyInfo && keyInfo.keyUri) {
+    // Fetch EXT-X-MAP init segment if fMP4 HLS
+    let initMapBuf = null;
+    if (initMapUrl) {
       try {
-        const kRes = await fetch(keyInfo.keyUri, {
-          headers: reqHeaders,
-          signal: AbortSignal.timeout(15000),
-        });
-        if (kRes.ok) {
-          keyBuf = Buffer.from(await kRes.arrayBuffer());
-        }
+        const mRes = await fetch(initMapUrl, { headers: reqHeaders, signal: AbortSignal.timeout(15000) });
+        if (mRes.ok) initMapBuf = Buffer.from(await mRes.arrayBuffer());
       } catch (_) {}
     }
+
+    // Cache fetched AES-128 keys by keyUri
+    const keyCache = new Map();
+    const fetchAesKey = async (keyUri) => {
+      if (!keyUri) return null;
+      if (keyCache.has(keyUri)) return keyCache.get(keyUri);
+      try {
+        const kRes = await fetch(keyUri, { headers: reqHeaders, signal: AbortSignal.timeout(15000) });
+        if (kRes.ok) {
+          const kb = Buffer.from(await kRes.arrayBuffer());
+          keyCache.set(keyUri, kb);
+          return kb;
+        }
+      } catch (_) {}
+      return null;
+    };
+
+    // Pre-fetch unique keys
+    const uniqueKeyUris = [...new Set(segmentItems.map(s => s.keyInfo?.keyUri).filter(Boolean))];
+    await Promise.all(uniqueKeyUris.map(u => fetchAesKey(u)));
 
     // Download segments with concurrency pool
     const concurrency = 6;
@@ -500,19 +634,22 @@ class FetchMediaService {
         let rawBuf = Buffer.from(await sRes.arrayBuffer());
 
         // Decrypt AES-128 segment if key available
-        if (item.keyInfo && keyBuf && keyBuf.length === 16) {
-          try {
-            let ivBuf;
-            if (item.keyInfo.ivHex) {
-              ivBuf = Buffer.from(item.keyInfo.ivHex.padStart(32, '0'), 'hex');
-            } else {
-              ivBuf = Buffer.alloc(16);
-              ivBuf.writeBigUInt64BE(BigInt(item.seq), 8);
-            }
-            const decipher = crypto.createDecipheriv('aes-128-cbc', keyBuf, ivBuf);
-            decipher.setAutoPadding(true);
-            rawBuf = Buffer.concat([decipher.update(rawBuf), decipher.final()]);
-          } catch (_) {}
+        if (item.keyInfo && item.keyInfo.keyUri) {
+          const keyBuf = keyCache.get(item.keyInfo.keyUri);
+          if (keyBuf && keyBuf.length === 16) {
+            try {
+              let ivBuf;
+              if (item.keyInfo.ivHex) {
+                ivBuf = Buffer.from(item.keyInfo.ivHex.padStart(32, '0'), 'hex');
+              } else {
+                ivBuf = Buffer.alloc(16);
+                ivBuf.writeBigUInt64BE(BigInt(item.seq), 8);
+              }
+              const decipher = crypto.createDecipheriv('aes-128-cbc', keyBuf, ivBuf);
+              decipher.setAutoPadding(true);
+              rawBuf = Buffer.concat([decipher.update(rawBuf), decipher.final()]);
+            } catch (_) {}
+          }
         }
 
         segments[idx] = stripDummyHeader(rawBuf);
@@ -521,40 +658,45 @@ class FetchMediaService {
 
     await Promise.all(Array.from({ length: Math.min(concurrency, segmentItems.length) }, () => worker()));
 
-    // Concatenate TS segments and write to tempTs
-    const combinedTs = Buffer.concat(segments);
-    fs.writeFileSync(tempTs, combinedTs);
+    const allParts = initMapBuf ? [initMapBuf, ...segments] : segments;
+    const combinedInput = Buffer.concat(allParts);
+    fs.writeFileSync(tempInput, combinedInput);
 
+    // Step A: Remux cleanly with faststart & normalized zeroed timestamps
     const ffmpegArgs = [
-      '-i', tempTs,
+      '-fflags', '+genpts+igndts',
+      '-i', tempInput,
       '-c', 'copy',
       '-movflags', '+faststart',
-      '-bsf:a', 'aac_adtstoasc',
+      '-avoid_negative_ts', 'make_zero',
+      ...(initMapBuf ? [] : ['-bsf:a', 'aac_adtstoasc']),
       '-y',
       tempOutput,
     ];
 
     let res = await runProcess(tools.ffmpeg.cmd, ffmpegArgs, { timeoutMs: 120_000 });
-    if (res.code !== 0) {
-      // Re-try with AAC transcode if stream-copy failed
-      const transcodeArgs = [
-        '-i', tempTs,
-        '-c:v', 'copy',
-        '-c:a', 'aac',
-        '-b:a', '128k',
-        '-movflags', '+faststart',
-        '-y',
-        tempOutput,
-      ];
-      res = await runProcess(tools.ffmpeg.cmd, transcodeArgs, { timeoutMs: 120_000 });
-    }
-    try { fs.unlinkSync(tempTs); } catch (_) {}
+    let activeFile = (res.code === 0 && fs.existsSync(tempOutput) && fs.statSync(tempOutput).size > 256) ? tempOutput : null;
 
-    if (res.code === 0 && fs.existsSync(tempOutput)) {
-      const fileBuf = fs.readFileSync(tempOutput);
-      try { fs.unlinkSync(tempOutput); } catch (_) {}
-      const rawBase = (typeof targetFilename === 'string' && targetFilename ? targetFilename : `media_${randomId}`).replace(/\.(m3u8|mpd|mp4|ts|mkv|mov|avi|webm)$/i, '');
-      const fname = `${rawBase}.mp4`;
+    // Step B: Verify iOS Photos / Android Gallery compatibility (H.264 yuv420p + AAC progressive MP4)
+    if (activeFile) {
+      const probe = await this.probeMediaFile(activeFile, tools);
+      if (probe && !probe.isIosCompatible) {
+        const ok = await this.ensureIosMp4File(activeFile, tempIosOutput, tools);
+        if (ok) activeFile = tempIosOutput;
+      }
+    } else {
+      // Fallback transcode directly from concatenated TS/segments
+      const ok = await this.ensureIosMp4File(tempInput, tempIosOutput, tools);
+      if (ok) activeFile = tempIosOutput;
+    }
+
+    try { fs.unlinkSync(tempInput); } catch (_) {}
+
+    if (activeFile && fs.existsSync(activeFile)) {
+      const fileBuf = fs.readFileSync(activeFile);
+      try { if (fs.existsSync(tempOutput)) fs.unlinkSync(tempOutput); } catch (_) {}
+      try { if (fs.existsSync(tempIosOutput)) fs.unlinkSync(tempIosOutput); } catch (_) {}
+      const fname = this.clampFilename(targetFilename || `media_${randomId}`, 'mp4');
       return {
         buffer: fileBuf,
         contentType: 'video/mp4',
@@ -563,6 +705,7 @@ class FetchMediaService {
     }
 
     try { if (fs.existsSync(tempOutput)) fs.unlinkSync(tempOutput); } catch (_) {}
+    try { if (fs.existsSync(tempIosOutput)) fs.unlinkSync(tempIosOutput); } catch (_) {}
     return null;
   }
 
@@ -584,11 +727,10 @@ class FetchMediaService {
     const isDash = mediaUrl.includes('.mpd') || (targetFilename && targetFilename.toLowerCase().endsWith('.mpd'));
     const tools = detectToolchain();
 
-    // 1. If HLS or DASH, download & remux to MP4 using FFmpeg
+    // 1. If HLS or DASH, download & convert to iOS-Photos-compatible MP4 using FFmpeg
     if ((isHls || isDash) && tools.ffmpeg) {
       const ref = refererUrl || mediaUrl;
 
-      // For HLS streams (including disguised segment formats and AES-128 encryption), attempt segment pipeline
       if (isHls) {
         try {
           const hlsRes = await this.downloadAndRemuxHls(mediaUrl, ref, targetFilename, tools);
@@ -604,37 +746,54 @@ class FetchMediaService {
         try { fs.mkdirSync(tempDir, { recursive: true }); } catch (_) {}
       }
       const tempOutput = path.join(tempDir, `fetch_stream_${randomId}.mp4`);
+      const tempIosOutput = path.join(tempDir, `fetch_ios_${randomId}.mp4`);
 
       const ffmpegArgs = [
         '-headers', `Referer: ${ref}\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\r\n`,
+        '-fflags', '+genpts+igndts',
         '-i', mediaUrl,
         '-c', 'copy',
         '-movflags', '+faststart',
+        '-avoid_negative_ts', 'make_zero',
         '-y',
         tempOutput,
       ];
       if (isHls) {
-        ffmpegArgs.splice(6, 0, '-bsf:a', 'aac_adtstoasc');
+        ffmpegArgs.splice(ffmpegArgs.indexOf('-movflags'), 0, '-bsf:a', 'aac_adtstoasc');
       }
 
-      const res = await runProcess(tools.ffmpeg.cmd, ffmpegArgs, { timeoutMs: 90_000 });
-      if (res.code === 0 && fs.existsSync(tempOutput)) {
-        const fileBuf = fs.readFileSync(tempOutput);
-        try { fs.unlinkSync(tempOutput); } catch (_) {}
-        const rawBase = (targetFilename || `mdy.web.id-media-${randomId}`).replace(/\.(m3u8|mpd|mp4|ts|mkv|mov|avi|webm)$/i, '');
-        const fname = `${rawBase}.mp4`;
+      const res = await runProcess(tools.ffmpeg.cmd, ffmpegArgs, { timeoutMs: 120_000 });
+      let finalPath = (res.code === 0 && fs.existsSync(tempOutput) && fs.statSync(tempOutput).size > 256) ? tempOutput : null;
+      if (finalPath) {
+        const probe = await this.probeMediaFile(finalPath, tools);
+        if (probe && !probe.isIosCompatible) {
+          if (await this.ensureIosMp4File(finalPath, tempIosOutput, tools)) {
+            finalPath = tempIosOutput;
+          }
+        }
+      }
+      if (finalPath && fs.existsSync(finalPath)) {
+        const fileBuf = fs.readFileSync(finalPath);
+        try { if (fs.existsSync(tempOutput)) fs.unlinkSync(tempOutput); } catch (_) {}
+        try { if (fs.existsSync(tempIosOutput)) fs.unlinkSync(tempIosOutput); } catch (_) {}
+        const fname = this.clampFilename(targetFilename || `mdy.web.id-media-${randomId}`, 'mp4');
         return {
           buffer: fileBuf,
           contentType: 'video/mp4',
           filename: fname,
         };
       }
+      try { if (fs.existsSync(tempOutput)) fs.unlinkSync(tempOutput); } catch (_) {}
+      try { if (fs.existsSync(tempIosOutput)) fs.unlinkSync(tempIosOutput); } catch (_) {}
     }
 
-    // 2. Direct progressive download
+    // 2. Direct progressive download (with content-type / M3U8 detection + iOS MP4 verification)
     const isEporner = mediaUrl.includes('eporner.com') || (refererUrl && refererUrl.includes('eporner.com'));
+    const isPikPakCdn = mediaUrl.includes('mypikpak.com') || mediaUrl.includes('mypikpak.net');
     const resolvedReferer = isEporner
       ? 'https://www.eporner.com/'
+      : isPikPakCdn || mediaUrl.includes('canarycdn.lol')
+      ? ''
       : mediaUrl.includes('filecoster.com') || (refererUrl && refererUrl.includes('filecoster.com'))
       ? 'https://filecoster.com/'
       : (mediaUrl.includes('overfetch.video') || mediaUrl.includes('jwplyr.com'))
@@ -646,15 +805,16 @@ class FetchMediaService {
     let lastStatus = 0;
 
     try {
-      let upstreamRes = await fetch(mediaUrl, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'referer': resolvedReferer,
-          'Referer': resolvedReferer,
-          Accept: '*/*',
-        },
-      });
+      const dlHeaders = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        Accept: '*/*',
+      };
+      if (resolvedReferer) {
+        dlHeaders['referer'] = resolvedReferer;
+        dlHeaders['Referer'] = resolvedReferer;
+      }
+      let upstreamRes = await fetch(mediaUrl, { headers: dlHeaders });
       if (!upstreamRes.ok && isEporner) {
         try {
           const { resolveFreshEpornerCdnUrl } = require('../universalFetchProvider');
@@ -662,8 +822,7 @@ class FetchMediaService {
           if (freshUrl && freshUrl !== mediaUrl) {
             upstreamRes = await fetch(freshUrl, {
               headers: {
-                'User-Agent':
-                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                'User-Agent': dlHeaders['User-Agent'],
                 'Referer': 'https://www.eporner.com/',
                 Accept: '*/*',
               },
@@ -673,8 +832,25 @@ class FetchMediaService {
       }
       lastStatus = upstreamRes.status;
       if (upstreamRes.ok) {
-        fileBuf = Buffer.from(await upstreamRes.arrayBuffer());
-        ct = upstreamRes.headers.get('content-type') || 'application/octet-stream';
+        const tempBuf = Buffer.from(await upstreamRes.arrayBuffer());
+        ct = (upstreamRes.headers.get('content-type') || 'application/octet-stream').toLowerCase();
+
+        // Detect disguised HLS M3U8 playlist served from URLs without .m3u8 extension (e.g., /streaming, /master/)
+        const headText = tempBuf.subarray(0, Math.min(256, tempBuf.length)).toString('utf8').trimStart();
+        if (ct.includes('mpegurl') || headText.startsWith('#EXTM3U')) {
+          if (tools.ffmpeg) {
+            const hlsRes = await this.downloadAndRemuxHls(mediaUrl, resolvedReferer || mediaUrl, targetFilename, tools);
+            if (hlsRes && hlsRes.buffer && hlsRes.buffer.length > 0) {
+              return hlsRes;
+            }
+          }
+        } else if (ct.includes('text/html') || /^<!doctype\s+html|^<html/i.test(headText)) {
+          // Do not save error HTML pages as video files
+          fileBuf = null;
+          lastStatus = 502;
+        } else {
+          fileBuf = tempBuf;
+        }
       }
     } catch (_) {}
 
@@ -723,14 +899,46 @@ class FetchMediaService {
       throw err;
     }
 
-    const isVid = (ct && ct.includes('video')) || mediaUrl.includes('.mp4') || mediaUrl.includes('.webm');
-    const isAud = (ct && ct.includes('audio')) || mediaUrl.includes('.mp3') || (targetFilename && targetFilename.endsWith('.mp3'));
-    const ext = isVid ? 'mp4' : (isAud ? 'mp3' : 'bin');
-    const fname = targetFilename || `mdy.web.id-${new URL(mediaUrl).hostname}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+    const isImg = ct && ct.startsWith('image/');
+    const isAud = !isImg && ((ct && ct.includes('audio')) || mediaUrl.includes('.mp3') || (targetFilename && targetFilename.toLowerCase().endsWith('.mp3')));
+    const isVid = !isImg && !isAud && ((ct && ct.includes('video')) || /\.(mp4|webm|mkv|mov|m4v|ts)(\?|$)/i.test(mediaUrl) || (targetFilename && /\.(mp4|webm|mkv|mov|m4v)$/i.test(targetFilename)));
+
+    // 4. For any video buffer, verify iOS Photos / Gallery compatibility (H.264/AAC progressive MP4 with +faststart)
+    if (isVid && tools.ffmpeg && fileBuf.length > 512) {
+      const randomId = crypto.randomBytes(4).toString('hex');
+      const tempDir = path.join(config.storagePath || os.tmpdir(), 'tmp');
+      if (!fs.existsSync(tempDir)) {
+        try { fs.mkdirSync(tempDir, { recursive: true }); } catch (_) {}
+      }
+      const rawTmp = path.join(tempDir, `raw_vid_${randomId}.bin`);
+      const convTmp = path.join(tempDir, `ios_vid_${randomId}.mp4`);
+      try {
+        fs.writeFileSync(rawTmp, fileBuf);
+        const probe = await this.probeMediaFile(rawTmp, tools);
+        const isWebmOrMkv = (ct && (ct.includes('webm') || ct.includes('matroska') || ct.includes('mp2t'))) || /\.(webm|mkv|ts|flv|avi)(\?|$)/i.test(mediaUrl);
+        if (!probe || !probe.isIosCompatible || isWebmOrMkv) {
+          const ok = await this.ensureIosMp4File(rawTmp, convTmp, tools);
+          if (ok && fs.existsSync(convTmp)) {
+            fileBuf = fs.readFileSync(convTmp);
+            ct = 'video/mp4';
+          }
+        }
+      } catch (_) {
+      } finally {
+        try { if (fs.existsSync(rawTmp)) fs.unlinkSync(rawTmp); } catch (_) {}
+        try { if (fs.existsSync(convTmp)) fs.unlinkSync(convTmp); } catch (_) {}
+      }
+    }
+
+    const ext = isVid ? 'mp4' : (isAud ? 'mp3' : (isImg ? (ct.split('/')[1]?.split(';')[0] || 'jpg') : 'bin'));
+    const fname = this.clampFilename(
+      targetFilename || `mdy.web.id-${new URL(mediaUrl).hostname}-${crypto.randomBytes(4).toString('hex')}`,
+      ext
+    );
 
     return {
       buffer: fileBuf,
-      contentType: ct || (isVid ? 'video/mp4' : (isAud ? 'audio/mpeg' : 'application/octet-stream')),
+      contentType: isVid ? 'video/mp4' : (ct || (isAud ? 'audio/mpeg' : 'application/octet-stream')),
       filename: fname,
     };
   }

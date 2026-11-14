@@ -1637,6 +1637,8 @@ function createAppServer(options = {}) {
           refererUrl = 'https://simpbun.com/';
         } else if (mediaUrl.includes('notfans.com') || originalRefererParam.includes('notfans.com')) {
           refererUrl = 'https://notfans.com/';
+        } else if (mediaUrl.includes('mypikpak.com') || mediaUrl.includes('mypikpak.net') || originalRefererParam.includes('mypikpak')) {
+          refererUrl = '';
         } else if (mediaUrl.includes('canarycdn.lol')) {
           refererUrl = '';
         } else if (!refererUrl) {
@@ -1670,7 +1672,7 @@ function createAppServer(options = {}) {
           }
           res.statusCode = upstreamRes.status;
           res.setHeader('Content-Type', upstreamRes.headers.get('content-type') || 'video/mp4');
-          const safeName = (targetFilename || 'eporner_video.mp4').replace(/[/\\?%*:|"<>]/g, '').trim();
+          const safeName = fetchMediaService.clampFilename(targetFilename || 'eporner_video.mp4', 'mp4').replace(/["/\\?%*:|<>]/g, '');
           const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
           res.setHeader('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
           res.setHeader('X-Display-Filename', asciiName);
@@ -1770,6 +1772,8 @@ function createAppServer(options = {}) {
           refererUrl = 'https://simpbun.com/';
         } else if (mediaUrl.includes('notfans.com') || originalRefererParam.includes('notfans.com')) {
           refererUrl = 'https://notfans.com/';
+        } else if (mediaUrl.includes('mypikpak.com') || mediaUrl.includes('mypikpak.net') || originalRefererParam.includes('mypikpak')) {
+          refererUrl = '';
         } else if (mediaUrl.includes('canarycdn.lol')) {
           refererUrl = '';
         } else if (!refererUrl) {
@@ -1783,8 +1787,10 @@ function createAppServer(options = {}) {
         const headers = {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          Referer: refererUrl,
         };
+        if (refererUrl) {
+          headers['Referer'] = refererUrl;
+        }
         if (req.headers.range) {
           headers['Range'] = req.headers.range;
         }
@@ -1885,9 +1891,38 @@ function createAppServer(options = {}) {
 
         if (!mediaUrl) throw new AppError('INVALID_URL', 'Media URL is required.');
 
+        const isDownload = pathname.includes('/download');
+        const lowerMedia = String(mediaUrl).toLowerCase();
+        const lowerFile = String(targetFilename).toLowerCase();
+        const isTeraboxMedia = lowerMedia.includes('1024tera') || lowerMedia.includes('terabox') || lowerMedia.includes('freeterabox');
+        const isHlsOrConvertible =
+          lowerMedia.includes('.m3u8') ||
+          lowerMedia.includes('type=m3u8') ||
+          lowerMedia.includes('/share/streaming') ||
+          /\.(mkv|webm|ts|avi|flv)$/i.test(lowerMedia.split('?')[0]) ||
+          /\.(mkv|webm|ts|avi|flv)$/i.test(lowerFile);
+
+        const refererForTp = isTeraboxMedia ? 'https://www.1024tera.com/' : '';
+
+        // Convert HLS / container videos to genuine iOS Photos compatible MP4 on download
+        if (isDownload && (isHlsOrConvertible || (isTeraboxMedia && /\.(mp4|m4v|mov)$/i.test(lowerFile)))) {
+          const dlResult = await fetchMediaService.downloadMediaStream(mediaUrl, refererForTp, targetFilename || 'terapikpak.mp4');
+          res.statusCode = 200;
+          res.setHeader('Content-Type', dlResult.contentType || 'video/mp4');
+          const safeName = (dlResult.filename || 'download.mp4').replace(/"/g, '');
+          const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+          res.setHeader('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+          res.setHeader('X-Display-Filename', asciiName);
+          res.setHeader('Cache-Control', 'private, no-store');
+          res.setHeader('Content-Length', String(dlResult.buffer.length));
+          if (req.method === 'HEAD') return res.end();
+          return res.end(dlResult.buffer);
+        }
+
         const upstreamHeaders = {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         };
+        if (refererForTp) upstreamHeaders['Referer'] = refererForTp;
         if (req.headers.range) {
           upstreamHeaders['Range'] = req.headers.range;
         }
@@ -1903,11 +1938,11 @@ function createAppServer(options = {}) {
         const acceptRanges = upstreamRes.headers.get('accept-ranges');
         if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
 
-        const isDownload = pathname.includes('/download');
         if (isDownload) {
-          const safeName = (targetFilename || 'download').replace(/"/g, '');
+          const safeName = fetchMediaService.clampFilename(targetFilename || 'download', lowerFile.includes('.') ? lowerFile.split('.').pop() : '').replace(/"/g, '');
           const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
           res.setHeader('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+          res.setHeader('X-Display-Filename', asciiName);
         }
 
         if (req.method === 'HEAD') return res.end();

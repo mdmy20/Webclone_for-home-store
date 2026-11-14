@@ -429,6 +429,7 @@ async function getPikPakFileInfo({ shareId, fileId, passCodeToken = '' }) {
     thumbnail: info.thumbnail_link || info.icon_link || '',
     downloadUrl: primaryDownloadUrl,
     streamUrl: primaryDownloadUrl,
+    webContentLink: info.web_content_link || '',
     medias,
   };
 }
@@ -511,11 +512,16 @@ async function browseTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
     } catch (_) {}
   }
 
-  // 3. Third Attempt: Fetch share page HTML to extract jsToken and clean session cookies
-  if (!data) {
-    let jsToken = '';
-    let cookieHeader = '';
-    const sharePageUrl = `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(surl)}`;
+  // 3. Third Attempt: Fetch share page HTML to extract jsToken, shareInfo tokens, and clean session cookies
+  let shareid = data?.shareid || data?.share_id || '';
+  let uk = data?.uk || '';
+  let sign = data?.sign || '';
+  let timestamp = data?.timestamp || '';
+  let jsToken = '';
+  let cookieHeader = '';
+  const sharePageUrl = `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(surl)}${dir ? `&path=${encodeURIComponent(dir)}` : ''}`;
+
+  if (!data || !(shareid && uk && sign && timestamp)) {
     try {
       const pageResp = await fetch(sharePageUrl, {
         headers: {
@@ -537,9 +543,23 @@ async function browseTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
         if (m && m[1]) {
           jsToken = m[1];
         }
+        const stateMatch = html.match(/window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\});/);
+        if (stateMatch) {
+          try {
+            const st = JSON.parse(stateMatch[1]);
+            const sh = st.pinia?.share || st.share;
+            const si = sh?.shareInfo || st.shareInfo || sh;
+            shareid = shareid || si?.shareid || '';
+            uk = uk || si?.uk || '';
+            sign = sign || si?.sign || '';
+            timestamp = timestamp || si?.timestamp || '';
+          } catch (_) {}
+        }
       }
     } catch (_) {}
+  }
 
+  if (!data) {
     const queryParams = [
       'app_id=250528',
       'web=1',
@@ -568,6 +588,8 @@ async function browseTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
       const json = await resp.json();
       if (json && json.errno === 0) {
         data = json;
+        shareid = shareid || json.share_id || json.shareid || '';
+        uk = uk || json.uk || '';
       } else {
         const errno = json?.errno;
         if (errno === 400141 || errno === 460030 || errno === -9 || errno === 2) {
@@ -596,6 +618,7 @@ async function browseTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
     const name = item.server_filename || item.filename || 'item';
     const thumbs = item.thumbs || {};
     const thumbUrl = thumbs.url3 || thumbs.url2 || thumbs.url1 || thumbs.icon || '';
+    const isVideoFile = String(item.category) === '1' || /\.(mp4|mkv|mov|webm|avi|flv|m4v|3gp|ts)$/i.test(name);
 
     if (isDir) {
       folderList.push({
@@ -608,6 +631,13 @@ async function browseTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
         modifiedTime: item.server_mtime,
       });
     } else {
+      let resolvedUrl = item.dlink || item.download_url || item.direct_link || '';
+      if (!resolvedUrl && isVideoFile && shareid && uk && sign && timestamp && item.fs_id) {
+        resolvedUrl = `https://www.1024tera.com/share/streaming?app_id=250528&web=1&channel=dubox&clienttype=0&type=M3U8_AUTO_480&shareid=${encodeURIComponent(shareid)}&uk=${encodeURIComponent(uk)}&sign=${encodeURIComponent(sign)}&timestamp=${encodeURIComponent(timestamp)}&fid=${encodeURIComponent(item.fs_id)}`;
+      }
+      const proxyDlUrl = resolvedUrl
+        ? `/api/v1/terapikpak/download?url=${encodeURIComponent(resolvedUrl)}&filename=${encodeURIComponent(isVideoFile ? name.replace(/\.[^.]+$/, '.mp4') : name)}`
+        : '';
       fileList.push({
         id: String(item.fs_id),
         name,
@@ -616,10 +646,10 @@ async function browseTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
         size: sizeNum,
         sizeFormatted: formatBytes(sizeNum),
         extension: name.includes('.') ? '.' + name.split('.').pop() : '',
-        mimeType: item.category === '1' || name.match(/\.(mp4|mkv|mov|webm|avi|flv)$/i) ? 'video/mp4' : 'application/octet-stream',
+        mimeType: isVideoFile ? 'video/mp4' : 'application/octet-stream',
         thumbnail: thumbUrl,
-        downloadUrl: item.dlink || '',
-        streamUrl: item.dlink || '',
+        downloadUrl: proxyDlUrl || resolvedUrl,
+        streamUrl: resolvedUrl,
         modifiedTime: item.server_mtime,
       });
     }
@@ -640,6 +670,10 @@ async function browseTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
     success: true,
     provider: 'terabox',
     surl,
+    shareid,
+    uk,
+    sign,
+    timestamp,
     currentDir: dir,
     breadcrumbs,
     folders: folderList,
