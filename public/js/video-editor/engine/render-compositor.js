@@ -384,20 +384,20 @@ _rcScope.MDY_RENDER_COMPOSITOR = (function () {
 
         // Divider handle line + labels
         ctx.save();
-        ctx.strokeStyle = '#ff7248';
+        ctx.strokeStyle = '#2d8ceb';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(splitPx, 0);
         ctx.lineTo(splitPx, height);
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(20, 11, 16, 0.78)';
+        ctx.fillStyle = 'rgba(20, 20, 20, 0.85)';
         ctx.fillRect(Math.max(8, splitPx - 78), 14, 68, 22);
         ctx.fillRect(Math.min(width - 76, splitPx + 10), 14, 66, 22);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 11px "Open Sans", sans-serif';
-        ctx.fillText('BEFORE', Math.max(18, splitPx - 66), 29);
-        ctx.fillText('AFTER', Math.min(width - 62, splitPx + 24), 29);
+        ctx.fillStyle = '#e5e5e5';
+        ctx.font = '600 10px "Open Sans", sans-serif';
+        ctx.fillText('ORIGINAL', Math.max(14, splitPx - 70), 29);
+        ctx.fillText('GRADED', Math.min(width - 66, splitPx + 18), 29);
         ctx.restore();
       }
     }

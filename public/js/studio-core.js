@@ -195,6 +195,7 @@ window.MDY_STUDIO = (function () {
   function switchCategory(catName) {
     state.currentCategory = catName;
     state.currentTool = null;
+    document.body.classList.remove('ve-studio-active');
 
     // Update navigation active pill / button
     const navButtons = document.querySelectorAll('.topnav .nav-link, .category-tab-btn');
@@ -231,6 +232,9 @@ window.MDY_STUDIO = (function () {
     // Switch to category view first
     switchCategory(category);
 
+    const isStudioEditor = category === 'video' && toolId === 'editor';
+    document.body.classList.toggle('ve-studio-active', isStudioEditor);
+
     // Hide landing cards
     const landingWrapper = document.getElementById(`landing_${category}`);
     if (landingWrapper) landingWrapper.classList.add('hidden');
@@ -242,7 +246,11 @@ window.MDY_STUDIO = (function () {
       w.classList.toggle('hidden', !matches);
     });
 
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (isStudioEditor && window.MDY_VIDEO_EDITOR_PRO && typeof window.MDY_VIDEO_EDITOR_PRO.init === 'function') {
+      try { window.MDY_VIDEO_EDITOR_PRO.init(); } catch (_) {}
+    }
+
+    window.scrollTo({ top: 0, behavior: isStudioEditor ? 'auto' : 'smooth' });
     notifyListeners();
   }
 
@@ -250,6 +258,14 @@ window.MDY_STUDIO = (function () {
    * Return to the category landing page from a tool workspace.
    */
   function closeTool(category) {
+    document.body.classList.remove('ve-studio-active');
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    if (window.MDY_ROUTER && typeof window.MDY_ROUTER.navigate === 'function' && category === 'video') {
+      window.MDY_ROUTER.navigate('/video');
+      return;
+    }
     switchCategory(category);
   }
 

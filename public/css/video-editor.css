@@ -1,89 +1,111 @@
 /* ==========================================================================
-   MDY Video Editor Pro — Premiere-Inspired NLE + Apple Liquid Glass System
-   Chrome-inspired Warm Gradient Palette (Coral, Burgundy, Pink, Magenta)
-   Local-First In-Browser Non-Linear Video Editor
+   MDY Video Studio — Professional Browser NLE Workspace
+   Reference-Driven Architecture: Adobe Premiere Pro x DaVinci Resolve
+   Flat Matte Neutral Dark Studio UI (Zero gradients, zero neon, zero emojis)
    ========================================================================== */
 
 :root {
-  --ve-bg: radial-gradient(circle at 16% 12%, #471127 0%, #240c16 44%, #140b10 100%);
-  --ve-surface: rgba(38, 16, 25, 0.88);
-  --ve-surface-elevated: rgba(54, 23, 36, 0.78);
-  --ve-surface-card: rgba(58, 25, 40, 0.72);
-  --ve-surface-hover: rgba(255, 114, 72, 0.16);
-  --ve-border: rgba(255, 245, 240, 0.14);
-  --ve-border-active: rgba(255, 114, 72, 0.7);
-  --ve-specular-top: rgba(255, 250, 246, 0.3);
-  --ve-primary: #ff7248;
-  --ve-primary-hover: #ff5a26;
-  --ve-accent: #ff6b9d;
-  --ve-magenta: #d83178;
-  --ve-burgundy: #471127;
-  --ve-gold: #fbbf24;
-  --ve-cyan: #22d3ee;
-  --ve-emerald: #34d399;
-  --ve-text: rgba(255, 250, 247, 0.96);
-  --ve-text-dim: rgba(247, 230, 224, 0.7);
-  --ve-text-muted: rgba(226, 200, 194, 0.5);
-  --ve-clip-video: linear-gradient(135deg, #ea580c 0%, #db2777 100%);
-  --ve-clip-image: linear-gradient(135deg, #c026d3 0%, #9d174d 100%);
-  --ve-clip-audio: linear-gradient(135deg, #0284c7 0%, #0d9488 100%);
-  --ve-clip-text: linear-gradient(135deg, #e11d48 0%, #9f1239 100%);
-  --ve-clip-adjustment: linear-gradient(135deg, #7c3aed 0%, #c026d3 100%);
-  --ve-clip-effects: linear-gradient(135deg, #d97706 0%, #b45309 100%);
-  --ve-glass-blur: blur(26px) saturate(165%);
-  --ve-glass-shadow:
-    0 18px 44px -12px rgba(15, 5, 10, 0.55),
-    0 4px 14px -4px rgba(15, 5, 10, 0.3),
-    inset 0 1px 0.8px var(--ve-specular-top),
-    inset 0 -1px 0.5px rgba(255, 255, 255, 0.05);
+  --ve-bg-shell: #141414;
+  --ve-bg-panel: #1d1d1d;
+  --ve-bg-header: #232323;
+  --ve-bg-surface: #252525;
+  --ve-bg-elevated: #2b2b2b;
+  --ve-bg-hover: #323232;
+  --ve-bg-well: #111111;
+  --ve-border: #333333;
+  --ve-border-subtle: #292929;
+  --ve-accent: #2d8ceb;
+  --ve-accent-hover: #3f99f2;
+  --ve-accent-muted: rgba(45, 140, 235, 0.18);
+  --ve-danger: #e05252;
+  --ve-amber: #d49a3a;
+  --ve-audio-green: #24a168;
+  --ve-video-blue: #326fa8;
+  --ve-image-slate: #4d6b8a;
+  --ve-text-clip: #69548c;
+  --ve-adj-amber: #7a5c2e;
+  --ve-text: #d9d9d9;
+  --ve-text-bright: #f2f2f2;
+  --ve-text-dim: #9a9a9a;
+  --ve-text-muted: #6c6c6c;
 }
 
-html[data-theme="light"],
-[data-theme="light"] {
-  --ve-bg: linear-gradient(155deg, rgba(255, 253, 251, 0.96) 0%, rgba(250, 242, 238, 0.92) 55%, rgba(255, 251, 248, 0.96) 100%);
-  --ve-surface: rgba(255, 255, 255, 0.88);
-  --ve-surface-elevated: rgba(250, 243, 240, 0.92);
-  --ve-surface-card: rgba(255, 252, 250, 0.94);
-  --ve-surface-hover: rgba(255, 114, 72, 0.12);
-  --ve-border: rgba(71, 17, 39, 0.14);
-  --ve-border-active: rgba(255, 90, 38, 0.7);
-  --ve-specular-top: rgba(255, 255, 255, 0.94);
-  --ve-primary: #ff5a26;
-  --ve-primary-hover: #e04818;
-  --ve-accent: #d83178;
-  --ve-magenta: #b82565;
-  --ve-burgundy: #f7ede8;
-  --ve-text: #1f171a;
-  --ve-text-dim: #5c464f;
-  --ve-text-muted: #8c707a;
-  --ve-clip-video: linear-gradient(135deg, #ff7248 0%, #e11d48 100%);
-  --ve-clip-image: linear-gradient(135deg, #c026d3 0%, #be185d 100%);
-  --ve-clip-audio: linear-gradient(135deg, #0284c7 0%, #0f766e 100%);
-  --ve-clip-text: linear-gradient(135deg, #e11d48 0%, #9f1239 100%);
-  --ve-clip-adjustment: linear-gradient(135deg, #7c3aed 0%, #a21caf 100%);
-  --ve-clip-effects: linear-gradient(135deg, #d97706 0%, #ea580c 100%);
-  --ve-glass-shadow:
-    0 16px 36px -10px rgba(71, 17, 39, 0.14),
-    0 4px 12px -3px rgba(71, 17, 39, 0.08),
-    inset 0 1.5px 0.8px rgba(255, 255, 255, 0.95),
-    inset 0 -1px 0.5px rgba(71, 17, 39, 0.05);
+/* ==========================================================================
+   IMMERSIVE STUDIO MODE (/video/videostudio & /video/editor)
+   Hides outer MDY site chrome, ads, and warm ambient canvas without removing DOM
+   ========================================================================== */
+body.ve-studio-active {
+  overflow: hidden !important;
+  background: var(--ve-bg-shell) !important;
 }
 
+body.ve-studio-active .navbar,
+body.ve-studio-active .liquid-bg-container,
+body.ve-studio-active .mobile-bottom-nav,
+body.ve-studio-active .mobile-cat-bar,
+body.ve-studio-active .ads-slot-container,
+body.ve-studio-active .ads-rail-desktop,
+body.ve-studio-active #viewVideo .hero-block,
+body.ve-studio-active .page-footer,
+body.ve-studio-active #floatingDownloadDock {
+  display: none !important;
+}
+
+body.ve-studio-active .app-shell,
+body.ve-studio-active .main-container,
+body.ve-studio-active #viewVideo,
+body.ve-studio-active #tool_video_editor {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: var(--ve-bg-shell) !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  z-index: 950 !important;
+  overflow: hidden !important;
+}
+
+body.ve-studio-active.ve-ios-immersive #tool_video_editor {
+  padding-top: env(safe-area-inset-top, 0px) !important;
+  padding-right: env(safe-area-inset-right, 0px) !important;
+  padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+  padding-left: env(safe-area-inset-left, 0px) !important;
+}
+
+/* ==========================================================================
+   ROOT WORKSPACE SHELL
+   ========================================================================== */
 .ve-workspace {
   display: flex;
   flex-direction: column;
-  background: var(--ve-surface);
-  backdrop-filter: var(--ve-glass-blur);
-  -webkit-backdrop-filter: var(--ve-glass-blur);
+  width: 100%;
+  height: 100%;
+  min-height: 680px;
+  background: var(--ve-bg-shell);
   color: var(--ve-text);
-  border-radius: 18px;
-  border: 1px solid var(--ve-border);
+  font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
   overflow: hidden;
-  box-shadow: var(--ve-glass-shadow);
   user-select: none;
   -webkit-user-select: none;
-  font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 780px;
+}
+
+body.ve-studio-active .ve-workspace {
+  height: 100%;
+  min-height: 0;
+}
+
+.ve-workspace *,
+.ve-modal-backdrop * {
+  box-sizing: border-box;
 }
 
 .ve-workspace input,
@@ -91,288 +113,444 @@ html[data-theme="light"],
 .ve-workspace select {
   user-select: text;
   -webkit-user-select: text;
+  font-family: inherit;
+}
+
+.ve-workspace svg.ve-ico {
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* Custom dark studio scrollbars */
+.ve-workspace ::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+.ve-workspace ::-webkit-scrollbar-track {
+  background: #141414;
+}
+.ve-workspace ::-webkit-scrollbar-thumb {
+  background: #3a3a3a;
+  border-radius: 2px;
+}
+.ve-workspace ::-webkit-scrollbar-thumb:hover {
+  background: #4e4e4e;
 }
 
 /* ==========================================================================
-   1. TOP TOOLBAR
+   1. PREMIERE TOP WORKSPACE BAR (38px compact studio strip)
    ========================================================================== */
 .ve-toolbar {
+  height: 38px;
+  min-height: 38px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 14px;
-  background: var(--ve-surface);
+  padding: 0 8px;
+  background: var(--ve-bg-panel);
   border-bottom: 1px solid var(--ve-border);
-  box-shadow: inset 0 1px 0 var(--ve-specular-top);
   gap: 8px;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ve-toolbar::-webkit-scrollbar {
+  display: none;
 }
 
 .ve-brand-section {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
-.ve-badge {
-  background: linear-gradient(135deg, var(--ve-primary) 0%, var(--ve-magenta) 100%);
-  color: #fff;
-  font-weight: 800;
-  font-size: 10px;
-  padding: 3px 8px;
-  border-radius: 7px;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-}
-
-.ve-project-name {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--ve-border);
-  color: var(--ve-text);
-  font-weight: 700;
-  font-size: 12.5px;
-  padding: 4px 9px;
-  border-radius: 7px;
-  max-width: 155px;
-}
-
-.ve-project-name:focus {
-  border-color: var(--ve-border-active);
-  outline: none;
-}
-
-.ve-center-actions,
-.ve-toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.ve-btn-sm {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--ve-border);
-  color: var(--ve-text);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 5px 9px;
-  border-radius: 8px;
-  cursor: pointer;
+.ve-mark {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transition: all 0.16s ease;
+  padding: 2px 7px;
+  background: #2b2b2b;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+  color: var(--ve-text-bright);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.ve-mark-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--ve-accent);
+}
+
+.ve-project-name {
+  background: var(--ve-bg-shell);
+  border: 1px solid var(--ve-border);
+  color: var(--ve-text-bright);
+  font-weight: 600;
+  font-size: 11.5px;
+  padding: 3px 7px;
+  border-radius: 3px;
+  width: 136px;
+}
+.ve-project-name:focus {
+  outline: none;
+  border-color: var(--ve-accent);
+}
+
+.ve-divider-v {
+  width: 1px;
+  height: 18px;
+  background: var(--ve-border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.ve-status-pill {
+  font-size: 10.5px;
+  color: var(--ve-text-dim);
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
+/* Workspace Switcher (Assembly | Editing | Color | Effects | Audio | Export) */
+.ve-workspace-switcher {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: #141414;
+  padding: 2px;
+  border: 1px solid var(--ve-border);
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.ve-ws-tab {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ve-text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.ve-ws-tab:hover {
+  color: var(--ve-text-bright);
+  background: #252525;
+}
+.ve-ws-tab.active {
+  background: #2b2b2b;
+  color: var(--ve-accent);
+  border-color: #3a3a3a;
+}
+
+.ve-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* Studio Buttons & Inputs */
+.ve-btn-sm {
+  height: 25px;
+  background: var(--ve-bg-elevated);
+  border: 1px solid #3a3a3a;
+  color: var(--ve-text);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 8px;
+  border-radius: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.ve-btn-sm:hover {
+  background: var(--ve-bg-hover);
+  border-color: #4a4a4a;
+  color: var(--ve-text-bright);
+}
+.ve-btn-sm.active {
+  background: var(--ve-accent-muted);
+  border-color: var(--ve-accent);
+  color: #7cc0ff;
+}
+.ve-btn-sm.danger {
+  color: #f08a8a;
+}
+.ve-btn-sm.danger:hover {
+  border-color: var(--ve-danger);
+  background: rgba(224, 82, 82, 0.14);
+}
+
+.ve-btn-primary {
+  height: 26px;
+  background: var(--ve-accent);
+  border: 1px solid #4ca0f5;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   white-space: nowrap;
 }
-
-.ve-btn-sm:hover {
-  background: var(--ve-surface-hover);
-  border-color: var(--ve-border-active);
+.ve-btn-primary:hover {
+  background: var(--ve-accent-hover);
 }
-
-.ve-btn-sm.active {
-  background: rgba(255, 114, 72, 0.24);
-  border-color: var(--ve-primary);
-  color: var(--ve-primary);
+.ve-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .ve-btn-icon {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--ve-border);
+  width: 25px;
+  height: 25px;
+  background: var(--ve-bg-elevated);
+  border: 1px solid #3a3a3a;
   color: var(--ve-text);
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  border-radius: 3px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: 13px;
-  transition: all 0.16s ease;
+  padding: 0;
 }
-
 .ve-btn-icon:hover {
-  background: var(--ve-surface-hover);
-  border-color: var(--ve-border-active);
+  background: var(--ve-bg-hover);
+  border-color: #4c4c4c;
+  color: var(--ve-text-bright);
 }
-
 .ve-btn-icon.active {
-  background: rgba(255, 114, 72, 0.28);
-  border-color: var(--ve-primary);
-}
-
-.ve-select-sm {
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid var(--ve-border);
-  color: var(--ve-text);
-  font-size: 11.5px;
-  padding: 4px 8px;
-  border-radius: 7px;
-  cursor: pointer;
-  outline: none;
-}
-
-.ve-select-sm option {
-  background: #240c16;
-  color: #fff;
-}
-
-html[data-theme="light"] .ve-select-sm option {
-  background: #fffdfc;
-  color: #1f171a;
+  background: var(--ve-accent-muted);
+  border-color: var(--ve-accent);
+  color: #7cc0ff;
 }
 
 .ve-btn-export {
-  background: linear-gradient(135deg, var(--ve-primary) 0%, var(--ve-magenta) 100%);
-  color: #fff;
-  border: none;
+  height: 25px;
+  background: var(--ve-accent);
+  color: #ffffff;
+  border: 1px solid #4fa2f5;
   font-weight: 700;
-  font-size: 12px;
-  padding: 6px 14px;
-  border-radius: 9px;
+  font-size: 11px;
+  padding: 0 11px;
+  border-radius: 3px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  box-shadow: 0 6px 16px -4px rgba(255, 114, 72, 0.45);
-  transition: all 0.18s ease;
+  gap: 5px;
+  white-space: nowrap;
+}
+.ve-btn-export:hover {
+  background: var(--ve-accent-hover);
 }
 
-.ve-btn-export:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 20px -4px rgba(255, 90, 38, 0.55);
+.ve-select-sm {
+  height: 25px;
+  background: var(--ve-bg-shell);
+  border: 1px solid var(--ve-border);
+  color: var(--ve-text);
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  outline: none;
+}
+.ve-select-sm:focus {
+  border-color: var(--ve-accent);
+}
+.ve-select-sm option {
+  background: #1d1d1d;
+  color: #e5e5e5;
+}
+
+.ve-input-dark {
+  background: var(--ve-bg-shell);
+  border: 1px solid var(--ve-border);
+  color: var(--ve-text-bright);
+  border-radius: 3px;
+  padding: 4px 7px;
+  font-size: 11px;
+  outline: none;
+}
+.ve-input-dark:focus {
+  border-color: var(--ve-accent);
 }
 
 /* ==========================================================================
-   2. MAIN BODY: LEFT BROWSER, CENTER MONITORS, RIGHT INSPECTOR
+   2. MAIN UPPER QUADRANT: PROJECT BIN | DUAL MONITORS | INSPECTOR
    ========================================================================== */
 .ve-main-area {
+  flex: 1 1 auto;
+  min-height: 210px;
   display: flex;
-  flex: 1;
-  min-height: 430px;
+  align-items: stretch;
+  background: var(--ve-bg-shell);
   overflow: hidden;
-  border-bottom: 1px solid var(--ve-border);
+  gap: 0;
 }
 
+.ve-splitter-v {
+  width: 4px;
+  background: var(--ve-bg-shell);
+  border-left: 1px solid var(--ve-border-subtle);
+  border-right: 1px solid var(--ve-border-subtle);
+  cursor: col-resize;
+  flex-shrink: 0;
+  transition: background 0.12s ease;
+}
+.ve-splitter-v:hover {
+  background: var(--ve-accent);
+}
+
+/* LEFT PROJECT / MEDIA / EFFECTS BIN */
 .ve-sidebar {
-  width: 300px;
-  min-width: 240px;
-  background: var(--ve-surface);
-  border-right: 1px solid var(--ve-border);
+  width: 295px;
+  min-width: 210px;
+  max-width: 540px;
+  flex-shrink: 0;
+  background: var(--ve-bg-panel);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.ve-sidebar-tabs {
+.ve-workspace[data-ws="assembly"] .ve-sidebar {
+  width: 420px;
+}
+.ve-workspace[data-ws="color"] .ve-sidebar {
+  width: 245px;
+}
+
+.ve-sidebar-tabs,
+.ve-inspector-tabs {
+  height: 30px;
+  min-height: 30px;
   display: flex;
+  background: var(--ve-bg-header);
   border-bottom: 1px solid var(--ve-border);
-  background: rgba(0, 0, 0, 0.14);
   overflow-x: auto;
   scrollbar-width: none;
 }
-
-.ve-sidebar-tabs::-webkit-scrollbar {
+.ve-sidebar-tabs::-webkit-scrollbar,
+.ve-inspector-tabs::-webkit-scrollbar {
   display: none;
 }
 
-.ve-tab-btn {
-  flex: 1;
-  min-width: 52px;
-  padding: 8px 4px;
+.ve-tab-btn,
+.ve-insp-tab {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
   background: transparent;
   border: none;
-  color: var(--ve-text-dim);
-  font-size: 10.5px;
-  font-weight: 700;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
   border-bottom: 2px solid transparent;
+  border-right: 1px solid var(--ve-border-subtle);
+  color: var(--ve-text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
 }
-
-.ve-tab-btn:hover {
-  color: var(--ve-text);
-  background: var(--ve-surface-hover);
+.ve-tab-btn:hover,
+.ve-insp-tab:hover {
+  color: var(--ve-text-bright);
+  background: #292929;
 }
-
-.ve-tab-btn.active {
-  color: var(--ve-primary);
-  border-bottom-color: var(--ve-primary);
-  background: rgba(255, 114, 72, 0.08);
+.ve-tab-btn.active,
+.ve-insp-tab.active {
+  color: var(--ve-text-bright);
+  background: var(--ve-bg-panel);
+  border-bottom-color: var(--ve-accent);
 }
 
 .ve-sidebar-content {
   flex: 1;
   overflow-y: auto;
-  padding: 10px;
+  padding: 8px;
 }
 
-/* Media Upload & Grid */
 .ve-upload-zone {
-  border: 1.5px dashed var(--ve-border);
-  border-radius: 12px;
-  padding: 12px 10px;
+  border: 1px dashed #454545;
+  border-radius: 3px;
+  padding: 10px 8px;
   text-align: center;
+  background: #181818;
   cursor: pointer;
-  transition: all 0.2s ease;
-  background: rgba(255, 255, 255, 0.03);
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
-
 .ve-upload-zone:hover,
 .ve-upload-zone.ve-drop-over {
-  border-color: var(--ve-primary);
-  background: rgba(255, 114, 72, 0.1);
+  border-color: var(--ve-accent);
+  background: rgba(45, 140, 235, 0.08);
+}
+
+.ve-media-toolbar {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 7px;
+  align-items: center;
 }
 
 .ve-media-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.ve-workspace[data-ws="assembly"] .ve-media-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ve-media-grid.list-mode {
+  grid-template-columns: 1fr;
 }
 
 .ve-media-empty-state {
   grid-column: 1 / -1;
-  text-align: center;
   padding: 20px 10px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px dashed var(--ve-border);
-  border-radius: 10px;
+  text-align: center;
+  border: 1px solid var(--ve-border);
+  border-radius: 3px;
+  background: #181818;
+  color: var(--ve-text-dim);
 }
 
 .ve-media-item {
-  background: var(--ve-surface-card);
+  background: var(--ve-bg-surface);
   border: 1px solid var(--ve-border);
-  border-radius: 10px;
+  border-radius: 3px;
   overflow: hidden;
-  position: relative;
   cursor: grab;
-  transition: all 0.16s ease;
+  position: relative;
 }
-
 .ve-media-item:hover {
-  border-color: var(--ve-border-active);
-  transform: translateY(-1px);
+  border-color: var(--ve-accent);
 }
-
 .ve-media-item.missing {
-  border-color: rgba(251, 113, 133, 0.65);
+  border-color: var(--ve-danger);
 }
 
 .ve-media-thumb-box {
   position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  background: #000;
-  overflow: hidden;
+  height: 62px;
+  background: #0d0d0d;
 }
-
 .ve-media-thumb {
   width: 100%;
   height: 100%;
@@ -382,185 +560,222 @@ html[data-theme="light"] .ve-select-sm option {
 
 .ve-media-badge {
   position: absolute;
-  bottom: 4px;
-  left: 4px;
-  font-size: 8px;
-  font-weight: 800;
-  padding: 1.5px 5px;
-  border-radius: 4px;
-  color: #fff;
-  text-transform: uppercase;
+  bottom: 3px;
+  left: 3px;
+  font-size: 8.5px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: rgba(16, 16, 16, 0.85);
+  color: #e5e5e5;
+  border: 1px solid #3c3c3c;
+}
+.ve-media-badge.badge-video {
+  border-left: 2px solid var(--ve-accent);
+}
+.ve-media-badge.badge-audio {
+  border-left: 2px solid var(--ve-audio-green);
+}
+.ve-media-badge.badge-image {
+  border-left: 2px solid var(--ve-amber);
 }
 
 .ve-source-badge {
   position: absolute;
-  bottom: 4px;
-  right: 4px;
-  font-size: 7.5px;
+  top: 3px;
+  right: 3px;
+  font-size: 8px;
   font-weight: 700;
   padding: 1px 4px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.72);
-  color: #e2e8f0;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 2px;
+  background: rgba(16, 16, 16, 0.8);
+  color: var(--ve-text-dim);
 }
-
-.badge-video { background: rgba(255, 90, 38, 0.88); }
-.badge-audio { background: rgba(6, 182, 212, 0.88); }
-.badge-image { background: rgba(216, 49, 120, 0.88); }
 
 .ve-media-actions-top {
   position: absolute;
-  top: 4px;
-  left: 4px;
-  right: 4px;
+  inset: 3px 3px auto 3px;
   display: flex;
   justify-content: space-between;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.12s ease;
 }
-
 .ve-media-item:hover .ve-media-actions-top {
   opacity: 1;
 }
 
 .ve-media-mini-btn {
-  background: rgba(0, 0, 0, 0.75);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  width: 21px;
-  height: 21px;
-  border-radius: 6px;
-  font-size: 11px;
+  width: 19px;
+  height: 19px;
+  border-radius: 2px;
+  background: rgba(20, 20, 20, 0.9);
+  border: 1px solid #484848;
+  color: #e5e5e5;
+  font-size: 10px;
   font-weight: 700;
-  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
 }
-
-.ve-media-mini-btn.add {
-  background: linear-gradient(135deg, var(--ve-primary) 0%, var(--ve-magenta) 100%);
-  border: none;
+.ve-media-mini-btn:hover {
+  background: var(--ve-accent);
+  border-color: var(--ve-accent);
+  color: #ffffff;
 }
-
 .ve-media-mini-btn.remove:hover {
-  background: rgba(239, 68, 68, 0.92);
+  background: var(--ve-danger);
+  border-color: var(--ve-danger);
 }
 
 .ve-media-info {
-  padding: 6px 8px;
-  font-size: 10px;
+  padding: 4px 6px;
 }
-
 .ve-media-title {
+  display: block;
+  font-size: 10.5px;
   font-weight: 600;
+  color: var(--ve-text-bright);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  display: block;
 }
-
 .ve-media-dur {
+  display: block;
+  font-size: 9.5px;
   color: var(--ve-text-dim);
-  font-size: 9px;
 }
 
-/* Preset Grids */
-.ve-preset-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 7px;
-}
-
-.ve-preset-card {
-  background: var(--ve-surface-card);
-  border: 1px solid var(--ve-border);
-  border-radius: 9px;
-  padding: 8px;
-  text-align: center;
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ve-text);
-  transition: all 0.16s ease;
-}
-
-.ve-preset-card:hover {
-  border-color: var(--ve-border-active);
-  background: var(--ve-surface-hover);
-}
-
-/* Center Monitors Area */
+/* ==========================================================================
+   3. CENTER DUAL MONITORS (SOURCE + PROGRAM) & DAVINCI COLOR DECK
+   ========================================================================== */
 .ve-preview-area {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 280px;
   display: flex;
   flex-direction: column;
-  background: #080406;
-  position: relative;
+  background: #161616;
   overflow: hidden;
-  min-width: 300px;
 }
 
 .ve-monitor-tabs {
+  height: 30px;
+  min-height: 30px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
-  background: var(--ve-surface);
+  padding: 0 8px;
+  background: var(--ve-bg-header);
   border-bottom: 1px solid var(--ve-border);
-  gap: 8px;
+  gap: 6px;
 }
 
 .ve-monitor-tab-group {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 2px;
 }
 
 .ve-monitor-tab {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--ve-border);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
   color: var(--ve-text-dim);
   font-size: 11px;
-  font-weight: 700;
-  padding: 4px 10px;
-  border-radius: 7px;
+  font-weight: 600;
+  padding: 5px 8px;
   cursor: pointer;
+  white-space: nowrap;
 }
-
+.ve-monitor-tab:hover {
+  color: var(--ve-text-bright);
+}
 .ve-monitor-tab.active {
-  background: rgba(255, 114, 72, 0.2);
-  border-color: var(--ve-primary);
-  color: var(--ve-primary);
+  color: var(--ve-text-bright);
+  border-bottom-color: var(--ve-accent);
 }
 
+.ve-monitor-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Dual / Single Stage Grid */
 .ve-canvas-wrapper {
+  flex: 1 1 auto;
+  min-height: 140px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px;
+  background: #0e0e0e;
+  overflow: hidden;
+  position: relative;
+}
+
+.ve-monitor-pane {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0a0a0a;
+  border: 1px solid #262626;
+  border-radius: 2px;
+  overflow: hidden;
+  position: relative;
+}
+.ve-monitor-pane.hidden {
+  display: none;
+}
+
+.ve-monitor-subhead {
+  height: 21px;
+  min-height: 21px;
+  padding: 0 7px;
+  background: #1a1a1a;
+  border-bottom: 1px solid #2a2a2a;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--ve-text-dim);
+}
+.ve-monitor-subhead b {
+  color: var(--ve-text-bright);
+  font-weight: 600;
+}
+
+.ve-stage-viewport {
   flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
-  position: relative;
-  background: radial-gradient(circle at center, rgba(36, 12, 22, 0.55) 0%, rgba(10, 5, 8, 0.96) 100%);
+  padding: 4px;
   overflow: hidden;
+  position: relative;
 }
 
 .ve-stage-box {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   max-width: 100%;
   max-height: 100%;
+  transition: transform 0.12s ease;
 }
 
 .ve-preview-canvas {
   max-width: 100%;
-  max-height: 360px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  background: #000;
+  max-height: 100%;
+  width: auto;
+  height: auto;
   object-fit: contain;
+  background: #000000;
+  border: 1px solid #2a2a2a;
   display: block;
 }
 
@@ -569,416 +784,695 @@ html[data-theme="light"] .ve-select-sm option {
   inset: 0;
   width: 100%;
   height: 100%;
-  border-radius: 8px;
-  pointer-events: auto;
+  cursor: crosshair;
 }
 
 .ve-source-stage {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  padding: 6px;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.ve-source-media-wrap {
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  height: 100%;
-  gap: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000000;
+  border: 1px solid #262626;
 }
 
 .ve-source-video {
   max-width: 100%;
-  max-height: 270px;
-  border-radius: 8px;
-  background: #000;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  max-height: 100%;
+  display: block;
 }
 
+.ve-source-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* Color Page Clip Filmstrip */
+.ve-color-filmstrip {
+  height: 44px;
+  min-height: 44px;
+  background: #181818;
+  border-top: 1px solid var(--ve-border);
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  overflow-x: auto;
+}
+.ve-workspace[data-ws="color"] .ve-color-filmstrip {
+  display: flex;
+}
+.ve-filmstrip-thumb {
+  height: 34px;
+  min-width: 72px;
+  max-width: 110px;
+  background: #252525;
+  border: 1px solid #383838;
+  border-radius: 2px;
+  padding: 2px 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ve-filmstrip-thumb.active {
+  border-color: var(--ve-accent);
+  background: #1e2d3d;
+}
+.ve-filmstrip-thumb span {
+  font-size: 9.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Transport Controls Bar */
 .ve-transport-bar {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  background: var(--ve-bg-panel);
+  border-top: 1px solid var(--ve-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 14px;
-  background: var(--ve-surface);
-  border-top: 1px solid var(--ve-border);
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .ve-timecode-display {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, monospace;
+  font-size: 11.5px;
   font-weight: 700;
-  font-size: 12px;
-  color: var(--ve-primary);
+  color: var(--ve-accent);
+  letter-spacing: 0.4px;
+  white-space: nowrap;
 }
 
 .ve-transport-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 
 .ve-btn-play {
-  background: linear-gradient(135deg, var(--ve-primary) 0%, var(--ve-magenta) 100%);
-  color: #fff;
-  border: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  width: 30px;
+  height: 25px;
+  border-radius: 3px;
+  background: var(--ve-accent);
+  color: #ffffff;
+  border: 1px solid #4ca0f5;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: 14px;
-  box-shadow: 0 4px 14px rgba(255, 114, 72, 0.45);
+}
+.ve-btn-play:hover {
+  background: var(--ve-accent-hover);
 }
 
-/* Right Inspector Panel (Premiere Tabbed Modules) */
+/* ==========================================================================
+   4. RIGHT INSPECTOR (EFFECT CONTROLS / COLOR / MASK / TRACK / STAB / AUDIO)
+   ========================================================================== */
 .ve-inspector {
-  width: 340px;
-  min-width: 280px;
-  background: var(--ve-surface);
-  border-left: 1px solid var(--ve-border);
+  width: 315px;
+  min-width: 240px;
+  max-width: 520px;
+  flex-shrink: 0;
+  background: var(--ve-bg-panel);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.ve-inspector-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--ve-border);
-  background: rgba(0, 0, 0, 0.16);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.ve-inspector-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.ve-insp-tab {
-  flex: 1;
-  padding: 8px 6px;
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  color: var(--ve-text-dim);
-  font-size: 10.5px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.ve-insp-tab:hover {
-  color: var(--ve-text);
-  background: var(--ve-surface-hover);
-}
-
-.ve-insp-tab.active {
-  color: var(--ve-primary);
-  border-bottom-color: var(--ve-primary);
-  background: rgba(255, 114, 72, 0.09);
-}
-
 .ve-inspector-header {
-  padding: 8px 12px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  background: #191919;
   border-bottom: 1px solid var(--ve-border);
-  font-size: 10.5px;
-  font-weight: 800;
-  text-transform: uppercase;
-  color: var(--ve-text-dim);
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ve-text-bright);
 }
 
 .ve-inspector-body {
   flex: 1;
-  padding: 12px;
   overflow-y: auto;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .ve-section-card {
-  background: var(--ve-surface-elevated);
+  background: var(--ve-bg-surface);
   border: 1px solid var(--ve-border);
-  border-radius: 10px;
-  padding: 10px;
+  border-radius: 3px;
+  padding: 7px 8px;
 }
 
 .ve-group-title {
-  font-size: 10.5px;
-  font-weight: 800;
+  font-size: 10px;
+  font-weight: 700;
   text-transform: uppercase;
-  color: var(--ve-primary);
-  margin-bottom: 8px;
+  letter-spacing: 0.5px;
+  color: var(--ve-text-dim);
+  margin-bottom: 6px;
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  letter-spacing: 0.4px;
+  align-items: center;
+  gap: 4px;
 }
 
 .ve-control-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
-  margin-bottom: 6px;
   gap: 6px;
+  margin-bottom: 5px;
+  font-size: 11px;
 }
-
+.ve-control-row:last-child {
+  margin-bottom: 0;
+}
 .ve-control-row label {
   color: var(--ve-text-dim);
-  min-width: 78px;
-  font-size: 11px;
+  min-width: 82px;
+  font-size: 10.5px;
 }
-
 .ve-control-row input[type="range"] {
   flex: 1;
-  accent-color: var(--ve-primary);
-  min-width: 60px;
+  min-width: 40px;
+  accent-color: var(--ve-accent);
+  cursor: pointer;
+  height: 4px;
 }
-
-.ve-control-row input[type="number"],
-.ve-control-row input[type="text"],
-.ve-input-dark {
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid var(--ve-border);
-  color: var(--ve-text);
-  border-radius: 6px;
-  padding: 3px 6px;
-  font-size: 11px;
-}
-
 .ve-control-row input[type="number"] {
-  width: 56px;
-  text-align: right;
+  width: 52px;
+  background: var(--ve-bg-shell);
+  border: 1px solid var(--ve-border);
+  color: var(--ve-accent);
+  border-radius: 2px;
+  padding: 2px 4px;
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
 }
 
+.ve-num-readout {
+  width: 38px;
+  text-align: right;
+  font-family: ui-monospace, monospace;
+  font-size: 10.5px;
+  color: var(--ve-accent);
+}
+
+/* Premiere Stopwatch / Keyframe Toggle */
 .ve-kf-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--ve-border);
-  color: var(--ve-text-dim);
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
+  width: 19px;
+  height: 19px;
+  border-radius: 2px;
+  background: #1b1b1b;
+  border: 1px solid #383838;
+  color: var(--ve-text-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: 10px;
   flex-shrink: 0;
+  padding: 0;
 }
-
+.ve-kf-btn:hover {
+  color: var(--ve-text-bright);
+  border-color: #555555;
+}
 .ve-kf-btn.active {
-  background: var(--ve-gold);
-  border-color: var(--ve-gold);
-  color: #000;
-  box-shadow: 0 0 7px rgba(251, 191, 36, 0.5);
+  background: rgba(45, 140, 235, 0.22);
+  border-color: var(--ve-accent);
+  color: var(--ve-accent);
 }
 
+/* Preset Grid */
+.ve-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.ve-preset-card {
+  background: var(--ve-bg-surface);
+  border: 1px solid var(--ve-border);
+  border-radius: 3px;
+  padding: 6px 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ve-text);
+  text-align: left;
+}
+.ve-preset-card:hover {
+  border-color: var(--ve-accent);
+  background: var(--ve-bg-elevated);
+  color: var(--ve-text-bright);
+}
+
+/* Scopes & Curves Canvases */
 .ve-scope-canvas,
 .ve-curve-canvas {
   width: 100%;
-  border-radius: 8px;
-  border: 1px solid var(--ve-border);
-  background: #0d060a;
   display: block;
+  background: #0c0c0c;
+  border: 1px solid var(--ve-border);
+  border-radius: 2px;
+}
+.ve-curve-canvas {
+  cursor: crosshair;
 }
 
 .ve-swatch-row {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: wrap;
 }
-
 .ve-swatch-chip {
   width: 22px;
   height: 22px;
-  border-radius: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-}
-
-/* Splitter between Main Area & Timeline */
-.ve-splitter-h {
-  height: 6px;
-  background: rgba(255, 255, 255, 0.05);
-  border-bottom: 1px solid var(--ve-border);
-  cursor: ns-resize;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.ve-splitter-h::after {
-  content: "";
-  width: 44px;
-  height: 2px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.22);
 }
 
 /* ==========================================================================
-   3. BOTTOM MULTI-TRACK TIMELINE
+   DAVINCI RESOLVE DEDICATED BOTTOM COLOR GRADING DECK (Workspace: Color)
    ========================================================================== */
-.ve-timeline-panel {
-  background: var(--ve-surface);
-  display: flex;
+.ve-color-deck {
+  display: none;
+  background: var(--ve-bg-panel);
+  border-top: 1px solid var(--ve-border);
+  height: 292px;
+  min-height: 220px;
+  flex-shrink: 0;
+  overflow: hidden;
   flex-direction: column;
-  height: 310px;
-  min-height: 200px;
-  max-height: 540px;
 }
 
-.ve-timeline-toolbar {
+.ve-workspace[data-ws="color"] .ve-color-deck {
+  display: flex;
+}
+.ve-workspace[data-ws="color"] .ve-timeline-panel {
+  height: 155px !important;
+  min-height: 115px;
+}
+
+.ve-color-deck-bar {
+  height: 28px;
+  min-height: 28px;
+  background: var(--ve-bg-header);
+  border-bottom: 1px solid var(--ve-border);
+  padding: 0 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
-  background: rgba(0, 0, 0, 0.16);
+  gap: 8px;
+}
+
+.ve-color-deck-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr)) minmax(230px, 1.35fr);
+  gap: 1px;
+  background: var(--ve-border);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.ve-wheel-card {
+  background: #1a1a1a;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 150px;
+}
+
+.ve-wheel-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ve-text-bright);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.ve-wheel-pad {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  position: relative;
+  cursor: crosshair;
+  border: 2px solid #353535;
+  background:
+    radial-gradient(circle at center, rgba(22, 22, 22, 0.94) 0%, rgba(22, 22, 22, 0.55) 42%, rgba(22, 22, 22, 0.08) 100%),
+    conic-gradient(from 0deg, #ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff3b30);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.85);
+  touch-action: none;
+}
+.ve-wheel-cross {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ve-wheel-cross::before,
+.ve-wheel-cross::after {
+  content: "";
+  position: absolute;
+  background: rgba(255, 255, 255, 0.12);
+}
+.ve-wheel-cross::before {
+  left: 50%;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+}
+.ve-wheel-cross::after {
+  top: 50%;
+  left: 6px;
+  right: 6px;
+  height: 1px;
+}
+
+.ve-wheel-puck {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #111111;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65);
+  transform: translate(-50%, -50%);
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+}
+
+.ve-wheel-luma-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ve-wheel-luma-slider {
+  width: 100%;
+  accent-color: #d9d9d9;
+  height: 5px;
+  cursor: ew-resize;
+}
+
+.ve-wheel-vals {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  font-family: ui-monospace, monospace;
+  font-size: 9.5px;
+  text-align: center;
+  color: var(--ve-text-dim);
+}
+.ve-wheel-vals b {
+  color: var(--ve-text-bright);
+  font-weight: 600;
+}
+
+.ve-deck-bars-card {
+  background: #1a1a1a;
+  padding: 7px 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* ==========================================================================
+   5. PREMIERE MULTI-TRACK TIMELINE, TOOL STRIP & MASTER VU METER
+   ========================================================================== */
+.ve-splitter-h {
+  height: 5px;
+  min-height: 5px;
+  background: var(--ve-bg-shell);
+  border-top: 1px solid var(--ve-border);
   border-bottom: 1px solid var(--ve-border);
+  cursor: row-resize;
+  flex-shrink: 0;
+}
+.ve-splitter-h:hover {
+  background: var(--ve-accent);
+}
+
+.ve-timeline-panel {
+  height: 270px;
+  min-height: 165px;
+  max-height: 62vh;
+  background: var(--ve-bg-panel);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.ve-timeline-toolbar {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  background: var(--ve-bg-header);
+  border-bottom: 1px solid var(--ve-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 6px;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ve-timeline-toolbar::-webkit-scrollbar {
+  display: none;
 }
 
 .ve-timeline-tools-left,
 .ve-timeline-tools-right {
   display: flex;
   align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
 .ve-timeline-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--ve-border);
+  height: 22px;
+  background: var(--ve-bg-elevated);
+  border: 1px solid #383838;
   color: var(--ve-text);
   font-size: 10.5px;
   font-weight: 600;
-  padding: 4px 8px;
-  border-radius: 7px;
+  padding: 0 7px;
+  border-radius: 2px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   white-space: nowrap;
 }
-
 .ve-timeline-btn:hover {
-  background: var(--ve-surface-hover);
-  border-color: var(--ve-border-active);
+  background: var(--ve-bg-hover);
+  color: var(--ve-text-bright);
 }
-
 .ve-timeline-btn.active {
-  background: rgba(255, 114, 72, 0.25);
-  border-color: var(--ve-primary);
-  color: var(--ve-primary);
+  background: var(--ve-accent-muted);
+  border-color: var(--ve-accent);
+  color: #7cc0ff;
+}
+.ve-timeline-btn.danger {
+  color: #f08a8a;
 }
 
 .ve-timeline-zoom {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 10.5px;
   color: var(--ve-text-dim);
 }
-
 .ve-timeline-zoom input[type="range"] {
-  width: 85px;
-  accent-color: var(--ve-primary);
+  width: 82px;
+  accent-color: var(--ve-accent);
 }
 
+/* Timeline Body: Left Tool Strip | Track Headers | Scrollable Lanes | Right VU Meter */
 .ve-timeline-body {
-  display: flex;
   flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  position: relative;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  background: #151515;
 }
 
-.ve-track-headers {
-  width: 175px;
-  min-width: 145px;
-  background: var(--ve-surface);
+.ve-tool-palette {
+  width: 34px;
+  min-width: 34px;
+  background: #1b1b1b;
   border-right: 1px solid var(--ve-border);
   display: flex;
   flex-direction: column;
-  z-index: 6;
-  padding-top: 24px;
+  align-items: center;
+  padding: 4px 0;
+  gap: 3px;
+  overflow-y: auto;
+}
+
+.ve-palette-btn {
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  color: var(--ve-text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.ve-palette-btn:hover {
+  background: #2b2b2b;
+  color: var(--ve-text-bright);
+}
+.ve-palette-btn.active {
+  background: var(--ve-accent-muted);
+  border-color: var(--ve-accent);
+  color: var(--ve-accent);
+}
+
+.ve-track-headers {
+  width: 178px;
+  min-width: 178px;
+  background: #1b1b1b;
+  border-right: 1px solid var(--ve-border);
+  padding-top: 22px; /* matches ruler height */
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .ve-track-header {
-  height: 48px;
-  border-bottom: 1px solid var(--ve-border);
-  padding: 3px 6px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--ve-text-dim);
-  background: rgba(255, 255, 255, 0.02);
+  padding: 0 6px;
+  border-bottom: 1px solid var(--ve-border-subtle);
+  background: #1e1e1e;
   gap: 4px;
+  position: relative;
+}
+.ve-track-header[data-track-group="video"] {
+  border-left: 3px solid var(--ve-accent);
+}
+.ve-track-header[data-track-group="audio"] {
+  border-left: 3px solid var(--ve-audio-green);
+}
+.ve-track-header[data-track-group="overlay"] {
+  border-left: 3px solid var(--ve-amber);
+}
+.ve-track-header.ve-stack-divider {
+  border-bottom: 2px solid #444444;
 }
 
 .ve-track-name {
-  flex: 1;
-  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ve-text-bright);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
   cursor: text;
 }
 
 .ve-track-controls {
   display: flex;
   gap: 2px;
-  align-items: center;
+  flex-shrink: 0;
 }
 
 .ve-track-icon-btn {
-  background: transparent;
-  border: 1px solid transparent;
+  width: 19px;
+  height: 19px;
+  font-size: 9.5px;
+  font-weight: 700;
+  border-radius: 2px;
+  background: #272727;
+  border: 1px solid #363636;
   color: var(--ve-text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  font-size: 10px;
-  font-weight: 800;
-  padding: 2px 3px;
-  border-radius: 4px;
+  padding: 0;
 }
-
 .ve-track-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--ve-text);
+  color: var(--ve-text-bright);
+  border-color: #4c4c4c;
 }
-
 .ve-track-icon-btn.active {
-  color: #fb7185;
-  background: rgba(251, 113, 133, 0.16);
+  background: var(--ve-accent);
+  border-color: var(--ve-accent);
+  color: #ffffff;
 }
-
 .ve-track-icon-btn.solo.active {
-  color: var(--ve-gold);
-  background: rgba(251, 191, 36, 0.2);
+  background: var(--ve-amber);
+  border-color: var(--ve-amber);
+  color: #111111;
+}
+.ve-track-icon-btn.mute.active {
+  background: var(--ve-danger);
+  border-color: var(--ve-danger);
+  color: #ffffff;
 }
 
 .ve-tracks-scrollable {
   flex: 1;
-  overflow-x: auto;
-  overflow-y: visible;
+  overflow: auto;
   position: relative;
-  background: rgba(10, 5, 8, 0.72);
-  -webkit-overflow-scrolling: touch;
-}
-
-html[data-theme="light"] .ve-tracks-scrollable {
-  background: rgba(247, 238, 234, 0.72);
+  background: #121212;
 }
 
 .ve-timeline-ruler {
-  height: 24px;
-  background: rgba(0, 0, 0, 0.3);
+  height: 22px;
+  background: #1b1b1b;
   border-bottom: 1px solid var(--ve-border);
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  min-width: 100%;
   cursor: pointer;
 }
 
@@ -986,11 +1480,12 @@ html[data-theme="light"] .ve-tracks-scrollable {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-left: 1px solid var(--ve-border);
+  border-left: 1px solid #3b3b3b;
+  padding-left: 3px;
+  font-family: ui-monospace, monospace;
   font-size: 9px;
-  font-family: monospace;
   color: var(--ve-text-dim);
-  padding-left: 4px;
+  line-height: 20px;
   pointer-events: none;
 }
 
@@ -998,79 +1493,108 @@ html[data-theme="light"] .ve-tracks-scrollable {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 2px;
-  background: #ff5a26;
-  z-index: 20;
+  width: 1.5px;
+  background: var(--ve-danger);
+  z-index: 30;
   pointer-events: none;
-  transform: translateX(-1px);
-  box-shadow: 0 0 8px rgba(255, 90, 38, 0.65);
 }
 
 .ve-playhead-head {
   position: absolute;
   top: 0;
-  left: -7px;
-  width: 16px;
-  height: 18px;
-  background: #ff5a26;
-  clip-path: polygon(0% 0%, 100% 0%, 100% 65%, 50% 100%, 0% 65%);
+  left: -6px;
+  width: 13px;
+  height: 15px;
+  background: var(--ve-danger);
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
   cursor: ew-resize;
   pointer-events: auto;
 }
 
 .ve-track-lane {
-  height: 48px;
-  border-bottom: 1px solid var(--ve-border);
+  border-bottom: 1px solid #242424;
   position: relative;
-  background: rgba(255, 255, 255, 0.015);
+  min-width: 100%;
+  background: #151515;
 }
-
+.ve-track-lane.ve-stack-divider {
+  border-bottom: 2px solid #444444;
+}
 .ve-track-lane.ve-lane-drag-over {
-  background: rgba(255, 114, 72, 0.16) !important;
-  outline: 1.5px dashed var(--ve-primary);
-  outline-offset: -2px;
+  background: rgba(45, 140, 235, 0.14);
+  outline: 1px dashed var(--ve-accent);
+  outline-offset: -1px;
 }
 
 .ve-clip {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  border-radius: 7px;
-  padding: 3px 9px;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: #fff;
-  cursor: move;
-  overflow: hidden;
+  top: 3px;
+  bottom: 3px;
+  border-radius: 2px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  padding: 0 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #f4f4f4;
+  cursor: grab;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
 }
-
-.ve-clip.clip-video { background: var(--ve-clip-video); }
-.ve-clip.clip-image { background: var(--ve-clip-image); }
-.ve-clip.clip-audio { background: var(--ve-clip-audio); }
-.ve-clip.clip-text { background: var(--ve-clip-text); }
-.ve-clip.clip-adjustment { background: var(--ve-clip-adjustment); }
-.ve-clip.clip-effects { background: var(--ve-clip-effects); }
-
+.ve-clip.clip-video {
+  background: var(--ve-video-blue);
+}
+.ve-clip.clip-image {
+  background: var(--ve-image-slate);
+}
+.ve-clip.clip-audio {
+  background: var(--ve-audio-green);
+}
+.ve-clip.clip-text {
+  background: var(--ve-text-clip);
+}
+.ve-clip.clip-adjustment,
+.ve-clip.clip-effects {
+  background: var(--ve-adj-amber);
+}
 .ve-clip.selected {
-  border-color: #facc15;
-  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.75), 0 6px 14px rgba(0, 0, 0, 0.5);
+  outline: 1.5px solid #ffffff;
+  outline-offset: -1px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+  z-index: 10;
 }
 
-.ve-clip-kf-diamond {
+.ve-clip-thumb-strip {
   position: absolute;
-  bottom: 2px;
-  width: 7px;
-  height: 7px;
-  background: #fbbf24;
-  border: 1px solid #000;
-  transform: translateX(-50%) rotate(45deg);
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 44px;
+  object-fit: cover;
+  opacity: 0.45;
   pointer-events: none;
-  z-index: 12;
+  border-right: 1px solid rgba(0, 0, 0, 0.35);
+}
+
+.ve-clip-label-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.ve-clip-fx-badge {
+  font-size: 8.5px;
+  font-weight: 800;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #facc15;
+  border: 1px solid rgba(255, 255, 255, 0.18);
 }
 
 .ve-clip-trim-left,
@@ -1078,20 +1602,23 @@ html[data-theme="light"] .ve-tracks-scrollable {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 8px;
+  width: 6px;
   cursor: ew-resize;
-  background: rgba(255, 255, 255, 0.28);
+  z-index: 5;
+  background: rgba(255, 255, 255, 0.14);
   opacity: 0;
-  transition: opacity 0.12s;
-  z-index: 15;
 }
-
-.ve-clip-trim-left { left: 0; }
-.ve-clip-trim-right { right: 0; }
-
 .ve-clip:hover .ve-clip-trim-left,
-.ve-clip:hover .ve-clip-trim-right {
+.ve-clip:hover .ve-clip-trim-right,
+.ve-clip.selected .ve-clip-trim-left,
+.ve-clip.selected .ve-clip-trim-right {
   opacity: 1;
+}
+.ve-clip-trim-left {
+  left: 0;
+}
+.ve-clip-trim-right {
+  right: 0;
 }
 
 .ve-clip-wave-canvas {
@@ -1103,93 +1630,234 @@ html[data-theme="light"] .ve-tracks-scrollable {
   pointer-events: none;
 }
 
+.ve-clip-kf-diamond {
+  position: absolute;
+  bottom: 2px;
+  width: 6px;
+  height: 6px;
+  background: #fbbf24;
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* Right-Edge Stereo Master VU Meter */
+.ve-vu-meter-pane {
+  width: 40px;
+  min-width: 40px;
+  background: #171717;
+  border-left: 1px solid var(--ve-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 3px;
+  gap: 3px;
+}
+
+.ve-vu-title {
+  font-size: 8.5px;
+  font-weight: 700;
+  color: var(--ve-text-dim);
+  letter-spacing: 0.4px;
+}
+
+.ve-vu-bars-wrap {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 3px;
+  padding: 2px 3px;
+  background: #0d0d0d;
+  border: 1px solid #2b2b2b;
+  border-radius: 2px;
+}
+
+.ve-vu-channel {
+  width: 8px;
+  height: 100%;
+  background: #181818;
+  position: relative;
+  overflow: hidden;
+  border-radius: 1px;
+}
+
+.ve-vu-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: linear-gradient(to top, #24a168 0%, #24a168 68%, #eab308 86%, #e05252 100%);
+  transition: height 60ms linear;
+}
+
+.ve-vu-db {
+  font-family: ui-monospace, monospace;
+  font-size: 8.5px;
+  color: var(--ve-text-dim);
+}
+
 /* ==========================================================================
-   4. MODALS (Export, Save .MDES, Missing Media Relink, Shortcuts)
+   6. MODALS & PROGRESS
    ========================================================================== */
 .ve-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(14, 5, 9, 0.78);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  z-index: 9999;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 14px;
+}
+.ve-modal-backdrop.hidden {
+  display: none;
 }
 
 .ve-modal-card {
-  background: var(--ve-surface);
-  backdrop-filter: var(--ve-glass-blur);
-  -webkit-backdrop-filter: var(--ve-glass-blur);
-  border: 1px solid var(--ve-border);
-  border-radius: 18px;
   width: 100%;
-  max-width: 520px;
-  max-height: 90vh;
-  overflow-y: auto;
-  padding: 20px;
-  box-shadow: 0 24px 50px rgba(10, 4, 8, 0.78);
+  max-width: 500px;
+  background: var(--ve-bg-panel);
+  border: 1px solid #444444;
+  border-radius: 4px;
+  padding: 16px;
+  color: var(--ve-text);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
 }
 
 .ve-progress-track {
   width: 100%;
-  height: 8px;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
+  height: 6px;
+  background: #111111;
+  border: 1px solid var(--ve-border);
+  border-radius: 2px;
   overflow: hidden;
-  margin: 8px 0;
 }
-
 .ve-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--ve-primary) 0%, var(--ve-magenta) 100%);
   width: 0%;
-  transition: width 0.15s ease;
+  background: var(--ve-accent);
+  transition: width 0.16s ease;
 }
 
 /* ==========================================================================
-   5. TABLET & MOBILE RESPONSIVE
+   7. MOBILE DEDICATED NLE WORKSPACE (<= 900px)
+   monitor pinned on top, collapsible drawer for media/controls/color,
+   horizontally scrollable multi-track timeline with touch-friendly targets
    ========================================================================== */
-@media (max-width: 1080px) {
-  .ve-main-area {
-    flex-direction: column;
-    overflow: visible;
-  }
-
-  .ve-sidebar {
-    width: 100%;
-    max-height: 260px;
-    border-right: none;
-    border-bottom: 1px solid var(--ve-border);
-  }
-
-  .ve-inspector {
-    width: 100%;
-    max-height: 320px;
-    border-left: none;
-    border-top: 1px solid var(--ve-border);
-  }
+.ve-mobile-drawer-bar {
+  display: none;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .ve-toolbar {
-    padding: 8px 10px;
+    height: auto;
+    min-height: 36px;
+    padding: 4px 6px;
+    flex-wrap: wrap;
+    gap: 4px;
   }
-
   .ve-project-name {
-    max-width: 110px;
+    width: 108px;
+  }
+  .ve-workspace-switcher {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
   }
 
+  .ve-main-area {
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .ve-splitter-v {
+    display: none;
+  }
+
+  /* Monitor pinned at top on mobile */
+  .ve-preview-area {
+    order: 1;
+    flex: 0 0 auto;
+    height: 34vh;
+    min-height: 195px;
+    max-height: 290px;
+  }
+
+  .ve-mobile-drawer-bar {
+    order: 2;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    background: var(--ve-bg-header);
+    border-top: 1px solid var(--ve-border);
+    border-bottom: 1px solid var(--ve-border);
+    overflow-x: auto;
+    flex-shrink: 0;
+  }
+
+  .ve-mobile-drawer-tab {
+    min-height: 34px;
+    padding: 0 10px;
+    background: var(--ve-bg-elevated);
+    border: 1px solid #3c3c3c;
+    border-radius: 3px;
+    color: var(--ve-text-dim);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ve-mobile-drawer-tab.active {
+    background: var(--ve-accent-muted);
+    border-color: var(--ve-accent);
+    color: #7cc0ff;
+  }
+
+  .ve-sidebar,
+  .ve-inspector {
+    order: 3;
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0;
+    flex: 1 1 auto;
+    display: none;
+  }
+  .ve-workspace[data-mobile-drawer="sidebar"] .ve-sidebar {
+    display: flex;
+  }
+  .ve-workspace[data-mobile-drawer="inspector"] .ve-inspector {
+    display: flex;
+  }
+
+  .ve-color-deck {
+    order: 4;
+    height: 245px;
+  }
+  .ve-color-deck-grid {
+    grid-template-columns: repeat(4, 155px) 240px;
+  }
+
+  .ve-timeline-panel {
+    height: 215px;
+    min-height: 175px;
+  }
   .ve-track-headers {
-    width: 120px;
-    min-width: 110px;
+    width: 112px;
+    min-width: 112px;
   }
-
-  .ve-clip-trim-left,
-  .ve-clip-trim-right {
-    width: 12px;
-    opacity: 0.75;
+  .ve-palette-btn,
+  .ve-timeline-btn,
+  .ve-btn-sm,
+  .ve-btn-icon,
+  .ve-track-icon-btn {
+    min-height: 32px;
+  }
+  .ve-vu-meter-pane {
+    width: 30px;
+    min-width: 30px;
   }
 }

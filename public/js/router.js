@@ -57,11 +57,20 @@
       tool: 'convert',
       title: 'Video Converter — MDY Video Studio'
     },
+    '/video/videostudio': {
+      view: 'video',
+      category: 'video',
+      tool: 'editor',
+      immersive: true,
+      title: 'MDY Video Studio — Professional NLE',
+      description: 'Adobe Premiere Pro & DaVinci Resolve inspired local-first multi-track NLE studio.'
+    },
     '/video/editor': {
       view: 'video',
       category: 'video',
       tool: 'editor',
-      title: 'Timeline Video Editor — MDY Video Studio'
+      immersive: true,
+      title: 'MDY Video Studio — Professional NLE'
     },
     '/video/trimmer': {
       view: 'video',
@@ -599,6 +608,9 @@
       });
 
       // 4. Handle Dedicated Studio Tools vs Landing
+      const isStudioEditor = Boolean(category === 'video' && tool === 'editor');
+      document.body.classList.toggle('ve-studio-active', isStudioEditor);
+
       if (category && window.MDY_STUDIO) {
         if (tool) {
           window.MDY_STUDIO.openTool(category, tool);

@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" as="image" href="/assets/tiksavegram-logo.webp" type="image/webp" fetchpriority="high" />
   <link rel="stylesheet" href="/styles.css?v=20261115-chrome-glass" />
-  <link rel="stylesheet" href="/css/video-editor.css?v=20261115-chrome-glass" />
+  <link rel="stylesheet" href="/css/video-editor.css?v=20261115-nle-v1" />
   <!-- Google AdSense Policy-Compliant Script -->
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6711078190397912"
      crossorigin="anonymous"></script>
@@ -111,9 +111,9 @@
                 <div class="mega-menu-icon"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg></div>
                 <div><span class="mega-menu-title">Video Converter</span><span class="mega-menu-desc">MP4, MOV, MKV, WebM</span></div>
               </a>
-              <a href="/video/editor" class="mega-menu-item" data-route="/video/editor">
+              <a href="/video/videostudio" class="mega-menu-item" data-route="/video/videostudio">
                 <div class="mega-menu-icon"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg></div>
-                <div><span class="mega-menu-title">Timeline Video Editor</span><span class="mega-menu-desc">Multi-track clips & text overlays</span></div>
+                <div><span class="mega-menu-title">MDY Video Studio</span><span class="mega-menu-desc">Pro NLE timeline, Color &amp; LUTs</span></div>
               </a>
               <a href="/video/trimmer" class="mega-menu-item" data-route="/video/trimmer">
                 <div class="mega-menu-icon"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z"/></svg></div>
@@ -1755,13 +1755,13 @@
               <div class="tool-card-footer"><span>Launch Converter</span><span>→</span></div>
             </div>
 
-            <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('video', 'editor')">
+            <div class="studio-tool-card" onclick="window.MDY_ROUTER ? window.MDY_ROUTER.navigate('/video/videostudio') : window.MDY_STUDIO.openTool('video', 'editor')">
               <div>
                 <div class="tool-card-icon"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></div>
-                <h3 class="tool-card-title">Timeline Video Editor</h3>
-                <p class="tool-card-desc">Multi-track timeline with video clips, background audio, text overlays, and split cuts.</p>
+                <h3 class="tool-card-title">MDY Video Studio</h3>
+                <p class="tool-card-desc">Professional local-first multi-track NLE with Color Wheels, .cube LUTs, Masks, Motion Tracking &amp; Export.</p>
               </div>
-              <div class="tool-card-footer"><span>Launch Editor</span><span>→</span></div>
+              <div class="tool-card-footer"><span>Launch Video Studio</span><span>→</span></div>
             </div>
 
             <div class="studio-tool-card" onclick="window.MDY_STUDIO.openTool('video', 'trim')">
@@ -2497,25 +2497,25 @@
     </aside>
   </div>
 
-  <script src="/js/router.js?v=20261105-v11"></script>
-  <script src="/js/studio-core.js?v=20261105-v9"></script>
+  <script src="/js/router.js?v=20261115-nle-v1"></script>
+  <script src="/js/studio-core.js?v=20261115-nle-v1"></script>
   <!-- MDY Video Editor Pro Engine Modules -->
-  <script src="/js/video-editor/utils/timecode.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/storage/project-storage.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/storage/mdes-format.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/storage/cloud-connections.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/keyframe-engine.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/color-grading-engine.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/color-match-engine.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/mask-engine.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/motion-tracker.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/stabilization-engine.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/audio-engine.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/render-compositor.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/playback-engine.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/timeline-engine.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/engine/export-engine.js?v=20261115-pro2"></script>
-  <script src="/js/video-editor/components/editor-workspace.js?v=20261115-pro2"></script>
+  <script src="/js/video-editor/utils/timecode.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/storage/project-storage.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/storage/mdes-format.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/storage/cloud-connections.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/keyframe-engine.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/color-grading-engine.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/color-match-engine.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/mask-engine.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/motion-tracker.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/stabilization-engine.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/audio-engine.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/render-compositor.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/playback-engine.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/timeline-engine.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/engine/export-engine.js?v=20261115-nle-v1"></script>
+  <script src="/js/video-editor/components/editor-workspace.js?v=20261115-nle-v1"></script>
   <script src="/js/video-studio.js?v=20261105-v9"></script>
   <script src="/js/audio-studio.js?v=20261105-v9"></script>
   <script src="/js/image-studio.js?v=20261105-v9"></script>

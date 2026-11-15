@@ -10,7 +10,7 @@ _kfScope.MDY_KEYFRAME_ENGINE = (function () {
   const tc = _kfScope.MDY_TIMECODE || (typeof require !== 'undefined' ? require('../utils/timecode') : null);
 
   const KEYFRAMEABLE_PROPERTIES = [
-    'positionX', 'positionY', 'scale', 'rotation', 'opacity',
+    'anchorX', 'anchorY', 'positionX', 'positionY', 'scale', 'rotation', 'opacity',
     'cropTop', 'cropBottom', 'cropLeft', 'cropRight',
     'volume',
     'colorExposure', 'colorContrast', 'colorSaturation', 'colorTemperature', 'effectIntensity',
@@ -172,6 +172,8 @@ _kfScope.MDY_KEYFRAME_ENGINE = (function () {
     const col = clip.color || {};
 
     return {
+      anchorX: evaluateProperty(kf.anchorX, time, base.anchorX ?? 0),
+      anchorY: evaluateProperty(kf.anchorY, time, base.anchorY ?? 0),
       positionX: evaluateProperty(kf.positionX, time, base.positionX ?? 0),
       positionY: evaluateProperty(kf.positionY, time, base.positionY ?? 0),
       scale: evaluateProperty(kf.scale, time, base.scale ?? 1.0),

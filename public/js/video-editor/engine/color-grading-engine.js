@@ -23,6 +23,7 @@ _cgScope.MDY_COLOR_GRADING = (function () {
       exposure: 0,      // -3.0 to +3.0 EV
       brightness: 0,    // -100 to +100
       contrast: 0,      // -100 to +100
+      pivot: 0.5,       // 0.1 to 0.9 contrast pivot point
       highlights: 0,    // -100 to +100
       shadows: 0,       // -100 to +100
       whites: 0,        // -100 to +100
@@ -36,6 +37,7 @@ _cgScope.MDY_COLOR_GRADING = (function () {
       lift: { r: 0, g: 0, b: 0, luma: 0 },     // -0.5 to +0.5
       gamma: { r: 0, g: 0, b: 0, luma: 0 },    // -0.5 to +0.5
       gain: { r: 0, g: 0, b: 0, luma: 0 },     // -0.5 to +0.5
+      offset: { r: 0, g: 0, b: 0, luma: 0 },   // -0.5 to +0.5
       rgbGain: { r: 1, g: 1, b: 1 },           // 0.2 to 2.0
       curves: {
         master: [[0, 0], [0.5, 0.5], [1, 1]],
@@ -68,6 +70,7 @@ _cgScope.MDY_COLOR_GRADING = (function () {
       (color.exposure || 0) !== 0 ||
       (color.brightness || 0) !== 0 ||
       (color.contrast || 0) !== 0 ||
+      Math.abs((color.pivot ?? 0.5) - 0.5) > 0.005 ||
       (color.highlights || 0) !== 0 ||
       (color.shadows || 0) !== 0 ||
       (color.whites || 0) !== 0 ||
@@ -78,12 +81,13 @@ _cgScope.MDY_COLOR_GRADING = (function () {
       (color.vibrance || 0) !== 0 ||
       (color.hue || 0) !== 0 ||
       Math.abs((color.masterGamma ?? 1.0) - 1.0) > 0.005 ||
+      (color.vignette || 0) > 0 ||
       color.lutId
     ) {
       return true;
     }
 
-    const wheels = ['lift', 'gamma', 'gain'];
+    const wheels = ['lift', 'gamma', 'gain', 'offset'];
     for (const w of wheels) {
       const obj = color[w];
       if (obj && ((obj.r || 0) !== 0 || (obj.g || 0) !== 0 || (obj.b || 0) !== 0 || (obj.luma || 0) !== 0)) {
@@ -344,6 +348,7 @@ _cgScope.MDY_COLOR_GRADING = (function () {
 
     const expMult = Math.pow(2, Number(g.exposure || 0)) * (1 + Number(g.brightness || 0) / 200);
     const contrastFactor = 1 + Number(g.contrast || 0) / 100;
+    const contrastPivot = Math.max(0.1, Math.min(0.9, Number(g.pivot ?? 0.5)));
     const tempShift = Number(g.temperature || 0) / 100;
     const tintShift = Number(g.tint || 0) / 100;
     const satMult = Math.max(0, 1 + Number(g.saturation || 0) / 100);
@@ -359,6 +364,7 @@ _cgScope.MDY_COLOR_GRADING = (function () {
     const lift = g.lift || { r: 0, g: 0, b: 0, luma: 0 };
     const gammaW = g.gamma || { r: 0, g: 0, b: 0, luma: 0 };
     const gainW = g.gain || { r: 0, g: 0, b: 0, luma: 0 };
+    const offsetW = g.offset || { r: 0, g: 0, b: 0, luma: 0 };
     const rgbGain = g.rgbGain || { r: 1, g: 1, b: 1 };
 
     const lutMix = clamp01((g.lutIntensity ?? 100) / 100);
@@ -379,10 +385,10 @@ _cgScope.MDY_COLOR_GRADING = (function () {
       const origG = data[i + 1] / 255;
       const origB = data[i + 2] / 255;
 
-      // 1. Exposure, RGB gain, White Balance (Temp & Tint)
-      let r = origR * expMult * (rgbGain.r ?? 1) * (1 + tempShift * 0.22 + tintShift * 0.1);
-      let gr = origG * expMult * (rgbGain.g ?? 1) * (1 - tintShift * 0.18);
-      let b = origB * expMult * (rgbGain.b ?? 1) * (1 - tempShift * 0.22 + tintShift * 0.1);
+      // 1. Exposure, RGB gain, White Balance (Temp & Tint), Offset wheel
+      let r = origR * expMult * (rgbGain.r ?? 1) * (1 + tempShift * 0.22 + tintShift * 0.1) + (offsetW.r + offsetW.luma) * 0.5;
+      let gr = origG * expMult * (rgbGain.g ?? 1) * (1 - tintShift * 0.18) + (offsetW.g + offsetW.luma) * 0.5;
+      let b = origB * expMult * (rgbGain.b ?? 1) * (1 - tempShift * 0.22 + tintShift * 0.1) + (offsetW.b + offsetW.luma) * 0.5;
 
       // 2. Lift / Gamma / Gain Color Wheels + Master Gamma
       const lum0 = 0.2126 * r + 0.7152 * gr + 0.0722 * b;
@@ -406,10 +412,10 @@ _cgScope.MDY_COLOR_GRADING = (function () {
       gr = clamp01(gr + toneDelta);
       b = clamp01(b + toneDelta);
 
-      // Contrast & Master Gamma
-      r = clamp01(Math.pow(clamp01((r - 0.5) * contrastFactor + 0.5), invGamma));
-      gr = clamp01(Math.pow(clamp01((gr - 0.5) * contrastFactor + 0.5), invGamma));
-      b = clamp01(Math.pow(clamp01((b - 0.5) * contrastFactor + 0.5), invGamma));
+      // Contrast around Pivot & Master Gamma
+      r = clamp01(Math.pow(clamp01((r - contrastPivot) * contrastFactor + contrastPivot), invGamma));
+      gr = clamp01(Math.pow(clamp01((gr - contrastPivot) * contrastFactor + contrastPivot), invGamma));
+      b = clamp01(Math.pow(clamp01((b - contrastPivot) * contrastFactor + contrastPivot), invGamma));
 
       // 3. Curves (Channel R/G/B then Master)
       r = cMaster[Math.round(cR[Math.round(r * 255)] * 255)];
@@ -554,11 +560,11 @@ _cgScope.MDY_COLOR_GRADING = (function () {
     const w = canvas.width;
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(12, 6, 10, 0.92)';
+    ctx.fillStyle = '#0c0c0c';
     ctx.fillRect(0, 0, w, h);
 
-    // Draw subtle graticule lines
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+    // Draw subtle IRE graticule lines
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
     ctx.lineWidth = 1;
     [0.25, 0.5, 0.75].forEach((f) => {
       ctx.beginPath();

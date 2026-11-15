@@ -9,6 +9,8 @@ const _aeScope = typeof window !== 'undefined' ? window : (typeof global !== 'un
 _aeScope.MDY_AUDIO_ENGINE = (function () {
   let audioCtx = null;
   let masterGain = null;
+  let analyserNode = null;
+  let meterDataArray = null;
   const audioBufferCache = new Map(); // mediaId -> AudioBuffer
   const activeSources = new Map(); // clipId -> { sourceNode, gainNode }
   let isMuted = false;
@@ -19,13 +21,47 @@ _aeScope.MDY_AUDIO_ENGINE = (function () {
       if (AudioCtxClass) {
         audioCtx = new AudioCtxClass();
         masterGain = audioCtx.createGain();
-        masterGain.connect(audioCtx.destination);
+        if (typeof audioCtx.createAnalyser === 'function') {
+          analyserNode = audioCtx.createAnalyser();
+          analyserNode.fftSize = 256;
+          meterDataArray = new Uint8Array(analyserNode.fftSize);
+          masterGain.connect(analyserNode);
+          analyserNode.connect(audioCtx.destination);
+        } else {
+          masterGain.connect(audioCtx.destination);
+        }
       }
     }
     if (audioCtx && audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
     }
     return audioCtx;
+  }
+
+  function getMasterLevels() {
+    if (!analyserNode || !meterDataArray || activeSources.size === 0 || isMuted) {
+      return { leftDb: -60, rightDb: -60, normL: 0, normR: 0 };
+    }
+    analyserNode.getByteTimeDomainData(meterDataArray);
+    let sumSqL = 0;
+    let sumSqR = 0;
+    const len = meterDataArray.length;
+    for (let i = 0; i < len; i++) {
+      const v = (meterDataArray[i] - 128) / 128;
+      if (i % 2 === 0) sumSqL += v * v;
+      else sumSqR += v * v;
+    }
+    const rmsL = Math.sqrt(sumSqL / Math.max(1, len / 2));
+    const rmsR = Math.sqrt(sumSqR / Math.max(1, len / 2));
+    const toDb = (rms) => (rms <= 0.001 ? -60 : Math.max(-60, Math.min(0, 20 * Math.log10(rms))));
+    const leftDb = toDb(rmsL);
+    const rightDb = toDb(rmsR);
+    return {
+      leftDb,
+      rightDb,
+      normL: Math.max(0, Math.min(1, (leftDb + 60) / 60)),
+      normR: Math.max(0, Math.min(1, (rightDb + 60) / 60)),
+    };
   }
 
   function getMasterGain() {
@@ -246,6 +282,7 @@ _aeScope.MDY_AUDIO_ENGINE = (function () {
   return {
     getAudioContext,
     getMasterGain,
+    getMasterLevels,
     setMasterVolume,
     toggleMasterMute,
     decodeAudioData,

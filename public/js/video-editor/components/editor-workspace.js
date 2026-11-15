@@ -27,15 +27,25 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   let timelineZoom = 1.0;
   let isDraggingPlayhead = false;
   let isSnappingEnabled = true;
-  let activeTool = 'select'; // 'select' | 'razor' | 'mask' | 'track'
-  let activeMonitorTab = 'program'; // 'program' | 'source'
+  let activeTool = 'select'; // 'select' | 'track-select' | 'ripple' | 'razor' | 'slip' | 'hand' | 'mask' | 'type' | 'zoom' | 'track'
+  let workspaceMode = 'editing'; // 'assembly' | 'editing' | 'color' | 'effects' | 'audio'
+  let monitorLayout = 'dual'; // 'dual' | 'program' | 'source'
+  let activeMonitorTab = 'program';
   let activeInspectorTab = 'controls'; // 'controls' | 'color' | 'mask' | 'track' | 'stab' | 'audio'
   let activeConnProvider = 'gdrive'; // 'gdrive' | 'onedrive' | 'ftp' | 'mcp'
   let scopeMode = 'waveform'; // 'waveform' | 'parade' | 'vectorscope'
   let activeCurveChannel = 'master';
   let compareWipeEnabled = false;
   let compareSplitX = 0.5;
+  let bypassGradeEnabled = false;
   let safeMarginsEnabled = false;
+  let isLooping = false;
+  let previewRes = 1.0;
+  let previewZoom = 'fit';
+  let mediaViewMode = 'grid'; // 'grid' | 'list'
+  let mediaTypeFilter = 'all'; // 'all' | 'video' | 'audio' | 'image'
+  let shuttleSpeedIdx = 0; // -3..3 for J/K/L
+  let mobileDrawer = 'none'; // 'none' | 'sidebar' | 'inspector'
   let selectedMaskId = null;
   let selectedVertexIdx = -1;
   let activeTrackBox = { x: 0.5, y: 0.5, w: 0.14, h: 0.14 };
@@ -45,7 +55,53 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   let refMatchState = { refName: '', refStats: null, targetStats: null, generated: null, intensity: 100 };
   let activeFileHandle = null;
   let autosaveTimer = null;
+  let vuRafId = null;
   let isInitialized = false;
+
+  const SVG_ICONS = {
+    back: '<polyline points="15 18 9 12 15 6"/>',
+    save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+    package: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+    folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+    undo: '<polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>',
+    redo: '<polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>',
+    cloud: '<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>',
+    keyboard: '<rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="8" x2="6.01" y2="8"/><line x1="10" y1="8" x2="10.01" y2="8"/><line x1="14" y1="8" x2="14.01" y2="8"/><line x1="18" y1="8" x2="18.01" y2="8"/><line x1="8" y1="16" x2="16" y2="16"/>',
+    export: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+    play: '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/>',
+    stepBack: '<polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/>',
+    stepFwd: '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>',
+    loop: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+    fullscreen: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>',
+    cursor: '<path d="M5 3l14 9-6 2-3 6z"/>',
+    razor: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>',
+    ripple: '<polyline points="17 18 22 12 17 6"/><polyline points="7 6 2 12 7 18"/><line x1="12" y1="4" x2="12" y2="20"/>',
+    trackSelect: '<polyline points="9 6 15 12 9 18"/><polyline points="4 6 10 12 4 18"/>',
+    slip: '<polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="3" y1="12" x2="21" y2="12"/>',
+    hand: '<path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.83 2.83L7 21h9a4 4 0 0 0 4-4v-6a2 2 0 0 0-2-2z"/>',
+    pen: '<path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>',
+    type: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>',
+    zoom: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    paste: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/>',
+    dup: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    magnet: '<path d="M6 15v-5a6 6 0 1 1 12 0v5"/><path d="M6 15v3h3v-3"/><path d="M15 15v3h3v-3"/>',
+    eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+    mute: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
+    lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    wipe: '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/>',
+    safe: '<rect x="3" y="3" width="18" height="18" rx="1"/><rect x="7" y="7" width="10" height="10" rx="1"/>',
+    diamond: '<polygon points="12 3 21 12 12 21 3 12 12 3"/>',
+    close: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  };
+
+  function ico(name, size = 13) {
+    const body = SVG_ICONS[name] || '';
+    return `<svg class="ve-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  }
 
   function escHtml(s) {
     return String(s == null ? '' : s)
@@ -82,14 +138,21 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   function generateFallbackThumbnail(type, name) {
     const isVid = type === 'video';
     const isAud = type === 'audio';
-    const color = isVid ? '#ff7248' : isAud ? '#06b6d4' : '#ff6b9d';
-    const icon = isVid ? '🎬' : isAud ? '🎵' : '🖼️';
+    const accent = isVid ? '#2d8ceb' : isAud ? '#24a168' : '#d49a3a';
+    const badge = isVid ? 'VID' : isAud ? 'AUD' : 'IMG';
     const label = escHtml((name || type).slice(0, 18));
+    const glyph = isVid
+      ? '<polygon points="75,30 91,38 75,46" fill="#e5e5e5"/>'
+      : isAud
+        ? '<rect x="70" y="34" width="3" height="10" fill="#e5e5e5"/><rect x="76" y="29" width="3" height="18" fill="#e5e5e5"/><rect x="82" y="32" width="3" height="14" fill="#e5e5e5"/><rect x="88" y="35" width="3" height="8" fill="#e5e5e5"/>'
+        : '<rect x="70" y="30" width="20" height="15" rx="1" fill="none" stroke="#e5e5e5" stroke-width="1.8"/><circle cx="76" cy="35" r="2" fill="#e5e5e5"/>';
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90" viewBox="0 0 160 90">
-      <rect width="160" height="90" fill="#1b0b12" />
-      <circle cx="80" cy="38" r="20" fill="${color}" opacity="0.25" />
-      <text x="80" y="44" font-family="sans-serif" font-size="18" text-anchor="middle" fill="#ffffff">${icon}</text>
-      <text x="80" y="72" font-family="sans-serif" font-size="9" text-anchor="middle" fill="rgba(255,255,255,0.75)">${label}</text>
+      <rect width="160" height="90" fill="#161616" />
+      <rect x="0" y="0" width="160" height="3" fill="${accent}" />
+      <circle cx="80" cy="38" r="18" fill="${accent}" opacity="0.16" stroke="${accent}" stroke-width="1" />
+      ${glyph}
+      <text x="80" y="66" font-family="sans-serif" font-size="8" font-weight="700" text-anchor="middle" fill="${accent}">${badge}</text>
+      <text x="80" y="79" font-family="sans-serif" font-size="9" text-anchor="middle" fill="rgba(255,255,255,0.72)">${label}</text>
     </svg>`;
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
@@ -114,7 +177,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     } catch (_) {}
 
     if (!project) {
-      project = timeline.createDefaultProject('MDY Edit Pro', '16:9');
+      project = timeline.createDefaultProject('MDY Studio Sequence', '16:9');
     }
 
     timeline.setProject(project);
@@ -125,6 +188,8 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     await restoreProjectMediaElements(project);
 
     setupToolbar();
+    setupWorkspaceSwitcher();
+    setupMobileDrawer();
     setupSplitter();
     setupSidebarTabs();
     setupMediaLibrary();
@@ -135,20 +200,32 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     setupStorageTab();
     setupMonitorArea();
     setupInspectorTabs();
+    setupColorWheelsDeck();
     setupTimeline();
     setupMdesModal();
     setupExportModal();
     setupShortcutsModal();
     updateStorageIndicator();
     refreshMissingMediaBanner();
+    startVuMeterLoop();
 
     timeline.on('change', onProjectChanged);
     timeline.on('select', onClipSelected);
     playback.on('timeupdate', onPlaybackTimeUpdate);
     playback.on('framerender', onFrameRendered);
+    playback.on('play', syncPlayPauseButton);
+    playback.on('pause', syncPlayPauseButton);
 
+    setWorkspaceMode(workspaceMode);
     renderTimelineUI();
+    renderColorFilmstrip();
     updateInspectorUI(timeline.getSelectedClip());
+    syncColorDeckFromClip(timeline.getSelectedClip());
+  }
+
+  function syncPlayPauseButton() {
+    const ppBtn = document.getElementById('veBtnPlayPause');
+    if (ppBtn) ppBtn.innerHTML = playback.getIsPlaying() ? ico('pause', 13) : ico('play', 13);
   }
 
   async function restoreProjectMediaElements(project) {
@@ -197,7 +274,9 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   function onProjectChanged(project) {
     playback.setProject(project);
     renderTimelineUI();
+    renderColorFilmstrip();
     updateInspectorUI(timeline.getSelectedClip());
+    syncColorDeckFromClip(timeline.getSelectedClip());
     scheduleAutosave();
   }
 
@@ -207,7 +286,9 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       selectedMaskId = clip.masks[0].id;
     }
     renderTimelineUI();
+    renderColorFilmstrip();
     updateInspectorUI(clip);
+    syncColorDeckFromClip(clip);
     drawProgramOverlay();
   }
 
@@ -218,7 +299,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
   function onFrameRendered({ canvas }) {
     drawProgramOverlay();
-    if (activeInspectorTab === 'color' && cg && canvas) {
+    if ((activeInspectorTab === 'color' || workspaceMode === 'color') && cg && canvas) {
       updateScopesCanvas(canvas);
     }
   }
@@ -226,12 +307,12 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   function scheduleAutosave() {
     if (autosaveTimer) clearTimeout(autosaveTimer);
     const saveIndicator = document.getElementById('veAutosaveIndicator');
-    if (saveIndicator) saveIndicator.textContent = '● Saving...';
+    if (saveIndicator) saveIndicator.textContent = 'Saving...';
     autosaveTimer = setTimeout(async () => {
       const p = timeline.getProject();
       if (p) {
         await storage.saveProject(p);
-        if (saveIndicator) saveIndicator.textContent = '✓ Auto-saved';
+        if (saveIndicator) saveIndicator.textContent = 'Saved';
       }
     }, 1200);
   }
@@ -241,24 +322,22 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   // ========================================================================
   function buildWorkspaceHtml(container) {
     container.innerHTML = `
-      <div class="ve-workspace" id="veWorkspaceRoot">
-        <!-- 1. TOP PREMIERE TOOLBAR -->
+      <div class="ve-workspace" id="veWorkspaceRoot" data-ws="${escHtml(workspaceMode)}" data-mobile-drawer="none">
+        <!-- 1. TOP PREMIERE WORKSPACE BAR -->
         <header class="ve-toolbar">
           <div class="ve-brand-section">
-            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO && window.MDY_STUDIO.closeTool ? window.MDY_STUDIO.closeTool('video') : history.back()">← Exit</button>
-            <span class="ve-badge">MDY NLE PRO</span>
-            <input type="text" id="veProjectNameInput" class="ve-project-name" value="MDY Edit Pro" title="Project Name" />
-            <span id="veAutosaveIndicator" class="text-[11px] opacity-60">✓ Auto-saved</span>
-            <span id="veStorageIndicator" class="text-[11px] opacity-60" title="Local IndexedDB usage">💾 0 B</span>
-          </div>
-
-          <div class="ve-center-actions">
-            <button type="button" class="ve-btn-sm" id="veBtnSaveMdes" title="Save Editable Project (.mdes)">💾 Save .mdes</button>
-            <button type="button" class="ve-btn-sm" id="veBtnSavePackageModal" title="Save As / Collect & Package .mdes">📦 Package</button>
-            <button type="button" class="ve-btn-sm" id="veBtnOpenMdes" title="Open .mdes or .mdyproj">📂 Open</button>
+            <button type="button" class="ve-btn-sm" onclick="window.MDY_STUDIO && window.MDY_STUDIO.closeTool ? window.MDY_STUDIO.closeTool('video') : history.back()" title="Exit Studio">${ico('back', 12)}<span>Exit</span></button>
+            <span class="ve-mark"><span class="ve-mark-dot"></span><span>MDY STUDIO</span></span>
+            <input type="text" id="veProjectNameInput" class="ve-project-name" value="MDY Studio Sequence" title="Project Name" />
+            <span id="veAutosaveIndicator" class="ve-status-pill">Saved</span>
+            <span id="veStorageIndicator" class="ve-status-pill" title="Local IndexedDB usage">0 B</span>
+            <span class="ve-divider-v"></span>
+            <button type="button" class="ve-btn-sm" id="veBtnSaveMdes" title="Save Editable Project (.mdes)">${ico('save', 12)}<span>Save</span></button>
+            <button type="button" class="ve-btn-sm" id="veBtnSavePackageModal" title="Collect & Package (.mdes)">${ico('package', 12)}<span>Package</span></button>
+            <button type="button" class="ve-btn-sm" id="veBtnOpenMdes" title="Open .mdes or .mdyproj">${ico('folder', 12)}<span>Open</span></button>
             <input type="file" id="veMdesFileInput" accept=".mdes,.zip,.mdyproj,.json" class="hidden" />
-            <button type="button" class="ve-btn-icon" id="veBtnUndo" title="Undo (Ctrl+Z)">↶</button>
-            <button type="button" class="ve-btn-icon" id="veBtnRedo" title="Redo (Ctrl+Y)">↷</button>
+            <button type="button" class="ve-btn-icon" id="veBtnUndo" title="Undo (Ctrl+Z)">${ico('undo', 13)}</button>
+            <button type="button" class="ve-btn-icon" id="veBtnRedo" title="Redo (Ctrl+Y)">${ico('redo', 13)}</button>
             <select id="veAspectRatioSelect" class="ve-select-sm" title="Sequence Aspect Ratio">
               <option value="16:9">16:9 HD</option>
               <option value="9:16">9:16 Vertical</option>
@@ -273,43 +352,52 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
             </select>
           </div>
 
+          <nav class="ve-workspace-switcher" id="veWorkspaceSwitcher" aria-label="Studio Workspaces">
+            <button type="button" class="ve-ws-tab" data-ws="assembly">Assembly</button>
+            <button type="button" class="ve-ws-tab active" data-ws="editing">Editing</button>
+            <button type="button" class="ve-ws-tab" data-ws="color">Color</button>
+            <button type="button" class="ve-ws-tab" data-ws="effects">Effects</button>
+            <button type="button" class="ve-ws-tab" data-ws="audio">Audio</button>
+            <button type="button" class="ve-ws-tab" data-ws="export">Export</button>
+          </nav>
+
           <div class="ve-toolbar-right">
-            <button type="button" class="ve-btn-sm" id="veBtnQuickConnections" title="Cloud / FTP / MCP Connections">☁️ Connections</button>
-            <button type="button" class="ve-btn-icon" id="veBtnShortcutsHelp" title="Keyboard Shortcuts">⌨️</button>
-            <button type="button" class="ve-btn-export" id="veBtnOpenExport">Export</button>
+            <button type="button" class="ve-btn-sm" id="veBtnQuickConnections" title="Cloud / FTP / MCP Connections">${ico('cloud', 12)}<span>Cloud</span></button>
+            <button type="button" class="ve-btn-icon" id="veBtnShortcutsHelp" title="Keyboard Shortcuts">${ico('keyboard', 13)}</button>
+            <button type="button" class="ve-btn-export" id="veBtnOpenExport">${ico('export', 12)}<span>Export</span></button>
           </div>
         </header>
 
-        <!-- 2. MAIN WORKSPACE PANELS -->
+        <!-- 2. MAIN UPPER QUADRANT: PROJECT BIN | DUAL MONITORS | INSPECTOR -->
         <div class="ve-main-area">
           <!-- LEFT PROJECT & ASSET BROWSER -->
-          <aside class="ve-sidebar">
+          <aside class="ve-sidebar" id="veLeftSidebar">
             <nav class="ve-sidebar-tabs">
-              <button type="button" class="ve-tab-btn active" data-tab="media"><span>📁</span><span>Media</span></button>
-              <button type="button" class="ve-tab-btn" data-tab="effects"><span>✨</span><span>Effects</span></button>
-              <button type="button" class="ve-tab-btn" data-tab="text"><span>💬</span><span>Titles</span></button>
-              <button type="button" class="ve-tab-btn" data-tab="audio"><span>🎵</span><span>Audio</span></button>
-              <button type="button" class="ve-tab-btn" data-tab="connections"><span>☁️</span><span>Cloud</span></button>
-              <button type="button" class="ve-tab-btn" data-tab="storage"><span>⚙️</span><span>Project</span></button>
+              <button type="button" class="ve-tab-btn active" data-tab="media">${ico('folder', 12)}<span>Media</span></button>
+              <button type="button" class="ve-tab-btn" data-tab="effects"><span>Effects</span></button>
+              <button type="button" class="ve-tab-btn" data-tab="text">${ico('type', 12)}<span>Titles</span></button>
+              <button type="button" class="ve-tab-btn" data-tab="audio"><span>Audio</span></button>
+              <button type="button" class="ve-tab-btn" data-tab="connections">${ico('cloud', 12)}<span>Cloud</span></button>
+              <button type="button" class="ve-tab-btn" data-tab="storage"><span>Project</span></button>
             </nav>
 
             <div class="ve-sidebar-content">
               <!-- MEDIA BIN -->
               <div id="veTabPane_media" class="ve-tab-pane">
-                <div id="veMissingMediaBanner" class="hidden mb-2 p-2 rounded-lg bg-rose-500/15 border border-rose-400/40 text-[11px]">
-                  <div class="font-bold text-rose-300 mb-1">⚠ Offline / Missing Media Detected</div>
+                <div id="veMissingMediaBanner" class="hidden mb-2 p-2 rounded border border-[#e05252] bg-[#2a1717] text-[11px]">
+                  <div class="font-bold text-[#f08a8a] mb-1">Offline / Missing Media Detected</div>
                   <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnOpenRelinkModal">Relink Missing Files</button>
                 </div>
-                <button type="button" class="action-btn action-btn-primary w-full mb-2 py-2 text-xs font-bold flex items-center justify-center gap-1" id="veBtnImportMedia">
+                <button type="button" class="ve-btn-primary w-full mb-2" id="veBtnImportMedia">
                   + Import Local Media
                 </button>
                 <div class="ve-upload-zone" id="veMediaDropZone">
                   <div class="font-bold text-xs">Drop Video, Audio, or Images</div>
-                  <div class="text-[10px] opacity-60">MP4, MOV, M4V, WebM, MP3, WAV, AAC, M4A, JPG, PNG, WebP</div>
+                  <div class="text-[10px] opacity-60">MP4, MOV, M4V, WebM, MP3, WAV, AAC, M4A, JPG, JPEG, PNG, WebP</div>
                 </div>
                 <input type="file" id="veMediaFileInput" multiple accept="video/*,audio/*,image/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.mp3,.wav,.aac,.m4a,.ogg,.flac,.jpg,.jpeg,.png,.webp,.gif" class="hidden" />
 
-                <div id="veImportProgressBox" class="hidden my-2 p-2 rounded-lg bg-white/5 border border-white/10">
+                <div id="veImportProgressBox" class="hidden my-2 p-2 rounded bg-[#181818] border border-[#333333]">
                   <div class="flex justify-between text-[10px] mb-1">
                     <span id="veImportProgressStatus" class="truncate">Importing...</span>
                     <span id="veImportProgressPct" class="font-bold">0%</span>
@@ -317,8 +405,15 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
                   <div class="ve-progress-track"><div id="veImportProgressBar" class="ve-progress-fill" style="width:0%"></div></div>
                 </div>
 
-                <div class="mb-2">
-                  <input type="text" id="veMediaSearchInput" class="ve-input-dark w-full" placeholder="Filter media bin..." />
+                <div class="ve-media-toolbar">
+                  <input type="text" id="veMediaSearchInput" class="ve-input-dark flex-1 min-w-0" placeholder="Filter media bin..." />
+                  <select id="veMediaTypeFilter" class="ve-select-sm" title="Filter by media type">
+                    <option value="all">All</option>
+                    <option value="video">Video</option>
+                    <option value="audio">Audio</option>
+                    <option value="image">Image</option>
+                  </select>
+                  <button type="button" class="ve-btn-sm" id="veBtnMediaViewMode" title="Toggle Grid / List view">Grid</button>
                 </div>
                 <div class="ve-media-grid" id="veMediaLibraryGrid"></div>
               </div>
@@ -327,7 +422,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
               <div id="veTabPane_effects" class="ve-tab-pane hidden space-y-3">
                 <div>
                   <div class="ve-group-title">Adjustment & Effect Layers</div>
-                  <div class="grid grid-cols-2 gap-2">
+                  <div class="grid grid-cols-2 gap-1.5">
                     <button type="button" class="ve-preset-card" id="veBtnAddAdjustmentLayer">+ Adjustment Layer</button>
                     <button type="button" class="ve-preset-card" id="veBtnAddEffectsLayer">+ Effects Clip</button>
                   </div>
@@ -354,7 +449,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
                 <button type="button" class="ve-preset-card w-full text-left" id="veBtnAddLowerThirdText">+ Lower Third Banner</button>
                 <button type="button" class="ve-preset-card w-full text-left" id="veBtnAddSubtitleText">+ Subtitle Caption</button>
                 <button type="button" class="ve-preset-card w-full text-left" id="veBtnAddBodyText">+ Body Text Block</button>
-                <div class="pt-2 border-t border-white/10">
+                <div class="pt-2 border-t border-[#333333]">
                   <div class="ve-group-title">Import Captions</div>
                   <input type="file" id="veSubtitleFileInput" accept=".srt,.vtt" class="hidden" />
                   <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnImportSrt">Import .SRT / .VTT</button>
@@ -387,12 +482,12 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
                   <div class="flex justify-between pt-1"><span>Browser Cache:</span><span id="veStorageUsageText" class="font-bold">0 B</span></div>
                   <div class="flex justify-between"><span>Media Assets:</span><span id="veStorageMediaCount" class="font-bold">0 files</span></div>
                 </div>
-                <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnSaveMdesProjectOnly">💾 Export Project Only (.mdes)</button>
-                <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnSaveMdesCollect">📦 Collect & Package (.mdes)</button>
-                <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnExportProjectJson">📄 Legacy JSON Backup (.mdyproj)</button>
-                <button type="button" class="ve-btn-sm w-full justify-center text-rose-300" id="veBtnClearStorageMedia">🗑 Clear Media Cache</button>
-                <button type="button" class="ve-btn-sm w-full justify-center text-rose-300" id="veBtnResetProject">🔄 New Empty Project</button>
-                <div class="pt-2 border-t border-white/10">
+                <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnSaveMdesProjectOnly">Export Project Only (.mdes)</button>
+                <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnSaveMdesCollect">Collect & Package (.mdes)</button>
+                <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnExportProjectJson">Legacy JSON Backup (.mdyproj)</button>
+                <button type="button" class="ve-btn-sm danger w-full justify-center" id="veBtnClearStorageMedia">Clear Media Cache</button>
+                <button type="button" class="ve-btn-sm danger w-full justify-center" id="veBtnResetProject">New Empty Project</button>
+                <div class="pt-2 border-t border-[#333333]">
                   <div class="ve-group-title">Recent Local Projects</div>
                   <div id="veRecentProjectsList" class="space-y-1 text-[11px]"></div>
                 </div>
@@ -400,53 +495,102 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
             </div>
           </aside>
 
-          <!-- CENTER DUAL MONITORS (PROGRAM & SOURCE) -->
+          <div class="ve-splitter-v" id="veLeftSplitter" title="Drag to resize Project panel"></div>
+
+          <!-- CENTER DUAL MONITORS (SOURCE & PROGRAM) -->
           <main class="ve-preview-area">
             <div class="ve-monitor-tabs">
               <div class="ve-monitor-tab-group">
-                <button type="button" class="ve-monitor-tab active" data-monitor="program">Program Monitor</button>
-                <button type="button" class="ve-monitor-tab" data-monitor="source">Source Monitor</button>
+                <button type="button" class="ve-monitor-tab" data-monitor="source">Source</button>
+                <button type="button" class="ve-monitor-tab active" data-monitor="program">Program</button>
+                <select id="veMonitorLayoutSelect" class="ve-select-sm ml-1" title="Monitor Layout">
+                  <option value="dual">Dual</option>
+                  <option value="program">Program Only</option>
+                  <option value="source">Source Only</option>
+                </select>
               </div>
-              <div class="flex items-center gap-1.5">
-                <button type="button" class="ve-btn-sm" id="veBtnToggleBeforeAfter" title="Before / After Grading Wipe">◧ Wipe</button>
-                <button type="button" class="ve-btn-sm" id="veBtnToggleSafeMargins" title="Toggle Safe Margins">⊞ Safe</button>
+              <div class="ve-monitor-actions">
+                <select id="veMonitorZoomSelect" class="ve-select-sm" title="Stage Zoom">
+                  <option value="fit">Fit</option>
+                  <option value="0.5">50%</option>
+                  <option value="1">100%</option>
+                  <option value="1.5">150%</option>
+                </select>
+                <select id="vePreviewResSelect" class="ve-select-sm" title="Playback Preview Quality">
+                  <option value="1">Full</option>
+                  <option value="0.5">1/2</option>
+                  <option value="0.25">1/4</option>
+                </select>
+                <button type="button" class="ve-btn-sm" id="veBtnBypassGrade" title="Bypass All Color Grading">Bypass</button>
+                <button type="button" class="ve-btn-sm" id="veBtnToggleBeforeAfter" title="Before / After Grading Wipe">${ico('wipe', 12)}<span>Wipe</span></button>
+                <button type="button" class="ve-btn-sm" id="veBtnToggleSafeMargins" title="Toggle Safe Margins">${ico('safe', 12)}<span>Safe</span></button>
               </div>
             </div>
 
             <div class="ve-canvas-wrapper" id="veCanvasWrapper">
-              <!-- Program Stage -->
-              <div class="ve-stage-box" id="veProgramStage">
-                <canvas id="vePreviewCanvas" class="ve-preview-canvas" width="1280" height="720"></canvas>
-                <canvas id="veOverlayCanvas" class="ve-overlay-canvas" width="1280" height="720"></canvas>
-              </div>
-
-              <!-- Source Monitor Stage -->
-              <div class="ve-source-stage hidden" id="veSourceStage">
-                <div class="text-xs opacity-70" id="veSourceClipTitle">Load any clip from the Media Bin to mark In / Out points</div>
-                <video id="veSourceVideo" class="ve-source-video hidden" controls playsinline></video>
-                <img id="veSourceImg" class="ve-source-video hidden" alt="Source Preview" />
-                <div class="flex items-center gap-2 flex-wrap justify-center">
-                  <button type="button" class="ve-btn-sm" id="veBtnSourceMarkIn" title="Mark In (I)">[ Mark In (<span id="veSourceInLabel">00:00</span>)</button>
-                  <button type="button" class="ve-btn-sm" id="veBtnSourceMarkOut" title="Mark Out (O)">] Mark Out (<span id="veSourceOutLabel">00:05</span>)</button>
-                  <button type="button" class="ve-btn-sm" id="veBtnSourceInsert" title="Insert Edit (,)">⤓ Insert</button>
-                  <button type="button" class="ve-btn-sm" id="veBtnSourceOverwrite" title="Overwrite Edit (.)">⤒ Overwrite</button>
+              <!-- Source Monitor Pane -->
+              <section class="ve-monitor-pane" id="veSourceMonitorPane">
+                <div class="ve-monitor-subhead">
+                  <b>SOURCE</b>
+                  <span id="veSourceClipTitle" class="truncate">No clip loaded</span>
                 </div>
-              </div>
+                <div class="ve-source-stage" id="veSourceStage">
+                  <div class="ve-source-media-wrap">
+                    <video id="veSourceVideo" class="ve-source-video hidden" controls playsinline></video>
+                    <img id="veSourceImg" class="ve-source-video hidden" alt="Source Preview" />
+                    <span id="veSourceEmptyHint" class="text-[11px] opacity-55">Double-click any bin asset or click S to preview</span>
+                  </div>
+                  <div class="ve-source-bar">
+                    <button type="button" class="ve-btn-sm" id="veBtnSourceMarkIn" title="Mark In (I)">Mark In (<span id="veSourceInLabel">00:00</span>)</button>
+                    <button type="button" class="ve-btn-sm" id="veBtnSourceMarkOut" title="Mark Out (O)">Mark Out (<span id="veSourceOutLabel">00:05</span>)</button>
+                    <button type="button" class="ve-btn-sm" id="veBtnSourceInsert" title="Insert Edit (,)">Insert</button>
+                    <button type="button" class="ve-btn-sm" id="veBtnSourceOverwrite" title="Overwrite Edit (.)">Overwrite</button>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Program Monitor Pane -->
+              <section class="ve-monitor-pane" id="veProgramMonitorPane">
+                <div class="ve-monitor-subhead">
+                  <b>PROGRAM</b>
+                  <span id="veProgramSequenceBadge">16:9</span>
+                </div>
+                <div class="ve-stage-viewport">
+                  <div class="ve-stage-box" id="veProgramStage">
+                    <canvas id="vePreviewCanvas" class="ve-preview-canvas" width="1280" height="720"></canvas>
+                    <canvas id="veOverlayCanvas" class="ve-overlay-canvas" width="1280" height="720"></canvas>
+                  </div>
+                </div>
+              </section>
             </div>
+
+            <!-- Color Page Clip Filmstrip -->
+            <div class="ve-color-filmstrip" id="veColorFilmstrip"></div>
 
             <div class="ve-transport-bar">
               <div class="ve-timecode-display" id="veTimecodeDisplay">00:00:00:00 / 00:00:15:00</div>
               <div class="ve-transport-controls">
-                <button type="button" class="ve-btn-icon" id="veBtnStepBack" title="Step Back 1 Frame (Left)">⏮</button>
-                <button type="button" class="ve-btn-play" id="veBtnPlayPause" title="Play / Pause (Space)">▶</button>
-                <button type="button" class="ve-btn-icon" id="veBtnStepForward" title="Step Forward 1 Frame (Right)">⏭</button>
+                <button type="button" class="ve-btn-icon" id="veBtnStepBack" title="Step Back 1 Frame (Left)">${ico('stepBack', 12)}</button>
+                <button type="button" class="ve-btn-play" id="veBtnPlayPause" title="Play / Pause (Space / K)">${ico('play', 13)}</button>
+                <button type="button" class="ve-btn-icon" id="veBtnStepForward" title="Step Forward 1 Frame (Right)">${ico('stepFwd', 12)}</button>
+                <button type="button" class="ve-btn-icon" id="veBtnLoopPlay" title="Toggle Loop Playback">${ico('loop', 12)}</button>
               </div>
               <div class="flex items-center gap-2">
+                <span id="veShuttleBadge" class="ve-status-pill">1x</span>
                 <span id="veMonitorOverlayHint" class="text-[10px] opacity-60">Tool: Select</span>
-                <button type="button" class="ve-btn-icon" id="veBtnFullscreen" title="Fullscreen Monitor">⛶</button>
+                <button type="button" class="ve-btn-icon" id="veBtnFullscreen" title="Fullscreen Monitor">${ico('fullscreen', 12)}</button>
               </div>
             </div>
           </main>
+
+          <!-- MOBILE DRAWER SWITCHER BAR (<= 900px only) -->
+          <div class="ve-mobile-drawer-bar" id="veMobileDrawerBar">
+            <button type="button" class="ve-mobile-drawer-tab" data-drawer="sidebar">Media &amp; Effects</button>
+            <button type="button" class="ve-mobile-drawer-tab" data-drawer="inspector">Inspector &amp; Grade</button>
+            <button type="button" class="ve-mobile-drawer-tab active" data-drawer="none">Focus Stage</button>
+          </div>
+
+          <div class="ve-splitter-v" id="veRightSplitter" title="Drag to resize Inspector panel"></div>
 
           <!-- RIGHT PREMIERE TABBED INSPECTOR -->
           <aside class="ve-inspector" id="veInspectorPanel">
@@ -466,29 +610,77 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
           </aside>
         </div>
 
+        <!-- 3. DAVINCI RESOLVE DEDICATED COLOR WHEELS & PRIMARY DECK (Visible in Color Workspace) -->
+        <section class="ve-color-deck" id="veColorDeck" aria-label="Color Grading Wheels Deck">
+          <div class="ve-color-deck-bar">
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] font-bold text-[#f2f2f2]">PRIMARY COLOR WHEELS</span>
+              <span id="veDeckClipLabel" class="text-[10.5px] opacity-65">No clip selected</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" class="ve-btn-sm" id="veDeckCopyBtn">Copy Grade</button>
+              <button type="button" class="ve-btn-sm" id="veDeckPasteBtn">Paste Grade</button>
+              <button type="button" class="ve-btn-sm" id="veDeckResetAllBtn">Reset All Wheels</button>
+            </div>
+          </div>
+          <div class="ve-color-deck-grid">
+            ${['lift', 'gamma', 'gain', 'offset'].map(wheel => `
+              <div class="ve-wheel-card" data-wheel-card="${wheel}">
+                <div class="ve-wheel-head">
+                  <span>${wheel.toUpperCase()}</span>
+                  <button type="button" class="ve-btn-sm ve-wheel-reset" data-wheel="${wheel}" style="height:19px;padding:0 5px;font-size:9.5px;">Reset</button>
+                </div>
+                <div class="ve-wheel-pad" data-wheel="${wheel}" id="veWheelPad_${wheel}">
+                  <div class="ve-wheel-cross"></div>
+                  <div class="ve-wheel-puck" id="veWheelPuck_${wheel}"></div>
+                </div>
+                <div class="ve-wheel-luma-wrap">
+                  <input type="range" class="ve-wheel-luma-slider" data-wheel="${wheel}" id="veWheelLuma_${wheel}" min="-0.5" max="0.5" step="0.01" value="0" title="${wheel} Master Luminance" />
+                </div>
+                <div class="ve-wheel-vals" id="veWheelVals_${wheel}">
+                  <span>R <b>0.00</b></span><span>G <b>0.00</b></span><span>B <b>0.00</b></span><span>Y <b>0.00</b></span>
+                </div>
+              </div>
+            `).join('')}
+
+            <div class="ve-deck-bars-card">
+              <div class="ve-group-title"><span>Primary Bars &amp; Contrast Pivot</span></div>
+              <div class="ve-control-row"><label>Contrast</label><input type="range" class="ve-deck-primary-slider" data-key="contrast" min="-100" max="100" step="1" value="0" /><span class="ve-num-readout">0</span></div>
+              <div class="ve-control-row"><label>Pivot</label><input type="range" class="ve-deck-primary-slider" data-key="pivot" min="0.1" max="0.9" step="0.02" value="0.5" /><span class="ve-num-readout">0.5</span></div>
+              <div class="ve-control-row"><label>Exposure</label><input type="range" class="ve-deck-primary-slider" data-key="exposure" min="-2.5" max="2.5" step="0.05" value="0" /><span class="ve-num-readout">0</span></div>
+              <div class="ve-control-row"><label>Highlights</label><input type="range" class="ve-deck-primary-slider" data-key="highlights" min="-100" max="100" step="1" value="0" /><span class="ve-num-readout">0</span></div>
+              <div class="ve-control-row"><label>Shadows</label><input type="range" class="ve-deck-primary-slider" data-key="shadows" min="-100" max="100" step="1" value="0" /><span class="ve-num-readout">0</span></div>
+              <div class="ve-control-row"><label>Temp</label><input type="range" class="ve-deck-primary-slider" data-key="temperature" min="-100" max="100" step="1" value="0" /><span class="ve-num-readout">0</span></div>
+              <div class="ve-control-row"><label>Tint</label><input type="range" class="ve-deck-primary-slider" data-key="tint" min="-100" max="100" step="1" value="0" /><span class="ve-num-readout">0</span></div>
+              <div class="ve-control-row"><label>Saturation</label><input type="range" class="ve-deck-primary-slider" data-key="saturation" min="-100" max="100" step="1" value="0" /><span class="ve-num-readout">0</span></div>
+            </div>
+          </div>
+        </section>
+
         <div class="ve-splitter-h" id="veTimelineSplitter" title="Drag to resize timeline height"></div>
 
-        <!-- 3. BOTTOM MULTI-TRACK TIMELINE -->
+        <!-- 4. BOTTOM MULTI-TRACK TIMELINE -->
         <footer class="ve-timeline-panel" id="veTimelinePanel">
           <div class="ve-timeline-toolbar">
             <div class="ve-timeline-tools-left">
-              <button type="button" class="ve-timeline-btn active" id="veToolSelectBtn" title="Select Tool (V)">🖱 Select</button>
-              <button type="button" class="ve-timeline-btn" id="veBtnTimelineSplit" title="Razor / Split at Playhead (S / C)">✂️ Split</button>
-              <button type="button" class="ve-timeline-btn" id="veBtnTimelineCopy" title="Copy Selected (Ctrl+C)">📄 Copy</button>
-              <button type="button" class="ve-timeline-btn" id="veBtnTimelinePaste" title="Paste at Playhead (Ctrl+V)">📋 Paste</button>
-              <button type="button" class="ve-timeline-btn" id="veBtnTimelineDuplicate" title="Duplicate (Ctrl+D)">⧉ Dup</button>
-              <button type="button" class="ve-timeline-btn text-rose-300" id="veBtnTimelineDelete" title="Delete (Del)">🗑 Del</button>
-              <button type="button" class="ve-timeline-btn" id="veBtnTimelineRippleDelete" title="Ripple Delete (Shift+Del)">⚡ Ripple</button>
-              <button type="button" class="ve-timeline-btn" id="veBtnTimelineGroup" title="Group Selected (Ctrl+G)">🔗 Group</button>
-              <button type="button" class="ve-timeline-btn" id="veBtnTimelineUngroup" title="Ungroup">🔓 Ungroup</button>
-              <button type="button" class="ve-timeline-btn" id="veBtnTimelineLink" title="Link / Unlink Selected Clips">⛓ Link</button>
-              <button type="button" class="ve-timeline-btn active" id="veBtnToggleSnap" title="Magnetic Snapping">🧲 <span id="veSnapText">Snap: ON</span></button>
+              <button type="button" class="ve-timeline-btn active" id="veToolSelectBtn" title="Select Tool (V)">${ico('cursor', 11)}<span>Select</span></button>
+              <button type="button" class="ve-timeline-btn" id="veBtnTimelineSplit" title="Razor / Split at Playhead (S / C)">${ico('razor', 11)}<span>Split</span></button>
+              <button type="button" class="ve-timeline-btn" id="veBtnTimelineCopy" title="Copy Selected (Ctrl+C)">${ico('copy', 11)}<span>Copy</span></button>
+              <button type="button" class="ve-timeline-btn" id="veBtnTimelinePaste" title="Paste at Playhead (Ctrl+V)">${ico('paste', 11)}<span>Paste</span></button>
+              <button type="button" class="ve-timeline-btn" id="veBtnTimelineDuplicate" title="Duplicate (Ctrl+D)">${ico('dup', 11)}<span>Dup</span></button>
+              <button type="button" class="ve-timeline-btn danger" id="veBtnTimelineDelete" title="Delete (Del)">${ico('trash', 11)}<span>Del</span></button>
+              <button type="button" class="ve-timeline-btn" id="veBtnTimelineRippleDelete" title="Ripple Delete (Shift+Del)">${ico('ripple', 11)}<span>Ripple</span></button>
+              <button type="button" class="ve-timeline-btn" id="veBtnTimelineGroup" title="Group Selected (Ctrl+G)">Group</button>
+              <button type="button" class="ve-timeline-btn" id="veBtnTimelineUngroup" title="Ungroup">Ungroup</button>
+              <button type="button" class="ve-timeline-btn" id="veBtnTimelineLink" title="Link / Unlink Selected Clips">${ico('link', 11)}<span>Link</span></button>
+              <button type="button" class="ve-timeline-btn active" id="veBtnToggleSnap" title="Magnetic Snapping">${ico('magnet', 11)}<span id="veSnapText">Snap: ON</span></button>
             </div>
             <div class="ve-timeline-tools-right">
               <button type="button" class="ve-timeline-btn" id="veBtnAddTrackV" title="Add Video/Overlay Track">+V</button>
               <button type="button" class="ve-timeline-btn" id="veBtnAddTrackA" title="Add Audio Track">+A</button>
               <button type="button" class="ve-timeline-btn" id="veBtnAddTrackAdj" title="Add Adjustment Track">+ADJ</button>
               <button type="button" class="ve-timeline-btn" id="veBtnAddTrackT" title="Add Text Track">+T</button>
+              <button type="button" class="ve-timeline-btn" id="veBtnTimelineFit" title="Fit Sequence in Timeline (Shift+Z)">Fit</button>
               <div class="ve-timeline-zoom">
                 <span>Zoom</span>
                 <input type="range" id="veZoomSlider" min="0.25" max="4.0" step="0.05" value="1.0" />
@@ -497,11 +689,34 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
           </div>
 
           <div class="ve-timeline-body">
+            <!-- Left Vertical Tool Strip -->
+            <div class="ve-tool-palette" id="veToolPalette" role="toolbar" aria-label="Editing Tools">
+              <button type="button" class="ve-palette-btn active" data-tool="select" title="Selection Tool (V)">${ico('cursor', 13)}</button>
+              <button type="button" class="ve-palette-btn" data-tool="track-select" title="Track Select Forward (A)">${ico('trackSelect', 13)}</button>
+              <button type="button" class="ve-palette-btn" data-tool="ripple" title="Ripple Edit (B)">${ico('ripple', 13)}</button>
+              <button type="button" class="ve-palette-btn" data-tool="razor" title="Razor Blade (C)">${ico('razor', 13)}</button>
+              <button type="button" class="ve-palette-btn" data-tool="slip" title="Slip Tool (Y)">${ico('slip', 13)}</button>
+              <button type="button" class="ve-palette-btn" data-tool="hand" title="Hand Pan (H)">${ico('hand', 13)}</button>
+              <button type="button" class="ve-palette-btn" data-tool="mask" title="Pen / Mask Tool (P)">${ico('pen', 13)}</button>
+              <button type="button" class="ve-palette-btn" data-tool="type" title="Type Tool (T)">${ico('type', 13)}</button>
+              <button type="button" class="ve-palette-btn" data-tool="zoom" title="Timeline Zoom (Z)">${ico('zoom', 13)}</button>
+            </div>
+
             <div class="ve-track-headers" id="veTrackHeadersList"></div>
             <div class="ve-tracks-scrollable" id="veTracksScrollable">
               <div class="ve-timeline-ruler" id="veTimelineRuler"></div>
               <div class="ve-playhead" id="vePlayhead"><div class="ve-playhead-head" id="vePlayheadHead"></div></div>
               <div id="veTrackLanesContainer" class="relative"></div>
+            </div>
+
+            <!-- Right-Edge Stereo Master VU Meter -->
+            <div class="ve-vu-meter-pane" id="veVuMeterPane" title="Master Audio Meters (dBFS)">
+              <div class="ve-vu-title">LR</div>
+              <div class="ve-vu-bars-wrap">
+                <div class="ve-vu-channel"><div class="ve-vu-fill" id="veVuBarL"></div></div>
+                <div class="ve-vu-channel"><div class="ve-vu-fill" id="veVuBarR"></div></div>
+              </div>
+              <div class="ve-vu-db" id="veVuPeakLabel">-inf</div>
             </div>
           </div>
         </footer>
@@ -512,18 +727,18 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         <div class="ve-modal-card space-y-3">
           <div class="flex justify-between items-center">
             <h3 class="text-base font-bold">Export Project Media</h3>
-            <button type="button" class="ve-btn-icon" id="veBtnCloseExport">✕</button>
+            <button type="button" class="ve-btn-icon" id="veBtnCloseExport">${ico('close', 13)}</button>
           </div>
-          <p class="text-[11px] opacity-70">Renders timeline layers, grades, .cube LUTs, masks, stabilization, tracking & keyframes locally in your browser.</p>
+          <p class="text-[11px] opacity-70">Renders timeline layers, grades, .cube LUTs, masks, stabilization, tracking &amp; keyframes locally in your browser.</p>
 
-          <div id="veCapabilityBadgeBox" class="p-2.5 rounded-lg bg-white/5 border border-white/10 text-[11px] space-y-1">
+          <div id="veCapabilityBadgeBox" class="p-2.5 rounded bg-[#181818] border border-[#333333] text-[11px] space-y-1">
             <div>Probing browser codec capabilities...</div>
           </div>
 
           <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label class="text-[11px] opacity-60 block mb-1">Container / Format</label>
-              <select id="veExportFormat" class="setting-select w-full">
+              <select id="veExportFormat" class="ve-select-sm w-full">
                 <option value="mp4" selected>MP4 (Video + Audio)</option>
                 <option value="mov">MOV (QuickTime ISO-BMFF)</option>
                 <option value="webm">WebM (VP9 / AV1)</option>
@@ -532,7 +747,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
             </div>
             <div>
               <label class="text-[11px] opacity-60 block mb-1">Video Codec Profile</label>
-              <select id="veExportCodec" class="setting-select w-full">
+              <select id="veExportCodec" class="ve-select-sm w-full">
                 <option value="auto" selected>Auto (Best Supported)</option>
                 <option value="h264">H.264 / AVC</option>
                 <option value="h265">H.265 / HEVC (If Supported)</option>
@@ -543,7 +758,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
             </div>
             <div>
               <label class="text-[11px] opacity-60 block mb-1">Resolution</label>
-              <select id="veExportResolution" class="setting-select w-full">
+              <select id="veExportResolution" class="ve-select-sm w-full">
                 <option value="1080p" selected>1080p Full HD (1920x1080)</option>
                 <option value="720p">720p HD (1280x720)</option>
                 <option value="480p">480p SD (854x480)</option>
@@ -553,7 +768,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
             </div>
             <div>
               <label class="text-[11px] opacity-60 block mb-1">Quality Preset</label>
-              <select id="veExportQuality" class="setting-select w-full">
+              <select id="veExportQuality" class="ve-select-sm w-full">
                 <option value="high" selected>High Bitrate</option>
                 <option value="medium">Balanced</option>
                 <option value="low">Fast / Compact</option>
@@ -571,10 +786,10 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
           </div>
 
           <div class="flex gap-2 pt-2">
-            <button type="button" class="action-btn action-btn-secondary flex-1" id="veBtnCancelExportModal">Cancel</button>
-            <button type="button" class="action-btn action-btn-primary flex-1" id="veBtnStartExport">Render & Save Local</button>
+            <button type="button" class="ve-btn-sm flex-1 justify-center" id="veBtnCancelExportModal">Cancel</button>
+            <button type="button" class="ve-btn-primary flex-1" id="veBtnStartExport">Render &amp; Save Local</button>
           </div>
-          <button type="button" class="ve-btn-sm w-full justify-center hidden" id="veBtnUploadExportCloud">☁️ Also Upload Last Render to Connected Cloud</button>
+          <button type="button" class="ve-btn-sm w-full justify-center hidden" id="veBtnUploadExportCloud">Upload Last Render to Connected Cloud</button>
         </div>
       </div>
 
@@ -583,7 +798,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         <div class="ve-modal-card space-y-3">
           <div class="flex justify-between items-center">
             <h3 class="text-base font-bold" id="veMdesModalTitle">Save Editable Project (.mdes)</h3>
-            <button type="button" class="ve-btn-icon" id="veBtnCloseMdesModal">✕</button>
+            <button type="button" class="ve-btn-icon" id="veBtnCloseMdesModal">${ico('close', 13)}</button>
           </div>
           <div id="veMdesModalBody" class="space-y-3 text-xs"></div>
         </div>
@@ -594,20 +809,22 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         <div class="ve-modal-card space-y-3">
           <div class="flex justify-between items-center">
             <h3 class="text-base font-bold">NLE Keyboard Shortcuts</h3>
-            <button type="button" class="ve-btn-icon" id="veBtnCloseShortcuts">✕</button>
+            <button type="button" class="ve-btn-icon" id="veBtnCloseShortcuts">${ico('close', 13)}</button>
           </div>
           <div class="grid grid-cols-2 gap-2 text-xs opacity-85">
-            <div><b>Space</b>: Play / Pause</div>
-            <div><b>S / C</b>: Split Clip at Playhead</div>
-            <div><b>V</b>: Select Tool</div>
+            <div><b>Space / K</b>: Play / Pause</div>
+            <div><b>J / L</b>: Shuttle Reverse / Forward</div>
+            <div><b>S / C</b>: Split / Razor Tool</div>
+            <div><b>V / A / B / P</b>: Select / Track / Ripple / Pen</div>
             <div><b>I / O</b>: Source Mark In / Out</div>
             <div><b>, / .</b>: Insert / Overwrite Edit</div>
+            <div><b>Shift+Z</b>: Fit Timeline</div>
             <div><b>Ctrl+C / V</b>: Copy / Paste Clips</div>
             <div><b>Ctrl+D</b>: Duplicate Clip</div>
             <div><b>Ctrl+G</b>: Group Selected Clips</div>
             <div><b>Del / Shift+Del</b>: Delete / Ripple Del</div>
             <div><b>Ctrl+Z / Y</b>: Undo / Redo</div>
-            <div><b>← / →</b>: Step 1 Frame Back/Fwd</div>
+            <div><b>Left / Right</b>: Step 1 Frame Back/Fwd</div>
             <div><b>Ctrl+S</b>: Quick Save .mdes</div>
           </div>
         </div>
@@ -628,7 +845,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     const project = timeline.getProject();
     if (project) {
-      if (nameInput) nameInput.value = project.name || 'MDY Edit Pro';
+      if (nameInput) nameInput.value = project.name || 'MDY Studio Sequence';
       if (aspectSelect) aspectSelect.value = project.aspectRatio || '16:9';
       if (fpsSelect) fpsSelect.value = String(project.fps || 30);
     }
@@ -637,7 +854,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       nameInput.addEventListener('change', () => {
         const p = timeline.getProject();
         if (p) {
-          p.name = nameInput.value.trim() || 'MDY Edit Pro';
+          p.name = nameInput.value.trim() || 'MDY Studio Sequence';
           timeline.pushHistory();
           scheduleAutosave();
         }
@@ -673,6 +890,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     if (quickConn) {
       quickConn.addEventListener('click', () => {
+        if (window.innerWidth <= 900) setMobileDrawer('sidebar');
         const btn = document.querySelector('.ve-tab-btn[data-tab="connections"]');
         if (btn) btn.click();
       });
@@ -685,9 +903,26 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        const playing = playback.togglePlay();
-        const ppBtn = document.getElementById('veBtnPlayPause');
-        if (ppBtn) ppBtn.innerHTML = playing ? '⏸' : '▶';
+        shuttleSpeedIdx = 0;
+        playback.setDirection(1);
+        playback.setPlaybackRate(1);
+        updateShuttleBadge();
+        playback.togglePlay();
+        syncPlayPauseButton();
+      } else if (e.code === 'KeyJ') {
+        e.preventDefault();
+        applyShuttleStep(-1);
+      } else if (e.code === 'KeyK') {
+        e.preventDefault();
+        shuttleSpeedIdx = 0;
+        playback.pause();
+        playback.setDirection(1);
+        playback.setPlaybackRate(1);
+        updateShuttleBadge();
+        syncPlayPauseButton();
+      } else if (e.code === 'KeyL') {
+        e.preventDefault();
+        applyShuttleStep(1);
       } else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
         e.preventDefault();
         saveMdesQuick('project-only');
@@ -711,11 +946,31 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       } else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyD') {
         e.preventDefault();
         duplicateSelectedClip();
-      } else if (e.code === 'KeyS' || e.code === 'KeyC') {
+      } else if (e.shiftKey && e.code === 'KeyZ') {
+        e.preventDefault();
+        fitTimelineToView();
+      } else if (e.code === 'KeyS') {
         e.preventDefault();
         splitSelectedClipAtPlayhead();
+      } else if (e.code === 'KeyC') {
+        e.preventDefault();
+        setActiveTool(activeTool === 'razor' ? 'select' : 'razor');
       } else if (e.code === 'KeyV') {
         setActiveTool('select');
+      } else if (e.code === 'KeyA') {
+        setActiveTool('track-select');
+      } else if (e.code === 'KeyB') {
+        setActiveTool('ripple');
+      } else if (e.code === 'KeyY') {
+        setActiveTool('slip');
+      } else if (e.code === 'KeyH') {
+        setActiveTool('hand');
+      } else if (e.code === 'KeyP') {
+        setActiveTool('mask');
+      } else if (e.code === 'KeyT') {
+        setActiveTool('type');
+      } else if (e.code === 'KeyZ') {
+        setActiveTool('zoom');
       } else if (e.code === 'KeyI') {
         markSourcePoint('in');
       } else if (e.code === 'KeyO') {
@@ -738,25 +993,159 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     });
   }
 
-  function setupSplitter() {
-    const splitter = document.getElementById('veTimelineSplitter');
-    const panel = document.getElementById('veTimelinePanel');
-    if (!splitter || !panel) return;
-    splitter.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      const startY = e.clientY;
-      const startH = panel.getBoundingClientRect().height;
-      const onMove = (ev) => {
-        const nextH = Math.max(200, Math.min(540, startH - (ev.clientY - startY)));
-        panel.style.height = `${nextH}px`;
-      };
-      const onUp = () => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-      };
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
+  function applyShuttleStep(delta) {
+    const rates = [0, 1, 2, 4];
+    shuttleSpeedIdx = Math.max(-3, Math.min(3, shuttleSpeedIdx + delta));
+    if (shuttleSpeedIdx === 0) {
+      playback.pause();
+      playback.setDirection(1);
+      playback.setPlaybackRate(1);
+    } else {
+      const dir = shuttleSpeedIdx < 0 ? -1 : 1;
+      const rate = rates[Math.abs(shuttleSpeedIdx)] || 1;
+      playback.setDirection(dir);
+      playback.setPlaybackRate(rate);
+      if (!playback.getIsPlaying()) playback.play();
+    }
+    updateShuttleBadge();
+    syncPlayPauseButton();
+  }
+
+  function updateShuttleBadge() {
+    const el = document.getElementById('veShuttleBadge');
+    if (!el) return;
+    const rates = [1, 1, 2, 4];
+    if (shuttleSpeedIdx === 0) {
+      el.textContent = '1x';
+      return;
+    }
+    const sign = shuttleSpeedIdx < 0 ? '-' : '';
+    el.textContent = `${sign}${rates[Math.abs(shuttleSpeedIdx)]}x`;
+  }
+
+  function setupWorkspaceSwitcher() {
+    document.querySelectorAll('#veWorkspaceSwitcher .ve-ws-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ws = btn.dataset.ws;
+        if (ws === 'export') {
+          document.getElementById('veBtnOpenExport')?.click();
+          return;
+        }
+        setWorkspaceMode(ws);
+      });
     });
+  }
+
+  function setWorkspaceMode(mode) {
+    if (!mode || mode === 'export') return;
+    workspaceMode = mode;
+    const root = document.getElementById('veWorkspaceRoot');
+    if (root) root.dataset.ws = mode;
+
+    document.querySelectorAll('#veWorkspaceSwitcher .ve-ws-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.ws === mode);
+    });
+
+    if (mode === 'assembly') {
+      document.querySelector('.ve-tab-btn[data-tab="media"]')?.click();
+      document.querySelector('.ve-insp-tab[data-itab="controls"]')?.click();
+      setMonitorLayout('dual');
+    } else if (mode === 'editing') {
+      document.querySelector('.ve-tab-btn[data-tab="media"]')?.click();
+      document.querySelector('.ve-insp-tab[data-itab="controls"]')?.click();
+      setMonitorLayout('dual');
+    } else if (mode === 'color') {
+      document.querySelector('.ve-insp-tab[data-itab="color"]')?.click();
+      setMonitorLayout('program');
+      renderColorFilmstrip();
+      syncColorDeckFromClip(timeline.getSelectedClip());
+      updateScopesCanvas(document.getElementById('vePreviewCanvas'));
+    } else if (mode === 'effects') {
+      document.querySelector('.ve-tab-btn[data-tab="effects"]')?.click();
+      document.querySelector('.ve-insp-tab[data-itab="controls"]')?.click();
+      setMonitorLayout('program');
+    } else if (mode === 'audio') {
+      document.querySelector('.ve-tab-btn[data-tab="audio"]')?.click();
+      document.querySelector('.ve-insp-tab[data-itab="audio"]')?.click();
+      setMonitorLayout('program');
+    }
+  }
+
+  function setupMobileDrawer() {
+    document.querySelectorAll('#veMobileDrawerBar .ve-mobile-drawer-tab').forEach((btn) => {
+      btn.addEventListener('click', () => setMobileDrawer(btn.dataset.drawer));
+    });
+  }
+
+  function setMobileDrawer(drawer) {
+    mobileDrawer = drawer || 'none';
+    const root = document.getElementById('veWorkspaceRoot');
+    if (root) root.dataset.mobileDrawer = mobileDrawer;
+    document.querySelectorAll('#veMobileDrawerBar .ve-mobile-drawer-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.drawer === mobileDrawer);
+    });
+  }
+
+  function setupSplitter() {
+    const timelineSplit = document.getElementById('veTimelineSplitter');
+    const timelinePanel = document.getElementById('veTimelinePanel');
+    if (timelineSplit && timelinePanel) {
+      timelineSplit.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const startY = e.clientY;
+        const startH = timelinePanel.getBoundingClientRect().height;
+        const onMove = (ev) => {
+          const nextH = Math.max(150, Math.min(540, startH - (ev.clientY - startY)));
+          timelinePanel.style.height = `${nextH}px`;
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    }
+
+    const leftSplit = document.getElementById('veLeftSplitter');
+    const leftPanel = document.getElementById('veLeftSidebar');
+    if (leftSplit && leftPanel) {
+      leftSplit.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startW = leftPanel.getBoundingClientRect().width;
+        const onMove = (ev) => {
+          const nextW = Math.max(210, Math.min(540, startW + (ev.clientX - startX)));
+          leftPanel.style.width = `${nextW}px`;
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    }
+
+    const rightSplit = document.getElementById('veRightSplitter');
+    const rightPanel = document.getElementById('veInspectorPanel');
+    if (rightSplit && rightPanel) {
+      rightSplit.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startW = rightPanel.getBoundingClientRect().width;
+        const onMove = (ev) => {
+          const nextW = Math.max(240, Math.min(520, startW - (ev.clientX - startX)));
+          rightPanel.style.width = `${nextW}px`;
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    }
   }
 
   function setupShortcutsModal() {
@@ -770,6 +1159,8 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   function updateCanvasDimensions(aspectRatio) {
     const canvas = document.getElementById('vePreviewCanvas');
     const overlay = document.getElementById('veOverlayCanvas');
+    const badge = document.getElementById('veProgramSequenceBadge');
+    if (badge) badge.textContent = aspectRatio || '16:9';
     if (!canvas) return;
     let w = 1280, h = 720;
     if (aspectRatio === '9:16') { w = 720; h = 1280; }
@@ -784,13 +1175,26 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   function setActiveTool(toolName) {
     activeTool = toolName;
     const hint = document.getElementById('veMonitorOverlayHint');
+    const labels = {
+      select: 'Select',
+      'track-select': 'Track Select',
+      ripple: 'Ripple Edit',
+      razor: 'Razor (Click clip to split)',
+      slip: 'Slip',
+      hand: 'Hand Pan',
+      mask: 'Mask Pen: Click/Drag points on Program Monitor',
+      type: 'Type Tool',
+      zoom: 'Timeline Zoom',
+      track: 'Tracker: Drag target box on Program Monitor',
+    };
     if (hint) {
-      hint.textContent = toolName === 'mask'
-        ? 'Mask Pen: Click/Drag points on Program Monitor'
-        : (toolName === 'track' ? 'Tracker: Drag target box on Program Monitor' : 'Tool: Select');
+      hint.textContent = `Tool: ${labels[toolName] || toolName}`;
     }
     const selBtn = document.getElementById('veToolSelectBtn');
     if (selBtn) selBtn.classList.toggle('active', toolName === 'select');
+    document.querySelectorAll('#veToolPalette .ve-palette-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tool === toolName);
+    });
     drawProgramOverlay();
   }
 
@@ -818,6 +1222,8 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     const fileInput = document.getElementById('veMediaFileInput');
     const importBtn = document.getElementById('veBtnImportMedia');
     const searchInput = document.getElementById('veMediaSearchInput');
+    const typeFilter = document.getElementById('veMediaTypeFilter');
+    const viewBtn = document.getElementById('veBtnMediaViewMode');
     const relinkBannerBtn = document.getElementById('veBtnOpenRelinkModal');
 
     if (fileInput) {
@@ -848,6 +1254,19 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     if (searchInput) {
       searchInput.addEventListener('input', () => renderMediaLibraryGrid());
+    }
+    if (typeFilter) {
+      typeFilter.addEventListener('change', () => {
+        mediaTypeFilter = typeFilter.value || 'all';
+        renderMediaLibraryGrid();
+      });
+    }
+    if (viewBtn) {
+      viewBtn.addEventListener('click', () => {
+        mediaViewMode = mediaViewMode === 'grid' ? 'list' : 'grid';
+        viewBtn.textContent = mediaViewMode === 'grid' ? 'Grid' : 'List';
+        renderMediaLibraryGrid();
+      });
     }
     if (relinkBannerBtn) {
       relinkBannerBtn.addEventListener('click', openMissingMediaRelinkModal);
@@ -1010,13 +1429,18 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     const grid = document.getElementById('veMediaLibraryGrid');
     if (!grid) return;
     grid.innerHTML = '';
+    grid.classList.toggle('list-mode', mediaViewMode === 'list');
 
     const project = timeline.getProject();
     const query = (document.getElementById('veMediaSearchInput')?.value || '').trim().toLowerCase();
-    const items = (project?.mediaLibrary || []).filter(m => !query || (m.name || '').toLowerCase().includes(query));
+    const items = (project?.mediaLibrary || []).filter((m) => {
+      const matchQuery = !query || (m.name || '').toLowerCase().includes(query);
+      const matchType = mediaTypeFilter === 'all' || m.type === mediaTypeFilter;
+      return matchQuery && matchType;
+    });
 
     if (items.length === 0) {
-      grid.innerHTML = `<div class="ve-media-empty-state"><span class="text-xs opacity-50">${query ? 'No matching media.' : 'No media imported yet. Drop files above or import from Cloud.'}</span></div>`;
+      grid.innerHTML = `<div class="ve-media-empty-state"><span class="text-xs opacity-50">${query || mediaTypeFilter !== 'all' ? 'No matching media.' : 'No media imported yet. Drop files above or import from Cloud.'}</span></div>`;
       return;
     }
 
@@ -1046,7 +1470,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
           <span class="ve-media-badge badge-${escHtml(item.type)}">${escHtml(item.type.toUpperCase())}</span>
           <span class="ve-source-badge">${escHtml(srcTag)}</span>
           <div class="ve-media-actions-top">
-            <button type="button" class="ve-media-mini-btn remove" title="Remove">✕</button>
+            <button type="button" class="ve-media-mini-btn remove" title="Remove">${ico('close', 10)}</button>
             <div class="flex gap-1">
               <button type="button" class="ve-media-mini-btn source" title="Load in Source Monitor">S</button>
               <button type="button" class="ve-media-mini-btn add" title="Add to Timeline">+</button>
@@ -1091,17 +1515,72 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   // ========================================================================
   // SOURCE & PROGRAM MONITORS + INTERACTIVE OVERLAY CANVAS
   // ========================================================================
+  function setMonitorLayout(layout) {
+    monitorLayout = ['dual', 'program', 'source'].includes(layout) ? layout : 'dual';
+    if (window.innerWidth <= 900 && monitorLayout === 'dual') {
+      monitorLayout = activeMonitorTab === 'source' ? 'source' : 'program';
+    }
+    const sel = document.getElementById('veMonitorLayoutSelect');
+    if (sel) sel.value = monitorLayout;
+
+    const srcPane = document.getElementById('veSourceMonitorPane');
+    const prgPane = document.getElementById('veProgramMonitorPane');
+    if (srcPane) srcPane.classList.toggle('hidden', monitorLayout === 'program');
+    if (prgPane) prgPane.classList.toggle('hidden', monitorLayout === 'source');
+
+    document.querySelectorAll('.ve-monitor-tab').forEach((t) => {
+      if (monitorLayout === 'dual') t.classList.toggle('active', t.dataset.monitor === activeMonitorTab);
+      else t.classList.toggle('active', t.dataset.monitor === monitorLayout);
+    });
+  }
+
   function setupMonitorArea() {
     const monTabs = document.querySelectorAll('.ve-monitor-tab');
     monTabs.forEach((btn) => {
       btn.addEventListener('click', () => {
-        monTabs.forEach(t => t.classList.remove('active'));
-        btn.classList.add('active');
         activeMonitorTab = btn.dataset.monitor;
-        document.getElementById('veProgramStage')?.classList.toggle('hidden', activeMonitorTab !== 'program');
-        document.getElementById('veSourceStage')?.classList.toggle('hidden', activeMonitorTab !== 'source');
+        if (window.innerWidth <= 900 || monitorLayout !== 'dual') {
+          setMonitorLayout(activeMonitorTab);
+        } else {
+          monTabs.forEach(t => t.classList.toggle('active', t.dataset.monitor === activeMonitorTab));
+        }
       });
     });
+
+    document.getElementById('veMonitorLayoutSelect')?.addEventListener('change', (e) => {
+      setMonitorLayout(e.target.value);
+    });
+
+    document.getElementById('veMonitorZoomSelect')?.addEventListener('change', (e) => {
+      previewZoom = e.target.value || 'fit';
+      const stage = document.getElementById('veProgramStage');
+      if (stage) {
+        stage.style.transform = previewZoom === 'fit' ? 'none' : `scale(${Number(previewZoom)})`;
+      }
+    });
+
+    document.getElementById('vePreviewResSelect')?.addEventListener('change', (e) => {
+      previewRes = Number(e.target.value) || 1.0;
+      playback.setPreviewResolution(previewRes);
+    });
+
+    const bypassBtn = document.getElementById('veBtnBypassGrade');
+    if (bypassBtn) {
+      bypassBtn.addEventListener('click', () => {
+        bypassGradeEnabled = !bypassGradeEnabled;
+        bypassBtn.classList.toggle('active', bypassGradeEnabled);
+        playback.setRenderOptions({ bypassGrading: bypassGradeEnabled });
+      });
+    }
+
+    const loopBtn = document.getElementById('veBtnLoopPlay');
+    if (loopBtn) {
+      loopBtn.addEventListener('click', () => {
+        isLooping = !isLooping;
+        loopBtn.classList.toggle('active', isLooping);
+        playback.setLooping(isLooping);
+      });
+    }
 
     const playBtn = document.getElementById('veBtnPlayPause');
     const backBtn = document.getElementById('veBtnStepBack');
@@ -1112,8 +1591,8 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     if (playBtn) {
       playBtn.addEventListener('click', () => {
-        const playing = playback.togglePlay();
-        playBtn.innerHTML = playing ? '⏸' : '▶';
+        playback.togglePlay();
+        syncPlayPauseButton();
       });
     }
     if (backBtn) backBtn.addEventListener('click', () => playback.stepFrame(-1));
@@ -1122,8 +1601,15 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       fsBtn.addEventListener('click', () => {
         const w = document.getElementById('veCanvasWrapper');
         if (!w) return;
-        if (!document.fullscreenElement) w.requestFullscreen().catch(() => {});
-        else document.exitFullscreen().catch(() => {});
+        if (w.requestFullscreen && !document.fullscreenElement) {
+          w.requestFullscreen().catch(() => {
+            document.body.classList.toggle('ve-ios-immersive');
+          });
+        } else if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        } else {
+          document.body.classList.toggle('ve-ios-immersive');
+        }
       });
     }
 
@@ -1150,6 +1636,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     document.getElementById('veBtnSourceInsert')?.addEventListener('click', () => commitSourceEdit('insert'));
     document.getElementById('veBtnSourceOverwrite')?.addEventListener('click', () => commitSourceEdit('overwrite'));
 
+    setMonitorLayout(monitorLayout);
     setupProgramOverlayInteractions();
   }
 
@@ -1165,7 +1652,9 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     const title = document.getElementById('veSourceClipTitle');
     const vid = document.getElementById('veSourceVideo');
     const img = document.getElementById('veSourceImg');
+    const emptyHint = document.getElementById('veSourceEmptyHint');
     if (title) title.textContent = `${item.name} (${tc.secondsToDisplayTime(sourceState.duration)})`;
+    if (emptyHint) emptyHint.classList.add('hidden');
 
     if (item.type === 'video' || item.type === 'audio') {
       img?.classList.add('hidden');
@@ -1183,7 +1672,9 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     document.getElementById('veSourceInLabel').textContent = tc.secondsToDisplayTime(sourceState.inPoint);
     document.getElementById('veSourceOutLabel').textContent = tc.secondsToDisplayTime(sourceState.outPoint);
-    document.querySelector('.ve-monitor-tab[data-monitor="source"]')?.click();
+    activeMonitorTab = 'source';
+    if (window.innerWidth <= 900) setMonitorLayout('source');
+    else if (monitorLayout === 'program') setMonitorLayout('dual');
   }
 
   function markSourcePoint(which) {
@@ -1354,14 +1845,14 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     if (compareWipeEnabled) {
       const sx = compareSplitX * w;
       ctx.save();
-      ctx.strokeStyle = '#ff7248';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#2d8ceb';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(sx, 0);
       ctx.lineTo(sx, h);
       ctx.stroke();
-      ctx.fillStyle = '#ff7248';
-      ctx.font = 'bold 14px sans-serif';
+      ctx.fillStyle = '#2d8ceb';
+      ctx.font = 'bold 13px sans-serif';
       ctx.fillText('BEFORE', Math.max(12, sx - 74), 24);
       ctx.fillText('AFTER', Math.min(w - 64, sx + 12), 24);
       ctx.restore();
@@ -1480,7 +1971,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       ].forEach((tr) => {
         const card = document.createElement('div');
         card.className = 've-preset-card';
-        card.innerHTML = `<span>⚡</span><div>${tr.name}</div>`;
+        card.innerHTML = `<div>${tr.name}</div>`;
         card.addEventListener('click', () => {
           const sel = timeline.getSelectedClip();
           if (!sel) return notify('Select a clip on timeline first', 'warn');
@@ -1508,7 +1999,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       ].forEach((f) => {
         const card = document.createElement('div');
         card.className = 've-preset-card';
-        card.innerHTML = `<span>🎨</span><div>${f.name}</div>`;
+        card.innerHTML = `<div>${f.name}</div>`;
         card.addEventListener('click', () => {
           const sel = timeline.getSelectedClip();
           if (!sel) return notify('Select a clip on timeline first', 'warn');
@@ -1611,7 +2102,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       ].forEach((s) => {
         const row = document.createElement('div');
         row.className = 've-preset-card flex justify-between items-center';
-        row.innerHTML = `<span>🎵 ${s.name}</span><span class="opacity-50">${s.dur}s</span>`;
+        row.innerHTML = `<span>${s.name}</span><span class="opacity-50">${s.dur}s</span>`;
         row.addEventListener('click', () => createSyntheticAudioClip(s.name, s.dur));
         list.appendChild(row);
       });
@@ -1681,8 +2172,8 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
           <div class="flex gap-1.5">
             ${info.connected
               ? `<button type="button" class="ve-btn-sm flex-1 justify-center" id="veBtnCloudBrowse">Browse Files</button>
-                 <button type="button" class="ve-btn-sm text-rose-300" id="veBtnCloudDisconnect">Disconnect</button>`
-              : `<button type="button" class="action-btn action-btn-primary w-full py-1.5 text-xs" id="veBtnCloudConnect">Sign in with ${label}</button>`}
+                 <button type="button" class="ve-btn-sm danger" id="veBtnCloudDisconnect">Disconnect</button>`
+              : `<button type="button" class="ve-btn-primary w-full" id="veBtnCloudConnect">Sign in with ${label}</button>`}
           </div>
         </div>
         <div id="veCloudFileBrowser" class="space-y-1"></div>
@@ -1720,7 +2211,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
             await importMediaFile(f, { type: fileObj.provider, location: fileObj.name, remoteId: fileObj.id, mode: 'local-copy' });
           });
         } catch (err) {
-          listBox.innerHTML = `<div class="text-rose-300">${escHtml(err.message)}</div>`;
+          listBox.innerHTML = `<div class="text-[#f08a8a]">${escHtml(err.message)}</div>`;
         }
       });
     } else if (activeConnProvider === 'ftp') {
@@ -1746,7 +2237,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
           </div>
           <input type="text" id="veFtpDir" class="ve-input-dark w-full" value="${escHtml(f.remoteDir || '/')}" placeholder="Remote Folder (/)" />
           <input type="text" id="veFtpGateway" class="ve-input-dark w-full" value="${escHtml(f.gatewayUrl || '')}" placeholder="Optional Companion Bridge URL (for SFTP)" />
-          <button type="button" class="action-btn action-btn-primary w-full py-1.5 text-xs" id="veBtnFtpConnect">Connect & List Directory</button>
+          <button type="button" class="ve-btn-primary w-full" id="veBtnFtpConnect">Connect & List Directory</button>
         </div>
         <div id="veFtpFileBrowser" class="space-y-1"></div>
       `;
@@ -1773,7 +2264,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
             await importMediaFile(fObj, { type: cfg.protocol, location: `${cfg.host}${fullPath}`, mode: 'local-copy' });
           });
         } catch (err) {
-          if (out) out.innerHTML = `<div class="text-rose-300">${escHtml(err.message)}</div>`;
+          if (out) out.innerHTML = `<div class="text-[#f08a8a]">${escHtml(err.message)}</div>`;
         }
       });
     } else if (activeConnProvider === 'mcp') {
@@ -1784,7 +2275,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
           <input type="text" id="veMcpName" class="ve-input-dark w-full" placeholder="Server Name (e.g. Studio Asset MCP)" />
           <input type="url" id="veMcpEndpoint" class="ve-input-dark w-full" placeholder="HTTPS or Localhost MCP Endpoint URL" />
           <input type="password" id="veMcpToken" class="ve-input-dark w-full" placeholder="Optional Bearer Token (session only)" />
-          <button type="button" class="action-btn action-btn-primary w-full py-1.5 text-xs" id="veBtnAddMcp">Add & Discover Capabilities</button>
+          <button type="button" class="ve-btn-primary w-full" id="veBtnAddMcp">Add & Discover Capabilities</button>
         </div>
         <div class="space-y-2" id="veMcpServersList">
           ${mcpList.length === 0 ? `<div class="opacity-50">No MCP servers configured.</div>` : mcpList.map(s => `
@@ -1797,7 +2288,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
               <div class="flex gap-1">
                 <button type="button" class="ve-btn-sm flex-1 justify-center ve-mcp-discover" data-id="${escHtml(s.id)}">Discover</button>
                 <button type="button" class="ve-btn-sm flex-1 justify-center ve-mcp-browse" data-id="${escHtml(s.id)}">Resources (${s.resourceCount})</button>
-                <button type="button" class="ve-btn-sm text-rose-300 ve-mcp-del" data-id="${escHtml(s.id)}">✕</button>
+                <button type="button" class="ve-btn-sm danger ve-mcp-del" data-id="${escHtml(s.id)}">${ico('close', 11)}</button>
               </div>
               <div id="veMcpRes_${escHtml(s.id)}" class="space-y-1"></div>
             </div>
@@ -1874,8 +2365,8 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       return;
     }
     container.innerHTML = files.map((f, idx) => `
-      <div class="flex justify-between items-center p-1.5 rounded bg-white/5 border border-white/10">
-        <span class="truncate">${f.isFolder ? '📁' : '🎬'} ${escHtml(f.name)}</span>
+      <div class="flex justify-between items-center p-1.5 rounded bg-[#181818] border border-[#333333]">
+        <span class="truncate flex items-center gap-1.5">${f.isFolder ? ico('folder', 11) : ico('play', 10)} ${escHtml(f.name)}</span>
         ${f.isFolder ? `<span class="text-[9px] opacity-50">Folder</span>` : `<button type="button" class="ve-btn-sm ve-remote-import" data-idx="${idx}">Import</button>`}
       </div>
     `).join('');
@@ -1964,11 +2455,11 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       <p class="opacity-75">Choose how your editable <code>.mdes</code> ZIP container should be packaged:</p>
       <div class="space-y-2">
         <button type="button" class="ve-preset-card w-full text-left p-3" id="veModalPackProjectOnly">
-          <div class="font-bold">⚡ Project Only (.mdes)</div>
+          <div class="font-bold">Project Only (.mdes)</div>
           <div class="text-[11px] opacity-70">Compact editable file: timeline, keyframes, color grades, LUTs, curves, masks, tracking data & media references (zero secrets/tokens).</div>
         </button>
         <button type="button" class="ve-preset-card w-full text-left p-3" id="veModalPackCollect">
-          <div class="font-bold">📦 Collect and Package (.mdes)</div>
+          <div class="font-bold">Collect and Package (.mdes)</div>
           <div class="text-[11px] opacity-70">Portable self-contained bundle embedding imported media blobs inside <code>media/</code>, thumbnails, references & presets.</div>
         </button>
       </div>
@@ -2040,7 +2531,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     document.getElementById('veBtnResetProject')?.addEventListener('click', async () => {
       if (!confirm('Start a fresh empty project?')) return;
       activeFileHandle = null;
-      const fresh = timeline.createDefaultProject('MDY Edit Pro', '16:9');
+      const fresh = timeline.createDefaultProject('MDY Studio Sequence', '16:9');
       timeline.setProject(fresh);
       playback.setProject(fresh);
       renderMediaLibraryGrid();
@@ -2085,7 +2576,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     try {
       const info = await storage.getStorageUsage();
       const fmt = formatFileSize(info.usage);
-      if (topInd) topInd.textContent = `💾 ${fmt}`;
+      if (topInd) topInd.textContent = fmt;
       if (usageTxt) usageTxt.textContent = `${fmt}${info.quota ? ` / ${formatFileSize(info.quota)}` : ''}`;
       if (countTxt) countTxt.textContent = `${info.mediaCount} files`;
     } catch (_) {}
@@ -2139,7 +2630,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
   function kfBtnHtml(clip, prop, t) {
     const active = kf.hasKeyframeNear(clip.keyframes?.[prop], t) ? 'active' : '';
-    return `<button type="button" class="ve-kf-btn ${active}" data-kf-prop="${escHtml(prop)}" title="Toggle Keyframe (${escHtml(prop)})">♦</button>`;
+    return `<button type="button" class="ve-kf-btn ${active}" data-kf-prop="${escHtml(prop)}" title="Toggle Keyframe (${escHtml(prop)})">${ico('diamond', 9)}</button>`;
   }
 
   function bindKeyframeToggles(container, clip, getValueFn) {
@@ -2170,12 +2661,12 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     body.innerHTML = `
       <div class="ve-section-card">
-        <div class="ve-group-title"><span>Motion & Transform</span></div>
-        <div class="ve-control-row"><label>Position X (%)</label><input type="range" id="veCtrlPosX" min="-100" max="100" step="1" value="${tr.positionX || 0}" /><span class="w-8 text-right">${tr.positionX || 0}</span>${kfBtnHtml(clip, 'positionX', t)}</div>
-        <div class="ve-control-row"><label>Position Y (%)</label><input type="range" id="veCtrlPosY" min="-100" max="100" step="1" value="${tr.positionY || 0}" /><span class="w-8 text-right">${tr.positionY || 0}</span>${kfBtnHtml(clip, 'positionY', t)}</div>
-        <div class="ve-control-row"><label>Scale</label><input type="range" id="veCtrlScale" min="0.1" max="3" step="0.05" value="${tr.scale || 1}" /><span class="w-8 text-right">${(tr.scale || 1).toFixed(2)}</span>${kfBtnHtml(clip, 'scale', t)}</div>
-        <div class="ve-control-row"><label>Rotation (°)</label><input type="range" id="veCtrlRot" min="-180" max="180" step="1" value="${tr.rotation || 0}" /><span class="w-8 text-right">${tr.rotation || 0}</span>${kfBtnHtml(clip, 'rotation', t)}</div>
-        <div class="ve-control-row"><label>Opacity</label><input type="range" id="veCtrlOpacity" min="0" max="1" step="0.02" value="${tr.opacity ?? 1}" /><span class="w-8 text-right">${Math.round((tr.opacity ?? 1) * 100)}%</span>${kfBtnHtml(clip, 'opacity', t)}</div>
+        <div class="ve-group-title"><span>Motion &amp; Transform</span></div>
+        <div class="ve-control-row"><label>Position X (%)</label><input type="range" id="veCtrlPosX" min="-100" max="100" step="1" value="${tr.positionX || 0}" /><span class="ve-num-readout">${tr.positionX || 0}</span>${kfBtnHtml(clip, 'positionX', t)}</div>
+        <div class="ve-control-row"><label>Position Y (%)</label><input type="range" id="veCtrlPosY" min="-100" max="100" step="1" value="${tr.positionY || 0}" /><span class="ve-num-readout">${tr.positionY || 0}</span>${kfBtnHtml(clip, 'positionY', t)}</div>
+        <div class="ve-control-row"><label>Scale</label><input type="range" id="veCtrlScale" min="0.1" max="3" step="0.05" value="${tr.scale || 1}" /><span class="ve-num-readout">${(tr.scale || 1).toFixed(2)}</span>${kfBtnHtml(clip, 'scale', t)}</div>
+        <div class="ve-control-row"><label>Rotation (°)</label><input type="range" id="veCtrlRot" min="-180" max="180" step="1" value="${tr.rotation || 0}" /><span class="ve-num-readout">${tr.rotation || 0}</span>${kfBtnHtml(clip, 'rotation', t)}</div>
+        <div class="ve-control-row"><label>Opacity</label><input type="range" id="veCtrlOpacity" min="0" max="1" step="0.02" value="${tr.opacity ?? 1}" /><span class="ve-num-readout">${Math.round((tr.opacity ?? 1) * 100)}%</span>${kfBtnHtml(clip, 'opacity', t)}</div>
         <div class="flex gap-1.5 mt-1">
           <button type="button" class="ve-btn-sm flex-1 justify-center" id="veCtrlFlipH">Flip H</button>
           <button type="button" class="ve-btn-sm flex-1 justify-center" id="veCtrlFlipV">Flip V</button>
@@ -2183,7 +2674,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       </div>
 
       <div class="ve-section-card">
-        <div class="ve-group-title"><span>Crop (%) & Speed</span></div>
+        <div class="ve-group-title"><span>Crop (%) &amp; Speed</span></div>
         <div class="ve-control-row"><label>Top / Bottom</label><input type="number" id="veCropTop" min="0" max="48" value="${cr.top || 0}" />${kfBtnHtml(clip, 'cropTop', t)}<input type="number" id="veCropBottom" min="0" max="48" value="${cr.bottom || 0}" />${kfBtnHtml(clip, 'cropBottom', t)}</div>
         <div class="ve-control-row"><label>Left / Right</label><input type="number" id="veCropLeft" min="0" max="48" value="${cr.left || 0}" />${kfBtnHtml(clip, 'cropLeft', t)}<input type="number" id="veCropRight" min="0" max="48" value="${cr.right || 0}" />${kfBtnHtml(clip, 'cropRight', t)}</div>
         <div class="ve-control-row"><label>Playback Speed</label>
@@ -2197,14 +2688,14 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         <div class="ve-section-card">
           <div class="ve-group-title"><span>Text Styling</span></div>
           <textarea id="veCtrlTextContent" rows="2" class="ve-input-dark w-full mb-1.5">${escHtml(clip.text || '')}</textarea>
-          <div class="ve-control-row"><label>Font Size</label><input type="range" id="veCtrlFontSize" min="14" max="110" step="2" value="${clip.textStyle?.fontSize || 36}" /><span>${clip.textStyle?.fontSize || 36}px</span></div>
+          <div class="ve-control-row"><label>Font Size</label><input type="range" id="veCtrlFontSize" min="14" max="110" step="2" value="${clip.textStyle?.fontSize || 36}" /><span class="ve-num-readout">${clip.textStyle?.fontSize || 36}px</span></div>
           <div class="ve-control-row"><label>Color</label><input type="color" id="veCtrlTextColor" value="${escHtml(clip.textStyle?.color || '#ffffff')}" /></div>
         </div>
       ` : ''}
 
       <div class="ve-section-card">
         <div class="ve-group-title"><span>Keyframe Animation List (${allKfs.length})</span></div>
-        ${allKfs.length === 0 ? `<div class="text-[10px] opacity-55">Click ♦ next to any property to add animated keyframes.</div>` : `
+        ${allKfs.length === 0 ? `<div class="text-[10px] opacity-55">Click the diamond button next to any property to add animated keyframes.</div>` : `
           <div class="space-y-1 max-h-40 overflow-y-auto">
             ${allKfs.map(item => `
               <div class="flex items-center justify-between gap-1 text-[10px] p-1 rounded bg-white/5">
@@ -2212,7 +2703,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
                 <select class="ve-select-sm ve-kf-ease" data-prop="${escHtml(item.property)}" data-t="${item.time}" style="font-size:9px;padding:1px 3px;">
                   ${['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold', 'bezier'].map(e => `<option value="${e}" ${item.easing === e ? 'selected' : ''}>${e}</option>`).join('')}
                 </select>
-                <button type="button" class="text-rose-300 px-1 ve-kf-del" data-prop="${escHtml(item.property)}" data-t="${item.time}">✕</button>
+                <button type="button" class="text-rose-400 px-1 ve-kf-del" data-prop="${escHtml(item.property)}" data-t="${item.time}" title="Delete Keyframe">${ico('close', 10)}</button>
               </div>
             `).join('')}
           </div>
@@ -2239,7 +2730,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     body.querySelector('#veCtrlSpeed')?.addEventListener('change', (e) => { clip.speed = Number(e.target.value); refresh(); });
 
     body.querySelector('#veCtrlTextContent')?.addEventListener('input', (e) => { clip.text = e.target.value; refresh(); });
-    body.querySelector('#veCtrlFontSize')?.addEventListener('input', (e) => { clip.textStyle.fontSize = Number(e.target.value); refresh(); });
+    body.querySelector('#veCtrlFontSize')?.addEventListener('input', (e) => { clip.textStyle.fontSize = Number(e.target.value); e.target.nextElementSibling.textContent = `${e.target.value}px`; refresh(); });
     body.querySelector('#veCtrlTextColor')?.addEventListener('input', (e) => { clip.textStyle.color = e.target.value; refresh(); });
 
     bindKeyframeToggles(body, clip, (prop) => {
@@ -2276,7 +2767,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         <div class="ve-group-title">
           <span>Video Scopes</span>
           <div class="flex gap-1">
-            ${['waveform', 'parade', 'vectorscope'].map(m => `<button type="button" class="ve-btn-sm ve-scope-mode ${scopeMode === m ? 'active' : ''}" data-mode="${m}" style="padding:2px 6px;font-size:9px;">${m.toUpperCase()}</button>`).join('')}
+            ${['waveform', 'parade', 'vectorscope'].map(m => `<button type="button" class="ve-btn-sm ve-scope-mode ${scopeMode === m ? 'active' : ''}" data-mode="${m}" style="padding:1px 6px;font-size:9px;height:20px;">${m.toUpperCase()}</button>`).join('')}
           </div>
         </div>
         <canvas id="veScopesCanvas" class="ve-scope-canvas" width="280" height="110"></canvas>
@@ -2292,11 +2783,12 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
       <!-- Basic Correction -->
       <div class="ve-section-card">
-        <div class="ve-group-title"><span>Basic Lumetri</span>${kfBtnHtml(clip, 'effectIntensity', t)}</div>
+        <div class="ve-group-title"><span>Basic Correction</span>${kfBtnHtml(clip, 'effectIntensity', t)}</div>
         ${[
           ['intensity', 'Effect Intensity %', 0, 100, 1],
           ['exposure', 'Exposure (EV)', -2.5, 2.5, 0.05],
           ['contrast', 'Contrast', -100, 100, 1],
+          ['pivot', 'Contrast Pivot', 0.1, 0.9, 0.02],
           ['highlights', 'Highlights', -100, 100, 1],
           ['shadows', 'Shadows', -100, 100, 1],
           ['whites', 'Whites', -100, 100, 1],
@@ -2309,14 +2801,14 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
           ['masterGamma', 'Master Gamma', 0.4, 2.2, 0.05],
           ['vignette', 'Vignette %', 0, 100, 1],
         ].map(([k, lbl, mn, mx, st]) => `
-          <div class="ve-control-row"><label>${lbl}</label><input type="range" class="ve-col-slider" data-key="${k}" min="${mn}" max="${mx}" step="${st}" value="${col[k] ?? 0}" /><span class="w-9 text-right">${col[k] ?? 0}</span></div>
+          <div class="ve-control-row"><label>${lbl}</label><input type="range" class="ve-col-slider" data-key="${k}" min="${mn}" max="${mx}" step="${st}" value="${col[k] ?? 0}" /><span class="ve-num-readout">${col[k] ?? 0}</span></div>
         `).join('')}
       </div>
 
-      <!-- Lift / Gamma / Gain Wheels -->
+      <!-- Lift / Gamma / Gain / Offset Sliders -->
       <div class="ve-section-card">
-        <div class="ve-group-title"><span>Color Wheels (Lift / Gamma / Gain)</span></div>
-        ${['lift', 'gamma', 'gain'].map(wheel => `
+        <div class="ve-group-title"><span>Wheels Fine Sliders</span></div>
+        ${['lift', 'gamma', 'gain', 'offset'].map(wheel => `
           <div class="text-[10px] font-bold uppercase opacity-75 mt-1">${wheel}</div>
           <div class="grid grid-cols-3 gap-1 text-[9px]">
             <label>R <input type="range" class="ve-wheel-slider w-full" data-wheel="${wheel}" data-ch="r" min="-0.4" max="0.4" step="0.02" value="${col[wheel]?.r || 0}" /></label>
@@ -2331,8 +2823,8 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         <div class="ve-group-title">
           <span>RGB Curves</span>
           <div class="flex gap-1">
-            ${['master', 'r', 'g', 'b'].map(ch => `<button type="button" class="ve-btn-sm ve-curve-ch ${activeCurveChannel === ch ? 'active' : ''}" data-ch="${ch}" style="padding:1px 6px;font-size:9px;">${ch.toUpperCase()}</button>`).join('')}
-            <button type="button" class="ve-btn-sm" id="veCurveResetBtn" style="padding:1px 6px;font-size:9px;">Reset</button>
+            ${['master', 'r', 'g', 'b'].map(ch => `<button type="button" class="ve-btn-sm ve-curve-ch ${activeCurveChannel === ch ? 'active' : ''}" data-ch="${ch}" style="padding:1px 6px;font-size:9px;height:20px;">${ch.toUpperCase()}</button>`).join('')}
+            <button type="button" class="ve-btn-sm" id="veCurveResetBtn" style="padding:1px 6px;font-size:9px;height:20px;">Reset</button>
           </div>
         </div>
         <canvas id="veCurveCanvas" class="ve-curve-canvas" width="260" height="140"></canvas>
@@ -2340,19 +2832,19 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
       <!-- HSL Secondary & LUTs -->
       <div class="ve-section-card space-y-1.5">
-        <div class="ve-group-title"><span>HSL Secondary & .cube LUT</span></div>
+        <div class="ve-group-title"><span>HSL Secondary &amp; .cube LUT</span></div>
         <label class="flex items-center gap-2 text-[11px]"><input type="checkbox" id="veHslEnable" ${col.hslSecondary?.enabled ? 'checked' : ''} /> Enable HSL Secondary</label>
         <label class="flex items-center gap-2 text-[11px]"><input type="checkbox" id="veHslMaskPreview" ${col.hslSecondary?.showMask ? 'checked' : ''} /> Show Color/Gray Isolation Mask</label>
-        <div class="ve-control-row"><label>Hue Center</label><input type="range" id="veHslHueC" min="0" max="360" value="${col.hslSecondary?.hueCenter ?? 30}" /><span>${col.hslSecondary?.hueCenter ?? 30}°</span></div>
-        <div class="ve-control-row"><label>Hue Shift</label><input type="range" id="veHslHueS" min="-180" max="180" value="${col.hslSecondary?.hueShift ?? 0}" /><span>${col.hslSecondary?.hueShift ?? 0}°</span></div>
-        <div class="ve-control-row"><label>Sat Shift</label><input type="range" id="veHslSatS" min="-100" max="100" value="${col.hslSecondary?.satShift ?? 0}" /><span>${col.hslSecondary?.satShift ?? 0}</span></div>
+        <div class="ve-control-row"><label>Hue Center</label><input type="range" id="veHslHueC" min="0" max="360" value="${col.hslSecondary?.hueCenter ?? 30}" /><span class="ve-num-readout">${col.hslSecondary?.hueCenter ?? 30}°</span></div>
+        <div class="ve-control-row"><label>Hue Shift</label><input type="range" id="veHslHueS" min="-180" max="180" value="${col.hslSecondary?.hueShift ?? 0}" /><span class="ve-num-readout">${col.hslSecondary?.hueShift ?? 0}°</span></div>
+        <div class="ve-control-row"><label>Sat Shift</label><input type="range" id="veHslSatS" min="-100" max="100" value="${col.hslSecondary?.satShift ?? 0}" /><span class="ve-num-readout">${col.hslSecondary?.satShift ?? 0}</span></div>
         <div class="ve-control-row"><label>.cube LUT</label>
           <select id="veColorLutSelect" class="ve-select-sm flex-1">
             <option value="">None</option>
             ${luts.map(l => `<option value="${escHtml(l.id)}" ${col.lutId === l.id ? 'selected' : ''}>${escHtml(l.name)}</option>`).join('')}
           </select>
         </div>
-        <div class="ve-control-row"><label>LUT Mix %</label><input type="range" id="veColorLutMix" min="0" max="100" value="${col.lutIntensity ?? 100}" /><span>${col.lutIntensity ?? 100}%</span></div>
+        <div class="ve-control-row"><label>LUT Mix %</label><input type="range" id="veColorLutMix" min="0" max="100" value="${col.lutIntensity ?? 100}" /><span class="ve-num-readout">${col.lutIntensity ?? 100}%</span></div>
         ${customPresets.length ? `
           <div class="pt-1 border-t border-white/10">
             <div class="text-[10px] opacity-60 mb-1">Saved Grade Presets:</div>
@@ -2367,13 +2859,13 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       <div class="ve-section-card space-y-2">
         <div class="ve-group-title"><span>Color Match (Reference Photo)</span></div>
         <input type="file" id="veColorMatchRefInput" accept="image/*" class="hidden" />
-        <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnUploadColorMatchRef">📷 Load Local Reference Photo</button>
+        <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnUploadColorMatchRef">Load Local Reference Photo</button>
         <div id="veColorMatchResultBox" class="space-y-1.5 text-[10px]">
           ${refMatchState.refStats ? `
             <div><b>${escHtml(refMatchState.refName)}</b> • ${escHtml(refMatchState.refStats.tonalProfile)}</div>
             <div class="ve-swatch-row">${(refMatchState.refStats.palette || []).map(sw => `<div class="ve-swatch-chip" style="background:${sw.hex}" title="${sw.hex}"></div>`).join('')}</div>
-            <div class="ve-control-row"><label>Match %</label><input type="range" id="veMatchIntensity" min="0" max="140" value="${refMatchState.intensity}" /><span>${refMatchState.intensity}%</span></div>
-            <button type="button" class="action-btn action-btn-primary w-full py-1 text-[11px]" id="veBtnApplyColorMatch">Apply Generated Match Grade</button>
+            <div class="ve-control-row"><label>Match %</label><input type="range" id="veMatchIntensity" min="0" max="140" value="${refMatchState.intensity}" /><span class="ve-num-readout">${refMatchState.intensity}%</span></div>
+            <button type="button" class="ve-btn-primary w-full justify-center py-1 text-[11px]" id="veBtnApplyColorMatch">Apply Generated Match Grade</button>
           ` : `<div class="opacity-55">Analyzes tonal distribution, white balance, and dominant palette locally without uploading.</div>`}
         </div>
       </div>
@@ -2381,6 +2873,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     const applyAndRedraw = () => {
       playback.renderCurrentFrame();
+      syncColorDeckFromClip(clip);
       scheduleAutosave();
     };
 
@@ -2397,6 +2890,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     }));
 
     body.querySelectorAll('.ve-wheel-slider').forEach((s) => s.addEventListener('input', () => {
+      clip.color[s.dataset.wheel] = clip.color[s.dataset.wheel] || { r: 0, g: 0, b: 0, luma: 0 };
       clip.color[s.dataset.wheel][s.dataset.ch] = Number(s.value);
       applyAndRedraw();
     }));
@@ -2500,6 +2994,218 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     updateScopesCanvas(document.getElementById('vePreviewCanvas'));
   }
 
+  // ========================================================================
+  // DAVINCI RESOLVE COLOR WHEELS DECK & CLIP FILMSTRIP
+  // ========================================================================
+  function ensureEditableColorClip() {
+    let clip = timeline.getSelectedClip();
+    if (!clip) {
+      const p = timeline.getProject();
+      for (const tr of (p?.tracks || [])) {
+        if (tr.type !== 'audio' && tr.clips.length > 0) {
+          clip = tr.clips[0];
+          timeline.selectClip(clip.id);
+          break;
+        }
+      }
+    }
+    if (!clip) return null;
+    if (cg) clip.color = { ...cg.createDefaultGrading(), ...(clip.color || {}) };
+    return clip;
+  }
+
+  function setupColorWheelsDeck() {
+    const applyDeckUpdate = (clip) => {
+      playback.renderCurrentFrame();
+      syncColorDeckFromClip(clip);
+      if (activeInspectorTab === 'color') updateInspectorUI(clip);
+      scheduleAutosave();
+    };
+
+    document.querySelectorAll('.ve-wheel-pad').forEach((pad) => {
+      const wheel = pad.dataset.wheel;
+      const updateFromPointer = (ev) => {
+        const clip = ensureEditableColorClip();
+        if (!clip || !wheel) return;
+        const rect = pad.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const radius = Math.max(12, rect.width / 2 - 4);
+        let dx = (ev.clientX - cx) / radius;
+        let dy = (ev.clientY - cy) / radius;
+        const mag = Math.hypot(dx, dy);
+        if (mag > 1) { dx /= mag; dy /= mag; }
+
+        const scale = 0.4;
+        const r = Number((-dy * scale).toFixed(3));
+        const g = Number(((0.8660254 * dx + 0.5 * dy) * scale).toFixed(3));
+        const b = Number(((-0.8660254 * dx + 0.5 * dy) * scale).toFixed(3));
+
+        clip.color[wheel] = { ...(clip.color[wheel] || { luma: 0 }), r, g, b };
+        playback.renderCurrentFrame();
+        syncColorDeckFromClip(clip);
+      };
+
+      pad.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        pad.setPointerCapture?.(e.pointerId);
+        updateFromPointer(e);
+        const onMove = (ev) => updateFromPointer(ev);
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          const clip = timeline.getSelectedClip();
+          if (clip) applyDeckUpdate(clip);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+
+      pad.addEventListener('dblclick', () => {
+        const clip = ensureEditableColorClip();
+        if (!clip) return;
+        clip.color[wheel] = { r: 0, g: 0, b: 0, luma: 0 };
+        timeline.pushHistory();
+        applyDeckUpdate(clip);
+      });
+    });
+
+    document.querySelectorAll('.ve-wheel-luma-slider').forEach((slider) => {
+      slider.addEventListener('input', () => {
+        const clip = ensureEditableColorClip();
+        if (!clip) return;
+        const wheel = slider.dataset.wheel;
+        clip.color[wheel] = clip.color[wheel] || { r: 0, g: 0, b: 0, luma: 0 };
+        clip.color[wheel].luma = Number(slider.value);
+        applyDeckUpdate(clip);
+      });
+    });
+
+    document.querySelectorAll('.ve-wheel-reset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const clip = ensureEditableColorClip();
+        if (!clip) return;
+        const wheel = btn.dataset.wheel;
+        clip.color[wheel] = { r: 0, g: 0, b: 0, luma: 0 };
+        timeline.pushHistory();
+        applyDeckUpdate(clip);
+      });
+    });
+
+    document.querySelectorAll('.ve-deck-primary-slider').forEach((slider) => {
+      slider.addEventListener('input', () => {
+        const clip = ensureEditableColorClip();
+        if (!clip) return;
+        const k = slider.dataset.key;
+        clip.color[k] = Number(slider.value);
+        if (slider.nextElementSibling) slider.nextElementSibling.textContent = slider.value;
+        playback.renderCurrentFrame();
+        if (activeInspectorTab === 'color') updateInspectorUI(clip);
+        scheduleAutosave();
+      });
+    });
+
+    document.getElementById('veDeckCopyBtn')?.addEventListener('click', () => {
+      const clip = timeline.getSelectedClip();
+      if (!clip || !cg) return notify('Select a graded clip first', 'warn');
+      cg.copyGrading(clip.color || cg.createDefaultGrading());
+      notify('Copied color grade', 'info');
+    });
+
+    document.getElementById('veDeckPasteBtn')?.addEventListener('click', () => {
+      const clip = ensureEditableColorClip();
+      const copied = cg?.getCopiedGrading();
+      if (!clip || !copied) return notify('No copied grade available', 'warn');
+      clip.color = copied;
+      timeline.pushHistory();
+      applyDeckUpdate(clip);
+      notify('Pasted color grade', 'success');
+    });
+
+    document.getElementById('veDeckResetAllBtn')?.addEventListener('click', () => {
+      const clip = ensureEditableColorClip();
+      if (!clip || !cg) return;
+      clip.color = cg.createDefaultGrading();
+      timeline.pushHistory();
+      applyDeckUpdate(clip);
+      notify('Reset clip color grade', 'info');
+    });
+  }
+
+  function syncColorDeckFromClip(clip) {
+    const label = document.getElementById('veDeckClipLabel');
+    const col = clip?.color && cg ? { ...cg.createDefaultGrading(), ...clip.color } : (cg ? cg.createDefaultGrading() : null);
+    if (label) label.textContent = clip ? `${clip.name} (${clip.type.toUpperCase()})` : 'No clip selected';
+    if (!col) return;
+
+    ['lift', 'gamma', 'gain', 'offset'].forEach((wheel) => {
+      const w = col[wheel] || { r: 0, g: 0, b: 0, luma: 0 };
+      const puck = document.getElementById(`veWheelPuck_${wheel}`);
+      const lumaSlider = document.getElementById(`veWheelLuma_${wheel}`);
+      const valsEl = document.getElementById(`veWheelVals_${wheel}`);
+
+      if (puck) {
+        const mean = ((w.r || 0) + (w.g || 0) + (w.b || 0)) / 3;
+        const r0 = (w.r || 0) - mean;
+        const g0 = (w.g || 0) - mean;
+        const b0 = (w.b || 0) - mean;
+        let dx = (g0 - b0) / (2 * 0.8660254 * 0.4);
+        let dy = -r0 / 0.4;
+        const mag = Math.hypot(dx, dy);
+        if (mag > 1) { dx /= mag; dy /= mag; }
+        puck.style.left = `${(50 + dx * 42).toFixed(1)}%`;
+        puck.style.top = `${(50 + dy * 42).toFixed(1)}%`;
+      }
+      if (lumaSlider) lumaSlider.value = w.luma || 0;
+      if (valsEl) {
+        valsEl.innerHTML = `<span>R <b>${(w.r || 0).toFixed(2)}</b></span><span>G <b>${(w.g || 0).toFixed(2)}</b></span><span>B <b>${(w.b || 0).toFixed(2)}</b></span><span>Y <b>${(w.luma || 0).toFixed(2)}</b></span>`;
+      }
+    });
+
+    document.querySelectorAll('.ve-deck-primary-slider').forEach((s) => {
+      const val = col[s.dataset.key] ?? (s.dataset.key === 'pivot' ? 0.5 : 0);
+      s.value = val;
+      if (s.nextElementSibling) s.nextElementSibling.textContent = String(val);
+    });
+  }
+
+  function renderColorFilmstrip() {
+    const strip = document.getElementById('veColorFilmstrip');
+    const project = timeline.getProject();
+    if (!strip || !project) return;
+
+    const visualClips = [];
+    project.tracks.forEach((tr) => {
+      if (tr.type === 'audio') return;
+      tr.clips.forEach((c) => visualClips.push(c));
+    });
+    visualClips.sort((a, b) => a.start - b.start);
+
+    if (visualClips.length === 0) {
+      strip.innerHTML = `<span class="text-[10px] opacity-55 px-1">Add video or image clips to the timeline to grade them individually.</span>`;
+      return;
+    }
+
+    const selId = timeline.getSelectedClip()?.id;
+    strip.innerHTML = visualClips.map((c, idx) => {
+      const asset = (project.mediaLibrary || []).find(m => m.id === c.mediaId);
+      const thumb = asset?.thumbnailUrl || generateFallbackThumbnail(c.type, c.name);
+      return `
+        <button type="button" class="ve-filmstrip-item ${c.id === selId ? 'selected' : ''}" data-clip-id="${escHtml(c.id)}" data-start="${c.start}" title="${escHtml(c.name)}">
+          <img src="${escHtml(thumb)}" alt="" />
+          <span class="ve-filmstrip-tag">#${idx + 1} ${escHtml(c.name.slice(0, 12))}</span>
+        </button>
+      `;
+    }).join('');
+
+    strip.querySelectorAll('.ve-filmstrip-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        timeline.selectClip(btn.dataset.clipId);
+        playback.seek(Number(btn.dataset.start) + 0.01);
+      });
+    });
+  }
+
   function updateScopesCanvas(sourceCanvas) {
     const scopeCanvas = document.getElementById('veScopesCanvas');
     if (!scopeCanvas || !sourceCanvas || !cg) return;
@@ -2518,7 +3224,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     const drawCurve = () => {
       ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = '#0d060a';
+      ctx.fillStyle = '#0c0c0c';
       ctx.fillRect(0, 0, w, h);
       ctx.strokeStyle = 'rgba(255,255,255,0.1)';
       ctx.beginPath();
@@ -2526,7 +3232,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       ctx.stroke();
 
       const lut = cg.buildCurveLut(pts);
-      const colors = { master: '#ffffff', r: '#fb7185', g: '#4ade80', b: '#38bdf8' };
+      const colors = { master: '#ffffff', r: '#ef4444', g: '#22c55e', b: '#38bdf8' };
       ctx.strokeStyle = colors[activeCurveChannel] || '#fff';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -2590,24 +3296,24 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       <div class="ve-section-card space-y-2">
         <div class="ve-group-title"><span>Create Mask</span></div>
         <div class="grid grid-cols-2 gap-1.5">
-          <button type="button" class="ve-btn-sm justify-center ve-add-mask" data-shape="rectangle">▭ Rectangle</button>
-          <button type="button" class="ve-btn-sm justify-center ve-add-mask" data-shape="ellipse">◯ Ellipse</button>
-          <button type="button" class="ve-btn-sm justify-center ve-add-mask" data-shape="polygon">⬠ Polygon</button>
-          <button type="button" class="ve-btn-sm justify-center ve-add-mask" data-shape="bezier">✒ Bezier Pen</button>
+          <button type="button" class="ve-btn-sm justify-center ve-add-mask" data-shape="rectangle">Rectangle</button>
+          <button type="button" class="ve-btn-sm justify-center ve-add-mask" data-shape="ellipse">Ellipse</button>
+          <button type="button" class="ve-btn-sm justify-center ve-add-mask" data-shape="polygon">Polygon</button>
+          <button type="button" class="ve-btn-sm justify-center ve-add-mask" data-shape="bezier">Bezier Pen</button>
         </div>
-        <button type="button" class="ve-btn-sm w-full justify-center ${activeTool === 'mask' ? 'active' : ''}" id="veBtnToggleMaskPenMode">✒ Toggle Interactive Monitor Editing</button>
+        <button type="button" class="ve-btn-sm w-full justify-center ${activeTool === 'mask' ? 'active' : ''}" id="veBtnToggleMaskPenMode">${ico('pen', 11)}<span>Toggle Interactive Monitor Editing</span></button>
       </div>
 
       ${activeMask ? `
         <div class="ve-section-card space-y-1.5">
-          <div class="ve-group-title"><span>Mask: ${escHtml(activeMask.name)}</span><button type="button" class="text-rose-300 text-[10px]" id="veBtnDelMask">Delete</button></div>
+          <div class="ve-group-title"><span>Mask: ${escHtml(activeMask.name)}</span><button type="button" class="text-rose-400 text-[10px]" id="veBtnDelMask">Delete</button></div>
           <select id="veMaskSelector" class="ve-select-sm w-full mb-1">
             ${clip.masks.map(m => `<option value="${escHtml(m.id)}" ${m.id === activeMask.id ? 'selected' : ''}>${escHtml(m.name)} (${escHtml(m.shape)})</option>`).join('')}
           </select>
           <label class="flex items-center gap-2 text-[11px]"><input type="checkbox" id="veMaskInvert" ${activeMask.inverted ? 'checked' : ''} /> Inverted Mask</label>
-          <div class="ve-control-row"><label>Feather (px)</label><input type="range" id="veMaskFeather" min="0" max="100" value="${activeMask.feather || 0}" /><span>${activeMask.feather || 0}</span>${kfBtnHtml(clip, 'maskFeather', t)}</div>
-          <div class="ve-control-row"><label>Opacity</label><input type="range" id="veMaskOpacity" min="0" max="1" step="0.02" value="${activeMask.opacity ?? 1}" /><span>${Math.round((activeMask.opacity ?? 1) * 100)}%</span>${kfBtnHtml(clip, 'maskOpacity', t)}</div>
-          <div class="ve-control-row"><label>Expansion</label><input type="range" id="veMaskExpand" min="-100" max="100" value="${activeMask.expansion || 0}" /><span>${activeMask.expansion || 0}</span></div>
+          <div class="ve-control-row"><label>Feather (px)</label><input type="range" id="veMaskFeather" min="0" max="100" value="${activeMask.feather || 0}" /><span class="ve-num-readout">${activeMask.feather || 0}</span>${kfBtnHtml(clip, 'maskFeather', t)}</div>
+          <div class="ve-control-row"><label>Opacity</label><input type="range" id="veMaskOpacity" min="0" max="1" step="0.02" value="${activeMask.opacity ?? 1}" /><span class="ve-num-readout">${Math.round((activeMask.opacity ?? 1) * 100)}%</span>${kfBtnHtml(clip, 'maskOpacity', t)}</div>
+          <div class="ve-control-row"><label>Expansion</label><input type="range" id="veMaskExpand" min="-100" max="100" value="${activeMask.expansion || 0}" /><span class="ve-num-readout">${activeMask.expansion || 0}</span></div>
           <div class="ve-control-row"><label>Attach Track</label>
             <select id="veMaskTrackSelect" class="ve-select-sm flex-1">
               <option value="">None</option>
@@ -2664,20 +3370,20 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         <div class="text-[10px] opacity-70">Drag target box on Program Monitor, then Track Forward or Backward.</div>
         <div class="ve-control-row"><label>Mode</label><select id="veTrackMode" class="ve-select-sm flex-1"><option value="region">Region Match</option><option value="point">Point Tracker</option></select></div>
         <div class="flex gap-1.5">
-          <button type="button" class="ve-btn-sm flex-1 justify-center" id="veBtnTrackBwd">◀ Backward</button>
-          <button type="button" class="action-btn action-btn-primary flex-1 py-1 text-xs" id="veBtnTrackFwd">Forward ▶</button>
+          <button type="button" class="ve-btn-sm flex-1 justify-center" id="veBtnTrackBwd">${ico('stepBack', 11)}<span>Backward</span></button>
+          <button type="button" class="ve-btn-primary flex-1 justify-center" id="veBtnTrackFwd"><span>Forward</span>${ico('stepFwd', 11)}</button>
         </div>
         <div id="veTrackProgBox" class="hidden text-[10px]">
-          <div class="flex justify-between"><span id="veTrackStage">Tracking...</span><button type="button" id="veTrackCancelBtn" class="text-rose-300">Cancel</button></div>
+          <div class="flex justify-between"><span id="veTrackStage">Tracking...</span><button type="button" id="veTrackCancelBtn" class="text-rose-400">Cancel</button></div>
           <div class="ve-progress-track"><div class="ve-progress-fill" id="veTrackProgBar"></div></div>
         </div>
       </div>
 
       <div class="ve-section-card space-y-1.5">
-        <div class="ve-group-title"><span>Track Data & Attachments</span></div>
+        <div class="ve-group-title"><span>Track Data &amp; Attachments</span></div>
         ${trk ? `
           <div class="text-[11px]">Tracked Points: <b>${trk.points.length}</b> • Confidence: <b>${avgConf}%</b></div>
-          <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnTrackManualFix">📍 Manual Correction at Playhead</button>
+          <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnTrackManualFix">Manual Correction at Playhead</button>
           <div class="ve-control-row"><label>Attach Clip</label>
             <select id="veTrackAttachTarget" class="ve-select-sm flex-1">
               <option value="">Select Text/Image Overlay...</option>
@@ -2745,9 +3451,9 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     body.innerHTML = `
       <div class="ve-section-card space-y-2">
         <div class="ve-group-title"><span>Video Stabilization</span></div>
-        <button type="button" class="action-btn action-btn-primary w-full py-1.5 text-xs" id="veBtnAnalyzeStab">⚙ Analyze Footage</button>
+        <button type="button" class="ve-btn-primary w-full justify-center py-1 text-xs" id="veBtnAnalyzeStab">Analyze Footage</button>
         <div id="veStabProgBox" class="hidden text-[10px]">
-          <div class="flex justify-between"><span id="veStabStage">Analyzing...</span><button type="button" id="veStabCancelBtn" class="text-rose-300">Cancel</button></div>
+          <div class="flex justify-between"><span id="veStabStage">Analyzing...</span><button type="button" id="veStabCancelBtn" class="text-rose-400">Cancel</button></div>
           <div class="ve-progress-track"><div class="ve-progress-fill" id="veStabProgBar"></div></div>
         </div>
         ${stab.analyzed ? `
@@ -2756,10 +3462,10 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
             RMS Shake: ${stab.rmsShakePercent}% • Confidence: ${Math.round((stab.avgConfidence || 0) * 100)}%
           </div>
           <label class="flex items-center gap-2 text-[11px]"><input type="checkbox" id="veStabEnable" ${stab.enabled ? 'checked' : ''} /> Enable Stabilization</label>
-          <div class="ve-control-row"><label>Strength %</label><input type="range" id="veStabStrength" min="0" max="100" value="${stab.strength ?? 75}" /><span>${stab.strength ?? 75}%</span></div>
-          <div class="ve-control-row"><label>Crop Scale %</label><input type="range" id="veStabCrop" min="0" max="35" value="${stab.cropAmount ?? 6}" /><span>${stab.cropAmount ?? 6}%</span></div>
+          <div class="ve-control-row"><label>Strength %</label><input type="range" id="veStabStrength" min="0" max="100" value="${stab.strength ?? 75}" /><span class="ve-num-readout">${stab.strength ?? 75}%</span></div>
+          <div class="ve-control-row"><label>Crop Scale %</label><input type="range" id="veStabCrop" min="0" max="35" value="${stab.cropAmount ?? 6}" /><span class="ve-num-readout">${stab.cropAmount ?? 6}%</span></div>
           <button type="button" class="ve-btn-sm w-full justify-center" id="veBtnStabReset">Reset Stabilization</button>
-        ` : `<div class="text-[10px] opacity-60">Runs multi-grid block matching & trajectory smoothing locally.</div>`}
+        ` : `<div class="text-[10px] opacity-60">Runs multi-grid block matching &amp; trajectory smoothing locally.</div>`}
       </div>
     `;
 
@@ -2793,9 +3499,9 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     const t = playback.getCurrentTime();
     body.innerHTML = `
       <div class="ve-section-card space-y-2">
-        <div class="ve-group-title"><span>Audio Level & Panning</span>${kfBtnHtml(clip, 'volume', t)}</div>
-        <div class="ve-control-row"><label>Volume</label><input type="range" id="veAudVol" min="0" max="2" step="0.05" value="${clip.volume ?? 1}" /><span>${Math.round((clip.volume ?? 1) * 100)}%</span></div>
-        <div class="ve-control-row"><label>Pan (L / R)</label><input type="range" id="veAudPan" min="-1" max="1" step="0.05" value="${clip.pan || 0}" /><span>${Math.round((clip.pan || 0) * 100)}</span></div>
+        <div class="ve-group-title"><span>Audio Level &amp; Panning</span>${kfBtnHtml(clip, 'volume', t)}</div>
+        <div class="ve-control-row"><label>Volume</label><input type="range" id="veAudVol" min="0" max="2" step="0.05" value="${clip.volume ?? 1}" /><span class="ve-num-readout">${Math.round((clip.volume ?? 1) * 100)}%</span></div>
+        <div class="ve-control-row"><label>Pan (L / R)</label><input type="range" id="veAudPan" min="-1" max="1" step="0.05" value="${clip.pan || 0}" /><span class="ve-num-readout">${Math.round((clip.pan || 0) * 100)}</span></div>
         <div class="ve-control-row"><label>Fade In (s)</label><input type="number" id="veAudFadeIn" min="0" max="10" step="0.1" value="${clip.fadeIn || 0}" /></div>
         <div class="ve-control-row"><label>Fade Out (s)</label><input type="number" id="veAudFadeOut" min="0" max="10" step="0.1" value="${clip.fadeOut || 0}" /></div>
       </div>
@@ -2808,10 +3514,15 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   }
 
   // ========================================================================
-  // MULTI-TRACK TIMELINE UI, DRAG ACROSS TRACKS, GROUP/LINK, KEYFRAME DIAMONDS
+  // MULTI-TRACK TIMELINE UI, TOOL STRIP, DRAG ACROSS TRACKS & STEREO VU METER
   // ========================================================================
   function setupTimeline() {
     document.getElementById('veToolSelectBtn')?.addEventListener('click', () => setActiveTool('select'));
+    document.querySelectorAll('#veToolPalette .ve-palette-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setActiveTool(btn.dataset.tool));
+    });
+    document.getElementById('veBtnTimelineFit')?.addEventListener('click', fitTimelineToView);
+
     document.getElementById('veBtnTimelineSplit')?.addEventListener('click', splitSelectedClipAtPlayhead);
     document.getElementById('veBtnTimelineCopy')?.addEventListener('click', () => {
       const n = timeline.copySelectedClips();
@@ -2856,12 +3567,42 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       renderTimelineUI();
     });
 
+    const scrollable = document.getElementById('veTracksScrollable');
+    scrollable?.addEventListener('pointerdown', (e) => {
+      if (activeTool === 'zoom') {
+        const factor = e.altKey ? 0.75 : 1.35;
+        timelineZoom = Math.max(0.25, Math.min(4.0, timelineZoom * factor));
+        const zs = document.getElementById('veZoomSlider');
+        if (zs) zs.value = String(timelineZoom);
+        renderTimelineUI();
+      } else if (activeTool === 'hand') {
+        const startX = e.clientX, startScroll = scrollable.scrollLeft;
+        const onMove = (ev) => { scrollable.scrollLeft = startScroll - (ev.clientX - startX); };
+        const onUp = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      }
+    });
+
     const ruler = document.getElementById('veTimelineRuler');
     const ph = document.getElementById('vePlayhead');
     if (ruler) ruler.addEventListener('pointerdown', (e) => { isDraggingPlayhead = true; seekToRulerPosition(e); });
     if (ph) ph.addEventListener('pointerdown', (e) => { e.stopPropagation(); isDraggingPlayhead = true; });
     window.addEventListener('pointermove', (e) => { if (isDraggingPlayhead) seekToRulerPosition(e); });
     window.addEventListener('pointerup', () => { isDraggingPlayhead = false; });
+  }
+
+  function fitTimelineToView() {
+    const scrollable = document.getElementById('veTracksScrollable');
+    const project = timeline.getProject();
+    if (!scrollable || !project) return;
+    const dur = Math.max(5, project.duration || 15);
+    const availW = Math.max(320, scrollable.clientWidth - 28);
+    timelineZoom = Math.max(0.25, Math.min(4.0, availW / (dur * 40)));
+    const zs = document.getElementById('veZoomSlider');
+    if (zs) zs.value = String(timelineZoom);
+    scrollable.scrollLeft = 0;
+    renderTimelineUI();
   }
 
   function seekToRulerPosition(e) {
@@ -2881,6 +3622,21 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   function duplicateSelectedClip() { const s = timeline.getSelectedClip(); if (s) timeline.duplicateClip(s.id); }
   function deleteSelectedClip() { timeline.getSelectedClips().forEach(c => timeline.removeClip(c.id)); }
   function rippleDeleteSelectedClip() { const s = timeline.getSelectedClip(); if (s) timeline.rippleDeleteClip(s.id); }
+
+  function hasActiveFxOnClip(clip) {
+    if (!clip) return false;
+    if (clip.filterPreset && clip.filterPreset !== 'none') return true;
+    if (clip.masks?.length || clip.tracking || clip.stabilization?.enabled) return true;
+    const c = clip.color;
+    if (!c) return false;
+    return !!(
+      c.exposure || c.contrast || c.saturation || c.temperature || c.tint || c.lutId ||
+      c.lift?.r || c.lift?.g || c.lift?.b || c.lift?.luma ||
+      c.gamma?.r || c.gamma?.g || c.gamma?.b || c.gamma?.luma ||
+      c.gain?.r || c.gain?.g || c.gain?.b || c.gain?.luma ||
+      c.offset?.r || c.offset?.g || c.offset?.b || c.offset?.luma
+    );
+  }
 
   function renderTimelineUI() {
     const headersList = document.getElementById('veTrackHeadersList');
@@ -2908,21 +3664,29 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     headersList.innerHTML = '';
     lanesContainer.innerHTML = '';
     const selectedIds = timeline.getSelectedClipIds ? timeline.getSelectedClipIds() : new Set([timeline.getSelectedClip()?.id].filter(Boolean));
+    const mediaMap = new Map((project.mediaLibrary || []).map(m => [m.id, m]));
 
-    project.tracks.forEach((track) => {
-      const thHeight = track.height || 48;
+    project.tracks.forEach((track, idx) => {
+      const thHeight = track.height || 46;
+      const trackGroup = track.type === 'audio' ? 'audio'
+        : (track.type === 'text' || track.type === 'adjustment' || track.type === 'effects') ? 'overlay'
+        : 'video';
+      const nextTrack = project.tracks[idx + 1];
+      const isStackBoundary = track.type !== 'audio' && nextTrack?.type === 'audio';
+
       const header = document.createElement('div');
-      header.className = 've-track-header';
+      header.className = `ve-track-header${isStackBoundary ? ' ve-stack-divider' : ''}`;
+      header.dataset.trackGroup = trackGroup;
       header.style.height = `${thHeight}px`;
       header.innerHTML = `
         <span class="ve-track-name" title="Double-click to rename">${escHtml(track.name)}</span>
         <div class="ve-track-controls">
-          <button type="button" class="ve-track-icon-btn btn-h" title="Toggle Track Height">↕</button>
-          ${track.type !== 'audio' ? `<button type="button" class="ve-track-icon-btn btn-v ${!track.visible ? 'active' : ''}" title="Visibility">👁</button>` : ''}
-          <button type="button" class="ve-track-icon-btn btn-m ${track.muted ? 'active' : ''}" title="Mute">🔇</button>
-          <button type="button" class="ve-track-icon-btn solo btn-s ${track.solo ? 'active' : ''}" title="Solo">S</button>
-          <button type="button" class="ve-track-icon-btn btn-l ${track.locked ? 'active' : ''}" title="Lock">🔒</button>
-          <button type="button" class="ve-track-icon-btn btn-rm" title="Remove Track">✕</button>
+          <button type="button" class="ve-track-icon-btn btn-h" title="Toggle Track Height">H</button>
+          ${track.type !== 'audio' ? `<button type="button" class="ve-track-icon-btn btn-v ${!track.visible ? 'active' : ''}" title="Toggle Visibility">${ico('eye', 10)}</button>` : ''}
+          <button type="button" class="ve-track-icon-btn mute btn-m ${track.muted ? 'active' : ''}" title="Mute Track">${ico('mute', 10)}</button>
+          <button type="button" class="ve-track-icon-btn solo btn-s ${track.solo ? 'active' : ''}" title="Solo Track">S</button>
+          <button type="button" class="ve-track-icon-btn btn-l ${track.locked ? 'active' : ''}" title="Lock Track">${ico('lock', 10)}</button>
+          <button type="button" class="ve-track-icon-btn btn-rm" title="Remove Track">${ico('close', 10)}</button>
         </div>
       `;
 
@@ -2941,7 +3705,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       headersList.appendChild(header);
 
       const lane = document.createElement('div');
-      lane.className = 've-track-lane';
+      lane.className = `ve-track-lane${isStackBoundary ? ' ve-stack-divider' : ''}`;
       lane.dataset.trackId = track.id;
       lane.style.height = `${thHeight}px`;
 
@@ -2977,11 +3741,20 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         clipEl.style.left = `${leftPx}px`;
         clipEl.style.width = `${widthPx}px`;
 
-        const badgeStr = `${clip.groupId ? '🔗' : ''}${clip.linkedClipId ? '⛓' : ''}`;
+        const asset = mediaMap.get(clip.mediaId);
+        const showThumb = (clip.type === 'video' || clip.type === 'image') && widthPx >= 64 && asset?.thumbnailUrl;
+        const hasFx = hasActiveFxOnClip(clip);
+        const linkGlyph = (clip.groupId || clip.linkedClipId) ? ico('link', 9) : '';
+
         clipEl.innerHTML = `
           <div class="ve-clip-trim-left"></div>
-          <span class="truncate z-10 pointer-events-none">${badgeStr ? badgeStr + ' ' : ''}${escHtml(clip.name)}</span>
-          <span class="text-[9px] opacity-60 z-10 pointer-events-none">${clip.duration.toFixed(1)}s</span>
+          ${showThumb ? `<img class="ve-clip-thumb-strip" src="${escHtml(asset.thumbnailUrl)}" alt="" />` : ''}
+          <div class="ve-clip-label-row" style="${showThumb ? 'padding-left:42px;' : ''}">
+            ${hasFx ? '<span class="ve-clip-fx-badge">fx</span>' : ''}
+            ${linkGlyph}
+            <span class="truncate">${escHtml(clip.name)}</span>
+          </div>
+          <span class="text-[9px] opacity-65 z-10 pointer-events-none">${clip.duration.toFixed(1)}s</span>
           <div class="ve-clip-trim-right"></div>
         `;
 
@@ -3014,6 +3787,19 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         clipEl.addEventListener('pointerdown', (e) => {
           if (e.target.classList.contains('ve-clip-trim-left') || e.target.classList.contains('ve-clip-trim-right')) return;
           e.stopPropagation();
+
+          if (activeTool === 'razor') {
+            const scrollable = document.getElementById('veTracksScrollable');
+            if (scrollable) {
+              const rect = scrollable.getBoundingClientRect();
+              const splitTime = Math.max(0, (e.clientX - rect.left + scrollable.scrollLeft) / pxPerSec);
+              if (timeline.splitClipAtTime(clip.id, splitTime)) {
+                notify(`Split clip at ${splitTime.toFixed(2)}s`, 'info');
+              }
+            }
+            return;
+          }
+
           if (e.shiftKey || e.ctrlKey || e.metaKey) {
             const next = Array.from(selectedIds);
             if (selectedIds.has(clip.id)) next.splice(next.indexOf(clip.id), 1);
@@ -3034,6 +3820,28 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     });
 
     updatePlayheadUI(playback.getCurrentTime());
+  }
+
+  function startVuMeterLoop() {
+    if (vuRafId) cancelAnimationFrame(vuRafId);
+    const tick = () => {
+      const barL = document.getElementById('veVuBarL');
+      const barR = document.getElementById('veVuBarR');
+      const peakEl = document.getElementById('veVuPeakLabel');
+      if (barL && barR && audio?.getMasterLevels) {
+        const lvl = audio.getMasterLevels();
+        const normL = Math.max(0, Math.min(1, lvl.normL || 0));
+        const normR = Math.max(0, Math.min(1, lvl.normR || 0));
+        barL.style.height = `${(normL * 100).toFixed(1)}%`;
+        barR.style.height = `${(normR * 100).toFixed(1)}%`;
+        if (peakEl) {
+          const maxDb = Math.max(lvl.leftDb ?? -60, lvl.rightDb ?? -60);
+          peakEl.textContent = maxDb <= -58 ? '-inf' : `${Math.round(maxDb)}dB`;
+        }
+      }
+      vuRafId = requestAnimationFrame(tick);
+    };
+    vuRafId = requestAnimationFrame(tick);
   }
 
   function renderAudioWaveform(canvas, mediaId) {

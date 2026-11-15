@@ -122,10 +122,10 @@ test('MDY Video Editor Pro — Complete Test Suite', async (t) => {
     assert.equal(proj16_9.width, 1920);
     assert.equal(proj16_9.height, 1080);
     assert.equal(proj16_9.aspectRatio, '16:9');
-    assert.equal(proj16_9.tracks.length, 8);
+    assert.equal(proj16_9.tracks.length, 10);
 
     const trackIds = proj16_9.tracks.map(t => t.id);
-    assert.deepEqual(trackIds, ['track_adj1', 'track_t1', 'track_v3', 'track_v2', 'track_v1', 'track_a1', 'track_a2', 'track_a3']);
+    assert.deepEqual(trackIds, ['track_adj1', 'track_t1', 'track_v4', 'track_v3', 'track_v2', 'track_v1', 'track_a1', 'track_a2', 'track_a3', 'track_a4']);
 
     const proj9_16 = timeline.createDefaultProject('Test 9:16 Reels', '9:16');
     assert.equal(proj9_16.width, 1080);
@@ -333,7 +333,7 @@ test('MDY Video Editor Pro — Complete Test Suite', async (t) => {
     assert.equal(parsed.name, 'Serial Test Project');
     assert.equal(parsed.aspectRatio, '16:9');
     assert.ok(parsed.tracks.length >= 5, 'Should contain multi-layer tracks');
-    assert.equal(parsed.tracks.length, 8);
+    assert.equal(parsed.tracks.length, 10);
 
     // Invalid JSON handling
     assert.equal(storage.parseProjectJson('not json'), null);
@@ -438,9 +438,9 @@ test('MDY Video Editor Pro — Complete Test Suite', async (t) => {
     const p = timeline.createDefaultProject('NLE Pro Test', '16:9');
     timeline.setProject(p);
 
-    const v4 = timeline.addTrack('video', 'Overlay V4');
-    assert.ok(v4 && v4.name === 'Overlay V4');
-    assert.equal(p.tracks.length, 9);
+    const v4 = timeline.addTrack('video', 'Overlay V5');
+    assert.ok(v4 && v4.name === 'Overlay V5');
+    assert.equal(p.tracks.length, 11);
 
     assert.equal(timeline.renameTrack(v4.id, 'B-Roll V4'), true);
     assert.equal(v4.name, 'B-Roll V4');
@@ -820,6 +820,79 @@ test('MDY Video Editor Pro — Complete Test Suite', async (t) => {
       () => exporter.exportVideo(timeline.createDefaultProject('DV', '16:9'), { codec: 'dolby-vision' }),
       /Dolby Vision.*not supported/i
     );
+  });
+
+  // ========================================================
+  // 21. MDY VIDEO STUDIO — PREMIERE x RESOLVE NLE ARCHITECTURE
+  // ========================================================
+  await t.test('21. MDY Video Studio routing, neutral dark studio chrome, Resolve Color Wheels & Mobile NLE layout', () => {
+    const cg = require('../public/js/video-editor/engine/color-grading-engine');
+    const pb = require('../public/js/video-editor/engine/playback-engine');
+
+    const rootDir = path.resolve(__dirname, '..');
+    const routerJs = fs.readFileSync(path.join(rootDir, 'public/js/router.js'), 'utf8');
+    const coreJs = fs.readFileSync(path.join(rootDir, 'public/js/studio-core.js'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(rootDir, 'public/index.html'), 'utf8');
+    const cssText = fs.readFileSync(path.join(rootDir, 'public/css/video-editor.css'), 'utf8');
+    const wsJs = fs.readFileSync(path.join(rootDir, 'public/js/video-editor/components/editor-workspace.js'), 'utf8');
+
+    // Dedicated /video/videostudio route & full-viewport immersion toggle
+    assert.ok(routerJs.includes('/video/videostudio'), 'router.js must define /video/videostudio route');
+    assert.ok(routerJs.includes('ve-studio-active'), 'router.js must toggle ve-studio-active class');
+    assert.ok(coreJs.includes('ve-studio-active'), 'studio-core.js must sync ve-studio-active class');
+    assert.ok(indexHtml.includes('/video/videostudio'), 'index.html entry navigation must point to /video/videostudio');
+
+    // Neutral flat dark NLE CSS without pink accents or glass blur
+    assert.equal(cssText.includes('#ff7248'), false, 'Studio CSS must not contain pink/orange #ff7248 accent');
+    assert.ok(cssText.includes('body.ve-studio-active'), 'Studio CSS must style full-viewport body.ve-studio-active');
+    assert.ok(cssText.includes('.ve-color-deck'), 'Studio CSS must define .ve-color-deck');
+    assert.ok(cssText.includes('.ve-wheel-pad'), 'Studio CSS must define .ve-wheel-pad chromatic color wheels');
+    assert.ok(cssText.includes('.ve-tool-palette'), 'Studio CSS must define .ve-tool-palette left tool strip');
+    assert.ok(cssText.includes('.ve-vu-meter-pane'), 'Studio CSS must define .ve-vu-meter-pane stereo VU meter');
+    assert.ok(cssText.includes('@media (max-width: 900px)'), 'Studio CSS must define responsive <=900px Mobile NLE workspace');
+
+    // Workspace JS chrome & handlers
+    assert.equal(wsJs.includes('#ff7248'), false, 'Workspace JS must not contain #ff7248 accent');
+    assert.equal(/[\u{1F300}-\u{1FAFF}]/u.test(wsJs), false, 'Workspace UI must use crisp SVG icons, zero emojis');
+    [
+      'veWorkspaceSwitcher',
+      'veColorDeck',
+      'veWheelPad_${wheel}',
+      'veWheelPuck_${wheel}',
+      'veWheelLuma_${wheel}',
+      'veWheelVals_${wheel}',
+      "'lift', 'gamma', 'gain', 'offset'",
+      'veColorFilmstrip',
+      'veToolPalette',
+      'veVuMeterPane',
+      'veVuBarL',
+      'veVuBarR',
+      'veMobileDrawerBar',
+      'veShuttleBadge',
+      'setupColorWheelsDeck',
+      'syncColorDeckFromClip',
+      'renderColorFilmstrip',
+      'fitTimelineToView',
+      'startVuMeterLoop',
+      'applyShuttleStep',
+    ].forEach((sym) => {
+      assert.ok(wsJs.includes(sym), `Workspace must implement ${sym}`);
+    });
+
+    // Engine upgrades: Offset wheel + Contrast Pivot, Stereo Master VU, Shuttle/Loop/PreviewScale
+    const defGrade = cg.createDefaultGrading();
+    assert.ok(defGrade.offset && typeof defGrade.offset.r === 'number', 'Color grading must expose offset wheel');
+    assert.equal(defGrade.pivot, 0.5, 'Color grading must expose contrast pivot default 0.5');
+
+    const levels = audio.getMasterLevels();
+    assert.ok(levels && typeof levels.leftDb === 'number' && typeof levels.rightDb === 'number', 'Audio engine must return stereo dB levels');
+    assert.ok(typeof levels.normL === 'number' && typeof levels.normR === 'number', 'Audio engine must return normalized L/R meter levels');
+
+    assert.equal(typeof pb.setDirection, 'function', 'Playback engine must expose setDirection');
+    assert.equal(typeof pb.setPlaybackRate, 'function', 'Playback engine must expose setPlaybackRate');
+    assert.equal(typeof pb.setLooping, 'function', 'Playback engine must expose setLooping');
+    assert.equal(typeof pb.setPreviewResolution, 'function', 'Playback engine must expose setPreviewResolution');
+    assert.equal(typeof pb.setRenderOptions, 'function', 'Playback engine must expose setRenderOptions');
   });
 
 });
