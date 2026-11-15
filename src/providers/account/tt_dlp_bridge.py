@@ -2088,7 +2088,7 @@ def run_download_pack(config_path: Path) -> dict:
 
         if classified_type == "VIDEO":
             video_urls = list(post.get("videoUrls") or [])
-            dest_base = media_dir / f"{prefix}.mp4"
+            dest_base = media_dir / f"{post_id}.mp4"
 
             ok, final_path, fsize, err_msg, retries = download_video_stream_with_fallbacks(
                 worker_client,
@@ -2107,12 +2107,12 @@ def run_download_pack(config_path: Path) -> dict:
                 })
 
             if ok and final_path:
-                arcname = f"{prefix}{final_path.suffix}"
+                arcname = f"TikTok_Account_Pack/Videos/{post_id}{final_path.suffix}"
                 return {
                     "idx": seq_idx,
                     "postId": post_id,
                     "postUrl": post_url,
-                    "postType": classified_type,
+                    "postType": "VIDEO",
                     "mediaCount": 1,
                     "downloadStatus": "SUCCESS",
                     "retryCount": total_retries,
@@ -2126,7 +2126,7 @@ def run_download_pack(config_path: Path) -> dict:
                 "idx": seq_idx,
                 "postId": post_id,
                 "postUrl": post_url,
-                "postType": classified_type,
+                "postType": "VIDEO",
                 "mediaCount": 0,
                 "downloadStatus": "FAILED_AFTER_RETRIES",
                 "retryCount": total_retries,
@@ -2137,8 +2137,7 @@ def run_download_pack(config_path: Path) -> dict:
                 "failed": 1,
             }
 
-        # Photo / Slideshow / Carousel post -> Flat root naming: 002-01.jpg, 002-02.jpg
-        # Live Photo companion motion video -> 002-01-live.mp4
+        # Photo post -> Distinguish Single Photo vs Photo Slideshow
         image_groups = [list(g) for g in (post.get("imageUrls") or []) if g]
         live_groups = [list(g) for g in (post.get("livePhotoUrls") or []) if g]
         expected_count = max(len(image_groups), int(post.get("imageCount") or 1), 1)
@@ -2158,10 +2157,13 @@ def run_download_pack(config_path: Path) -> dict:
         saved_files = []
         failed_slides = 0
         total_slides = max(len(image_groups), 1)
+        is_single_photo = total_slides <= 1
+        classified_type = "SINGLE PHOTO" if is_single_photo else "SLIDESHOW"
         slide_err = ""
+
         for slide_idx in range(1, total_slides + 1):
             urls = image_groups[slide_idx - 1] if slide_idx <= len(image_groups) else []
-            slide_dest = media_dir / f"{prefix}-{slide_idx:02d}.jpg"
+            slide_dest = media_dir / (f"{post_id}.jpg" if is_single_photo else f"{post_id}_{slide_idx:02d}.jpg")
             ok, final_path, fsize, s_err, retries = download_photo_slide_with_fallbacks(
                 worker_client,
                 urls,
@@ -2173,7 +2175,10 @@ def run_download_pack(config_path: Path) -> dict:
             )
             total_retries += retries
             if ok and final_path:
-                arcname = f"{prefix}-{slide_idx:02d}{final_path.suffix}"
+                if is_single_photo:
+                    arcname = f"TikTok_Account_Pack/Photos/{post_id}{final_path.suffix}"
+                else:
+                    arcname = f"TikTok_Account_Pack/Slideshows/{post_id}/{slide_idx:02d}{final_path.suffix}"
                 saved_files.append((arcname, final_path, fsize))
             else:
                 failed_slides += 1
@@ -2183,7 +2188,7 @@ def run_download_pack(config_path: Path) -> dict:
             # Companion Live Photo motion video if available
             live_urls = live_groups[slide_idx - 1] if slide_idx <= len(live_groups) else []
             if live_urls:
-                live_dest = media_dir / f"{prefix}-{slide_idx:02d}-live.mp4"
+                live_dest = media_dir / (f"{post_id}-live.mp4" if is_single_photo else f"{post_id}_{slide_idx:02d}-live.mp4")
                 ok_l, final_l, fsize_l, _, retries_l = download_live_motion_with_fallbacks(
                     worker_client,
                     live_urls,
@@ -2195,7 +2200,10 @@ def run_download_pack(config_path: Path) -> dict:
                 )
                 total_retries += retries_l
                 if ok_l and final_l:
-                    arcname_l = f"{prefix}-{slide_idx:02d}-live{final_l.suffix}"
+                    if is_single_photo:
+                        arcname_l = f"TikTok_Account_Pack/Photos/{post_id}-live{final_l.suffix}"
+                    else:
+                        arcname_l = f"TikTok_Account_Pack/Slideshows/{post_id}/{slide_idx:02d}-live{final_l.suffix}"
                     saved_files.append((arcname_l, final_l, fsize_l))
 
         status = "SUCCESS" if len(saved_files) > 0 else "FAILED_AFTER_RETRIES"
@@ -2225,6 +2233,9 @@ def run_download_pack(config_path: Path) -> dict:
     failed_files = 0
     videos_downloaded = 0
     photos_downloaded = 0
+    single_photos_downloaded = 0
+    slideshow_posts = 0
+    slideshow_images_downloaded = 0
     total_media_bytes = 0
     results_by_idx: dict[int, dict] = {}
 
@@ -2270,7 +2281,12 @@ def run_download_pack(config_path: Path) -> dict:
                 failed_files += res_item["failed"]
                 if res_item["postType"] == "VIDEO" and files_list:
                     videos_downloaded += 1
+                elif res_item["postType"] == "SINGLE PHOTO" and files_list:
+                    single_photos_downloaded += 1
+                    photos_downloaded += 1
                 else:
+                    slideshow_posts += 1
+                    slideshow_images_downloaded += len(files_list)
                     photos_downloaded += len(files_list)
 
                 for _arc, _fpath, fsz in files_list:
@@ -2437,6 +2453,11 @@ def run_download_pack(config_path: Path) -> dict:
         "failed": failed_posts,
         "totalRetries": retrying_count,
         "zipMediaCount": len(zip_entries),
+        "singlePhotosDownloaded": single_photos_downloaded,
+        "slideshowPosts": slideshow_posts,
+        "slideshowImagesDownloaded": slideshow_images_downloaded,
+        "videosDownloaded": videos_downloaded,
+        "totalMediaFiles": downloaded_files,
         "items": manifest_items,
     }
 
@@ -2453,6 +2474,11 @@ def run_download_pack(config_path: Path) -> dict:
         "discoveredCarousels": discovered_carousels,
         "downloadedFiles": downloaded_files,
         "failedFiles": failed_files,
+        "singlePhotosDownloaded": single_photos_downloaded,
+        "slideshowPosts": slideshow_posts,
+        "slideshowImagesDownloaded": slideshow_images_downloaded,
+        "videosDownloaded": videos_downloaded,
+        "totalMediaFiles": downloaded_files,
         "progress": 97,
         "stageText": "Menyiapkan download...",
     })
@@ -2477,6 +2503,10 @@ def run_download_pack(config_path: Path) -> dict:
         "failedFiles": failed_files,
         "videosDownloaded": videos_downloaded,
         "photosDownloaded": photos_downloaded,
+        "singlePhotosDownloaded": single_photos_downloaded,
+        "slideshowPosts": slideshow_posts,
+        "slideshowImagesDownloaded": slideshow_images_downloaded,
+        "totalMediaFiles": downloaded_files,
         "totalMediaBytes": total_media_bytes,
         "manifest": manifest_summary,
         "timing": {

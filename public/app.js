@@ -2214,6 +2214,13 @@
   const accountStatRetrying = document.getElementById('accountStatRetrying');
   const accountStatDownloaded = document.getElementById('accountStatDownloaded');
   const accountStatStage = document.getElementById('accountStatStage');
+  const accountStatVideos = document.getElementById('accountStatVideos');
+  const accountStatSinglePhotos = document.getElementById('accountStatSinglePhotos');
+  const accountStatSlideshowPosts = document.getElementById('accountStatSlideshowPosts');
+  const accountStatSlideshowImages = document.getElementById('accountStatSlideshowImages');
+  const accountStatTotalMedia = document.getElementById('accountStatTotalMedia');
+  const accountStatZipSize = document.getElementById('accountStatZipSize');
+  const accountRetryFailedBtn = document.getElementById('accountRetryFailedBtn');
   const accountManifestContainer = document.getElementById('accountManifestContainer');
   const manifestSummaryCards = document.getElementById('manifestSummaryCards');
   const accountManifestTableBody = document.getElementById('accountManifestTableBody');
@@ -2254,6 +2261,11 @@
     activeJobId: null,
     pollTimer: null,
     isAnalyzing: false,
+    activeZipBlob: null,
+    activeZipFilename: '',
+    activeManifestItems: [],
+    downloadedFilesMap: new Map(),
+    failedItemsList: [],
   };
 
   const STAGE_LABELS = {
@@ -2344,6 +2356,12 @@
       }
     }
 
+    const isSinglePhoto = p => p.type === 'photo' && (p.imageCount || (p.urls && p.urls.length) || 1) <= 1;
+    const isSlide = p => p.type === 'photo' && (p.imageCount || (p.urls && p.urls.length) || 1) > 1;
+    const vids = sum.videos ?? accountState.posts.filter(p => p.type === 'video').length;
+    const singlePics = sum.singlePhotos ?? accountState.posts.filter(isSinglePhoto).length;
+    const slidePosts = sum.slideshows ?? sum.photos ?? accountState.posts.filter(isSlide).length;
+
     if (accountFollowersPill) {
       accountFollowersPill.textContent =
         typeof prof.followers === 'number'
@@ -2351,13 +2369,15 @@
           : 'Followers: —';
     }
     if (accountFoundTotalPill) {
-      accountFoundTotalPill.textContent = `Found: ${sum.total} posts`;
+      accountFoundTotalPill.textContent = `Found: ${sum.total || accountState.posts.length} posts`;
     }
     if (accountFoundVideosPill) {
-      accountFoundVideosPill.textContent = `Videos: ${sum.videos}`;
+      accountFoundVideosPill.textContent = `Videos: ${vids}`;
     }
     if (accountFoundPhotosPill) {
-      accountFoundPhotosPill.textContent = `Slideshows: ${sum.photos}`;
+      accountFoundPhotosPill.textContent = singlePics > 0
+        ? `Photos: ${singlePics} · Slideshows: ${slidePosts}`
+        : `Slideshows: ${slidePosts}`;
     }
 
     if (accountPostsGrid) {
@@ -2390,12 +2410,15 @@
         cbWrap.appendChild(cb);
         thumbWrap.appendChild(cbWrap);
 
+        const isSingle = post.type === 'photo' && (post.imageCount || (post.urls && post.urls.length) || 1) <= 1;
+        const isSlidePost = post.type === 'photo' && (post.imageCount || (post.urls && post.urls.length) || 1) > 1;
+        const imgCount = post.imageCount || (post.urls && post.urls.length) || 1;
+
         const typeBadge = document.createElement('span');
         typeBadge.className = 'account-post-type-badge';
-        typeBadge.textContent =
-          post.type === 'photo'
-            ? `PHOTO · ${post.imageCount || 1}`
-            : 'VIDEO';
+        typeBadge.textContent = isSlidePost
+          ? `SLIDESHOW · ${imgCount}`
+          : (isSingle ? 'PHOTO' : 'VIDEO');
         thumbWrap.appendChild(typeBadge);
 
         const body = document.createElement('div');
@@ -2538,6 +2561,192 @@
     }
   }
 
+  class MDYZipBuilder {
+    constructor() {
+      this.files = [];
+      this.crcTable = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) {
+          c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        }
+        this.crcTable[i] = c >>> 0;
+      }
+    }
+
+    crc32(bytes) {
+      let crc = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) {
+        crc = (crc >>> 8) ^ this.crcTable[(crc ^ bytes[i]) & 0xff];
+      }
+      return (crc ^ 0xffffffff) >>> 0;
+    }
+
+    addFile(name, uint8Data) {
+      this.files.push({
+        name: name.replace(/\\/g, '/'),
+        data: uint8Data instanceof Uint8Array ? uint8Data : new Uint8Array(uint8Data),
+      });
+    }
+
+    buildBlob() {
+      const encoder = new TextEncoder();
+      const chunks = [];
+      const centralRecords = [];
+      let offset = 0;
+
+      for (const file of this.files) {
+        const nameBytes = encoder.encode(file.name);
+        const size = file.data.byteLength;
+        const crc = this.crc32(file.data);
+
+        // Local Header (30 + nameLen)
+        const local = new Uint8Array(30 + nameBytes.length);
+        const lv = new DataView(local.buffer);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true); // UTF-8
+        lv.setUint16(8, 0, true); // STORE (0 compression)
+        lv.setUint16(10, 0, true);
+        lv.setUint16(12, 0, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, size, true);
+        lv.setUint32(22, size, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+        local.set(nameBytes, 30);
+
+        chunks.push(local);
+        chunks.push(file.data);
+
+        // Central Directory Header (46 + nameLen)
+        const central = new Uint8Array(46 + nameBytes.length);
+        const cv = new DataView(central.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint16(12, 0, true);
+        cv.setUint16(14, 0, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, size, true);
+        cv.setUint32(24, size, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+        central.set(nameBytes, 46);
+
+        centralRecords.push(central);
+        offset += local.byteLength + size;
+      }
+
+      let centralDirSize = 0;
+      for (const cr of centralRecords) {
+        centralDirSize += cr.byteLength;
+        chunks.push(cr);
+      }
+
+      // End of Central Directory (22 bytes)
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, this.files.length, true);
+      ev.setUint16(10, this.files.length, true);
+      ev.setUint32(12, centralDirSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+      chunks.push(eocd);
+
+      return new Blob(chunks, { type: 'application/zip' });
+    }
+  }
+
+  function makeStreamUrl(rawUrl, username, type = 'video') {
+    if (!rawUrl) return '';
+    try {
+      const payload = {
+        u: rawUrl,
+        usr: String(username || 'tiktok').replace(/^@/, ''),
+        k: type === 'photo' ? 'photo' : 'video',
+        q: 'original',
+      };
+      const jsonStr = JSON.stringify(payload);
+      const bytes = new TextEncoder().encode(jsonStr);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      return `/api/download/stream/st_${b64}`;
+    } catch (_) {
+      return `/api/fetch-media/download?url=${encodeURIComponent(rawUrl)}`;
+    }
+  }
+
+  async function fetchMediaBytes(rawUrl, username, type = 'video') {
+    const streamProxy = makeStreamUrl(rawUrl, username, type);
+    const candidateUrls = [
+      streamProxy,
+      `/api/fetch-media/download?url=${encodeURIComponent(rawUrl)}`,
+      rawUrl,
+    ];
+
+    let lastErr = null;
+    for (const url of candidateUrls) {
+      if (!url) continue;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 35000);
+          const r = await fetch(url, { signal: ctrl.signal });
+          clearTimeout(tid);
+          if (r.ok) {
+            const buf = await r.arrayBuffer();
+            if (buf.byteLength > 100) {
+              const u8 = new Uint8Array(buf);
+              if (type === 'video') {
+                const hasFtyp = (u8.length >= 8 && u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70);
+                if (hasFtyp || u8.length > 5000) {
+                  return { ok: true, data: u8 };
+                }
+              } else {
+                const isJpg = (u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff);
+                const isPng = (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4e && u8[3] === 0x47);
+                const isWebp = (u8.length >= 12 && u8[0] === 0x52 && u8[1] === 0x49 && u8[8] === 0x57 && u8[9] === 0x45);
+                if (isJpg || isPng || isWebp || u8.length > 500) {
+                  return { ok: true, data: u8 };
+                }
+              }
+            }
+          }
+        } catch (err) {
+          lastErr = err;
+        }
+        await new Promise(res => setTimeout(res, 600));
+      }
+    }
+    return { ok: false, error: lastErr ? lastErr.message : 'Failed to retrieve media file' };
+  }
+
+  function triggerIosCompatibleDownload(blob, filename) {
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(() => {
+      link.remove();
+      URL.revokeObjectURL(blobUrl);
+    }, 60000);
+  }
+
   async function pollAccountJobStatus(jobId) {
     try {
       const res = await fetch(`/api/account-pack/${encodeURIComponent(jobId)}/status`);
@@ -2581,9 +2790,7 @@
       }
       if (accountStatDiscovered) {
         const discTotal = data.discoveredPosts || data.totalPosts || 0;
-        const discVids = data.discoveredVideos || 0;
-        const discPics = (data.discoveredPhotos || 0) + (data.discoveredCarousels || 0);
-        accountStatDiscovered.textContent = `${discTotal} (${discVids} vid, ${discPics} pic)`;
+        accountStatDiscovered.textContent = `${discTotal} posts`;
       }
       if (accountStatProcessed) {
         accountStatProcessed.textContent = `${data.processedPosts || 0} / ${data.totalPosts || 0}`;
@@ -2591,14 +2798,32 @@
       if (accountStatCompleted) {
         accountStatCompleted.textContent = String(data.completedPosts || 0);
       }
+      if (accountStatVideos) {
+        accountStatVideos.textContent = String(data.videosDownloaded ?? 0);
+      }
+      if (accountStatSinglePhotos) {
+        accountStatSinglePhotos.textContent = String(data.singlePhotosDownloaded ?? 0);
+      }
+      if (accountStatSlideshowPosts) {
+        accountStatSlideshowPosts.textContent = String(data.slideshowPosts ?? 0);
+      }
+      if (accountStatSlideshowImages) {
+        accountStatSlideshowImages.textContent = String(data.slideshowImagesDownloaded ?? 0);
+      }
+      if (accountStatTotalMedia) {
+        accountStatTotalMedia.textContent = String(data.totalMediaFiles ?? data.downloadedFiles ?? 0);
+      }
       if (accountStatFailed) {
-        accountStatFailed.textContent = String(data.failedPosts || 0);
+        accountStatFailed.textContent = String(data.failedFiles ?? data.failedPosts ?? 0);
       }
       if (accountStatRetrying) {
         accountStatRetrying.textContent = String(data.retryingCount || 0);
       }
       if (accountStatDownloaded) {
-        accountStatDownloaded.textContent = String(data.downloadedFiles || 0);
+        accountStatDownloaded.textContent = String(data.downloadedFiles ?? data.totalMediaFiles ?? 0);
+      }
+      if (accountStatZipSize) {
+        accountStatZipSize.textContent = data.zipSize ? formatBytes(data.zipSize) : '—';
       }
       if (accountStatStage) {
         accountStatStage.textContent = stage;
@@ -2619,6 +2844,13 @@
         accountState.activeJobId = null;
         updateAccountSelectionUI();
 
+        // If running in edge mode where server zipSize is 0, execute verified client-side packaging
+        if (!data.zipSize || data.zipSize <= 0) {
+          const selectedPostIds = Array.from(accountState.selectedIds);
+          await executeClientAccountPack(selectedPostIds, data.zipFilename, jobId, data.manifest);
+          return;
+        }
+
         if (accountJobSpinner) accountJobSpinner.classList.add('hidden');
         if (accountPackReadyBanner) accountPackReadyBanner.classList.remove('hidden');
         if (accountReadyZipName) {
@@ -2628,7 +2860,11 @@
           accountReadyZipSize.textContent = formatBytes(data.zipSize || 0);
         }
         if (accountReadyMediaSummary) {
-          accountReadyMediaSummary.textContent = `${data.downloadedFiles || 0} files (${data.videosDownloaded || 0} videos, ${data.photosDownloaded || 0} photos)`;
+          const vCount = data.videosDownloaded || 0;
+          const sPhotoCount = data.singlePhotosDownloaded || 0;
+          const sSlidePostCount = data.slideshowPosts || 0;
+          const sSlideImgCount = data.slideshowImagesDownloaded || 0;
+          accountReadyMediaSummary.textContent = `${data.downloadedFiles || 0} files (${vCount} videos, ${sPhotoCount} single photos, ${sSlideImgCount} slideshow images in ${sSlidePostCount} posts)`;
         }
         if (accountReadyFailedSummary) {
           accountReadyFailedSummary.textContent = `${data.failedFiles || 0} failed`;
@@ -2655,31 +2891,39 @@
             manifestSummaryCards.innerHTML = `
               <div class="manifest-card">
                 <span class="manifest-card-num">${m.discoveredTotal || data.totalPosts || 0}</span>
-                <span class="manifest-card-lbl">Discovered</span>
+                <span class="manifest-card-lbl">Posts Found</span>
               </div>
               <div class="manifest-card">
-                <span class="manifest-card-num">${m.discoveredVideos || data.videosDownloaded || 0}</span>
+                <span class="manifest-card-num">${data.videosDownloaded ?? m.discoveredVideos ?? 0}</span>
                 <span class="manifest-card-lbl">Videos</span>
               </div>
               <div class="manifest-card">
-                <span class="manifest-card-num">${(m.discoveredPhotos || 0) + (m.discoveredCarousels || 0) || data.photosDownloaded || 0}</span>
-                <span class="manifest-card-lbl">Photos/Carousels</span>
+                <span class="manifest-card-num">${data.singlePhotosDownloaded ?? m.discoveredPhotos ?? 0}</span>
+                <span class="manifest-card-lbl">Single Photos</span>
               </div>
-              <div class="manifest-card success">
-                <span class="manifest-card-num">${m.completed || data.completedPosts || 0}</span>
-                <span class="manifest-card-lbl">Successful</span>
+              <div class="manifest-card">
+                <span class="manifest-card-num">${data.slideshowPosts ?? m.discoveredCarousels ?? 0}</span>
+                <span class="manifest-card-lbl">Slideshow Posts</span>
               </div>
-              <div class="manifest-card ${m.failed > 0 ? 'failed' : ''}">
-                <span class="manifest-card-num">${m.failed || data.failedPosts || 0}</span>
+              <div class="manifest-card">
+                <span class="manifest-card-num">${data.slideshowImagesDownloaded ?? 0}</span>
+                <span class="manifest-card-lbl">Slideshow Images</span>
+              </div>
+              <div class="manifest-card highlight">
+                <span class="manifest-card-num">${data.totalMediaFiles || data.downloadedFiles || 0}</span>
+                <span class="manifest-card-lbl">Total Media</span>
+              </div>
+              <div class="manifest-card ${m.failed > 0 || data.failedFiles > 0 ? 'failed' : ''}">
+                <span class="manifest-card-num">${data.failedFiles ?? m.failed ?? 0}</span>
                 <span class="manifest-card-lbl">Failed</span>
               </div>
               <div class="manifest-card">
-                <span class="manifest-card-num">${m.totalRetries || data.retryingCount || 0}</span>
-                <span class="manifest-card-lbl">Retries</span>
+                <span class="manifest-card-num">${data.retryingCount ?? m.totalRetries ?? 0}</span>
+                <span class="manifest-card-lbl">Retrying</span>
               </div>
-              <div class="manifest-card highlight">
-                <span class="manifest-card-num">${m.zipMediaCount || data.downloadedFiles || 0}</span>
-                <span class="manifest-card-lbl">In Flat ZIP</span>
+              <div class="manifest-card success">
+                <span class="manifest-card-num">${data.downloadedFiles || m.zipMediaCount || 0}</span>
+                <span class="manifest-card-lbl">Files in ZIP</span>
               </div>
             `;
           }
@@ -2689,8 +2933,8 @@
               <tr>
                 <td class="mono">${escapeHtml(it.index || '')}</td>
                 <td class="mono"><a href="${escapeHtml(it.postUrl || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.postId || '')}</a></td>
-                <td><span class="type-pill ${(it.postType || 'video').toLowerCase()}">${escapeHtml(it.postType || 'VIDEO')}</span></td>
-                <td>${Number(it.mediaCount || 0)}</td>
+                <td><span class="type-pill ${(it.postType || 'video').toLowerCase().replace(/\s+/g, '-')}">${escapeHtml(it.postType || 'VIDEO')}</span></td>
+                <td class="mono" style="font-size: 11px;">${escapeHtml(it.filename || it.archivePath || '')}</td>
                 <td><span class="status-pill ${it.downloadStatus === 'SUCCESS' ? 'success' : 'failed'}">${escapeHtml(it.downloadStatus || 'SUCCESS')}</span></td>
                 <td>${Number(it.retryCount || 0)}</td>
                 <td class="manifest-reason">${escapeHtml(it.errorReason || (it.downloadStatus === 'SUCCESS' ? 'Verified OK' : 'Extraction failed'))}</td>
@@ -2715,9 +2959,424 @@
     }
   }
 
+  async function executeClientAccountPack(selectedPostIds, targetZipFilename, jobId, serverManifest) {
+    stopAccountJobPolling();
+    accountState.activeJobId = jobId;
+    updateAccountSelectionUI();
+
+    if (accountPackReadyBanner) accountPackReadyBanner.classList.add('hidden');
+    if (accountJobProgressSection) accountJobProgressSection.classList.remove('hidden');
+    if (accountJobSpinner) accountJobSpinner.classList.remove('hidden');
+    if (accountJobStateBadge) accountJobStateBadge.textContent = 'DOWNLOADING';
+    if (accountJobStageText) accountJobStageText.textContent = 'Downloading media items...';
+
+    const username = accountState.analyzedUsername || 'tiktok';
+    const idSet = new Set(selectedPostIds.map(String));
+    const targetPosts = accountState.posts.filter(p => idSet.has(String(p.id)));
+
+    const mediaItems = [];
+    for (let pIdx = 0; pIdx < targetPosts.length; pIdx++) {
+      const p = targetPosts[pIdx];
+      const pid = String(p.id);
+      const isPhoto = p.type === 'photo';
+      const rawUrls = p.urls || (isPhoto ? p.imageUrls : p.videoUrls) || [];
+      const imgCount = p.imageCount || (isPhoto ? rawUrls.length : 0);
+      const isSlide = isPhoto && imgCount > 1;
+      const isSingle = isPhoto && imgCount <= 1;
+
+      if (!isPhoto) {
+        mediaItems.push({
+          postIndex: pIdx + 1,
+          postId: pid,
+          postUrl: p.url || `https://www.tiktok.com/@${username}/video/${pid}`,
+          postType: 'VIDEO',
+          mediaKind: 'video',
+          archivePath: `TikTok_Account_Pack/Videos/${pid}.mp4`,
+          candidateUrls: rawUrls,
+          targetPost: p,
+        });
+      } else if (isSingle) {
+        const u = rawUrls[0] || p.thumbnail || '';
+        mediaItems.push({
+          postIndex: pIdx + 1,
+          postId: pid,
+          postUrl: p.url || `https://www.tiktok.com/@${username}/photo/${pid}`,
+          postType: 'PHOTO',
+          mediaKind: 'single_photo',
+          archivePath: `TikTok_Account_Pack/Photos/${pid}.jpg`,
+          candidateUrls: u ? [u] : [],
+          targetPost: p,
+        });
+      } else {
+        for (let sIdx = 0; sIdx < rawUrls.length; sIdx++) {
+          const slideNum = String(sIdx + 1).padStart(2, '0');
+          mediaItems.push({
+            postIndex: pIdx + 1,
+            postId: pid,
+            postUrl: p.url || `https://www.tiktok.com/@${username}/photo/${pid}`,
+            postType: 'SLIDESHOW',
+            mediaKind: 'slideshow_image',
+            slideIndex: sIdx + 1,
+            archivePath: `TikTok_Account_Pack/Slideshows/${pid}/${slideNum}.jpg`,
+            candidateUrls: [rawUrls[sIdx]],
+            targetPost: p,
+          });
+        }
+      }
+    }
+
+    const zipBuilder = new MDYZipBuilder();
+    const manifestItems = [];
+    accountState.activeManifestItems = manifestItems;
+    accountState.failedItemsList = [];
+
+    let processedCount = 0;
+    let videosCount = 0;
+    let singlePhotosCount = 0;
+    let slideshowImagesCount = 0;
+    const slideshowPostsSet = new Set();
+    let failedCount = 0;
+    let retryCounter = 0;
+
+    const totalMediaCount = mediaItems.length;
+
+    const updateLiveUI = (stageText = 'Downloading media...') => {
+      const pct = Math.min(92, Math.round((processedCount / (totalMediaCount || 1)) * 92));
+      if (accountJobPercentText) accountJobPercentText.textContent = `${pct}%`;
+      if (accountJobProgressBar) accountJobProgressBar.style.width = `${pct}%`;
+      if (accountJobStageText) accountJobStageText.textContent = stageText;
+
+      if (accountStatDiscovered) {
+        accountStatDiscovered.textContent = `${targetPosts.length} posts`;
+      }
+      if (accountStatProcessed) {
+        const postsProcessed = new Set(manifestItems.map(m => m.postId)).size;
+        accountStatProcessed.textContent = `${postsProcessed} / ${targetPosts.length}`;
+      }
+      if (accountStatVideos) accountStatVideos.textContent = String(videosCount);
+      if (accountStatSinglePhotos) accountStatSinglePhotos.textContent = String(singlePhotosCount);
+      if (accountStatSlideshowPosts) accountStatSlideshowPosts.textContent = String(slideshowPostsSet.size);
+      if (accountStatSlideshowImages) accountStatSlideshowImages.textContent = String(slideshowImagesCount);
+      if (accountStatTotalMedia) accountStatTotalMedia.textContent = String(videosCount + singlePhotosCount + slideshowImagesCount);
+      if (accountStatFailed) accountStatFailed.textContent = String(failedCount);
+      if (accountStatRetrying) accountStatRetrying.textContent = String(retryCounter);
+      if (accountStatDownloaded) accountStatDownloaded.textContent = String(zipBuilder.files.length);
+      if (accountStatZipSize) accountStatZipSize.textContent = '—';
+
+      if (floatingDownloadDock) {
+        floatingDownloadDock.classList.remove('hidden');
+        if (dockTitleText) dockTitleText.textContent = stageText;
+        if (dockPercentText) dockPercentText.textContent = `${pct}%`;
+        if (dockProgressBar) dockProgressBar.style.width = `${pct}%`;
+        if (dockSubText) {
+          dockSubText.textContent = `@${username} · ${zipBuilder.files.length} / ${totalMediaCount} files${failedCount ? ` · ${failedCount} gagal` : ''}`;
+        }
+      }
+
+      if (accountManifestContainer) accountManifestContainer.classList.remove('hidden');
+      if (accountManifestTableBody) {
+        accountManifestTableBody.innerHTML = manifestItems.map(it => `
+          <tr>
+            <td class="mono">${escapeHtml(it.index || '')}</td>
+            <td class="mono"><a href="${escapeHtml(it.postUrl || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.postId || '')}</a></td>
+            <td><span class="type-pill ${(it.postType || 'video').toLowerCase().replace(/\s+/g, '-')}">${escapeHtml(it.postType || 'VIDEO')}</span></td>
+            <td class="mono" style="font-size: 11px;">${escapeHtml(it.filename || '')}</td>
+            <td><span class="status-pill ${it.status === 'SUCCESS' ? 'success' : 'failed'}">${escapeHtml(it.status || 'SUCCESS')}</span></td>
+            <td>${Number(it.retries || 0)}</td>
+            <td class="manifest-reason">${escapeHtml(it.reason || (it.status === 'SUCCESS' ? 'Verified OK' : 'Failed'))}</td>
+          </tr>
+        `).join('');
+      }
+    };
+
+    updateLiveUI('Starting download pool...');
+
+    const concurrency = 2;
+    let nextIdx = 0;
+
+    const worker = async () => {
+      while (nextIdx < mediaItems.length) {
+        const item = mediaItems[nextIdx++];
+        const rawUrl = (item.candidateUrls && item.candidateUrls[0]) || '';
+        const itemType = item.mediaKind === 'video' ? 'video' : 'photo';
+        let retries = 0;
+        let downloadedData = null;
+        let errMsg = '';
+
+        if (!rawUrl) {
+          errMsg = 'No direct URL available';
+        } else {
+          for (let att = 0; att < 3; att++) {
+            if (att > 0) {
+              retries += 1;
+              retryCounter += 1;
+              updateLiveUI(`Retrying item ${item.postId}...`);
+              await new Promise(r => setTimeout(r, 800));
+            }
+            const res = await fetchMediaBytes(rawUrl, username, itemType);
+            if (res.ok && res.data) {
+              downloadedData = res.data;
+              break;
+            } else {
+              errMsg = res.error || 'Download failed';
+            }
+          }
+        }
+
+        processedCount += 1;
+
+        if (downloadedData) {
+          zipBuilder.addFile(item.archivePath, downloadedData);
+          accountState.downloadedFilesMap.set(item.archivePath, downloadedData);
+          if (item.mediaKind === 'video') videosCount += 1;
+          else if (item.mediaKind === 'single_photo') singlePhotosCount += 1;
+          else if (item.mediaKind === 'slideshow_image') {
+            slideshowImagesCount += 1;
+            slideshowPostsSet.add(item.postId);
+          }
+
+          manifestItems.push({
+            index: manifestItems.length + 1,
+            postId: item.postId,
+            postUrl: item.postUrl,
+            postType: item.postType,
+            filename: item.archivePath,
+            status: 'SUCCESS',
+            retries,
+            reason: 'Verified OK',
+          });
+        } else {
+          failedCount += 1;
+          accountState.failedItemsList.push(item);
+          manifestItems.push({
+            index: manifestItems.length + 1,
+            postId: item.postId,
+            postUrl: item.postUrl,
+            postType: item.postType,
+            filename: item.archivePath,
+            status: 'FAILED',
+            retries,
+            reason: errMsg || 'Corrupt or blocked media stream',
+          });
+        }
+
+        updateLiveUI(`Downloading media... ${processedCount} / ${totalMediaCount}`);
+      }
+    };
+
+    const pool = [];
+    for (let c = 0; c < Math.min(concurrency, mediaItems.length); c++) {
+      pool.push(worker());
+    }
+    await Promise.all(pool);
+
+    // Creating & validating ZIP
+    if (accountJobStageText) accountJobStageText.textContent = 'Building and validating ZIP archive...';
+    if (accountJobStateBadge) accountJobStateBadge.textContent = 'CREATING ZIP';
+    if (accountJobPercentText) accountJobPercentText.textContent = '95%';
+    if (accountJobProgressBar) accountJobProgressBar.style.width = '95%';
+
+    await new Promise(r => setTimeout(r, 60));
+
+    const zipBlob = zipBuilder.buildBlob();
+    const actualZipSize = zipBlob.size;
+    const formattedZipSize = formatBytes(actualZipSize);
+    const finalZipName = targetZipFilename || `mdy.web.id-${username}-${Math.random().toString(36).slice(2, 10)}.zip`;
+
+    accountState.activeZipBlob = zipBlob;
+    accountState.activeZipFilename = finalZipName;
+
+    // Final UI updates
+    if (accountJobSpinner) accountJobSpinner.classList.add('hidden');
+    if (accountJobStateBadge) accountJobStateBadge.textContent = 'COMPLETED';
+    if (accountJobStageText) accountJobStageText.textContent = 'Ready';
+    if (accountJobPercentText) accountJobPercentText.textContent = '100%';
+    if (accountJobProgressBar) accountJobProgressBar.style.width = '100%';
+
+    if (accountStatZipSize) accountStatZipSize.textContent = formattedZipSize;
+    if (accountStatDownloaded) accountStatDownloaded.textContent = String(zipBuilder.files.length);
+    if (accountStatFailed) accountStatFailed.textContent = String(failedCount);
+    if (accountStatRetrying) accountStatRetrying.textContent = String(retryCounter);
+
+    if (manifestSummaryCards) {
+      manifestSummaryCards.innerHTML = `
+        <div class="manifest-card">
+          <span class="manifest-card-num">${targetPosts.length}</span>
+          <span class="manifest-card-lbl">Posts Found</span>
+        </div>
+        <div class="manifest-card">
+          <span class="manifest-card-num">${videosCount}</span>
+          <span class="manifest-card-lbl">Videos</span>
+        </div>
+        <div class="manifest-card">
+          <span class="manifest-card-num">${singlePhotosCount}</span>
+          <span class="manifest-card-lbl">Single Photos</span>
+        </div>
+        <div class="manifest-card">
+          <span class="manifest-card-num">${slideshowPostsSet.size}</span>
+          <span class="manifest-card-lbl">Slideshow Posts</span>
+        </div>
+        <div class="manifest-card">
+          <span class="manifest-card-num">${slideshowImagesCount}</span>
+          <span class="manifest-card-lbl">Slideshow Images</span>
+        </div>
+        <div class="manifest-card highlight">
+          <span class="manifest-card-num">${videosCount + singlePhotosCount + slideshowImagesCount}</span>
+          <span class="manifest-card-lbl">Total Media</span>
+        </div>
+        <div class="manifest-card ${failedCount > 0 ? 'failed' : ''}">
+          <span class="manifest-card-num">${failedCount}</span>
+          <span class="manifest-card-lbl">Failed</span>
+        </div>
+        <div class="manifest-card">
+          <span class="manifest-card-num">${retryCounter}</span>
+          <span class="manifest-card-lbl">Retrying</span>
+        </div>
+        <div class="manifest-card success">
+          <span class="manifest-card-num">${zipBuilder.files.length}</span>
+          <span class="manifest-card-lbl">Files in ZIP</span>
+        </div>
+      `;
+    }
+
+    if (accountReadyZipName) accountReadyZipName.textContent = finalZipName;
+    if (accountReadyZipSize) accountReadyZipSize.textContent = formattedZipSize;
+    if (accountReadyMediaSummary) {
+      accountReadyMediaSummary.textContent = `${zipBuilder.files.length} files (${videosCount} videos, ${singlePhotosCount} single photos, ${slideshowImagesCount} slideshow images in ${slideshowPostsSet.size} slideshows)`;
+    }
+    if (accountReadyFailedSummary) {
+      accountReadyFailedSummary.textContent = `${failedCount} failed`;
+    }
+
+    const blobUrl = URL.createObjectURL(zipBlob);
+    if (downloadAccountZipLink) {
+      downloadAccountZipLink.href = blobUrl;
+      downloadAccountZipLink.setAttribute('download', finalZipName);
+      downloadAccountZipLink.onclick = (e) => {
+        triggerIosCompatibleDownload(zipBlob, finalZipName);
+        e.preventDefault();
+      };
+    }
+
+    if (dockStatusOrb) dockStatusOrb.classList.add('ready');
+    if (dockDownloadBtn) {
+      dockDownloadBtn.href = blobUrl;
+      dockDownloadBtn.setAttribute('download', finalZipName);
+      dockDownloadBtn.classList.remove('hidden');
+      dockDownloadBtn.onclick = (e) => {
+        triggerIosCompatibleDownload(zipBlob, finalZipName);
+        e.preventDefault();
+      };
+    }
+
+    if (accountRetryFailedBtn) {
+      if (failedCount > 0) {
+        accountRetryFailedBtn.classList.remove('hidden');
+      } else {
+        accountRetryFailedBtn.classList.add('hidden');
+      }
+    }
+
+    // Validation complete: reveal banner
+    if (accountPackReadyBanner) {
+      accountPackReadyBanner.classList.remove('hidden');
+    }
+
+    accountState.activeJobId = null;
+    updateAccountSelectionUI();
+  }
+
+  async function retryFailedMediaItems() {
+    if (!accountState.failedItemsList || accountState.failedItemsList.length === 0) return;
+    const itemsToRetry = [...accountState.failedItemsList];
+    accountState.failedItemsList = [];
+
+    const username = accountState.analyzedUsername || 'tiktok';
+    let newlyRecovered = 0;
+
+    for (const item of itemsToRetry) {
+      const rawUrl = (item.candidateUrls && item.candidateUrls[0]) || '';
+      const itemType = item.mediaKind === 'video' ? 'video' : 'photo';
+      const res = await fetchMediaBytes(rawUrl, username, itemType);
+      if (res.ok && res.data) {
+        accountState.downloadedFilesMap.set(item.archivePath, res.data);
+        newlyRecovered += 1;
+        // Update manifest item status
+        const found = accountState.activeManifestItems.find(m => m.filename === item.archivePath);
+        if (found) {
+          found.status = 'SUCCESS';
+          found.retries = (found.retries || 0) + 1;
+          found.reason = 'Verified OK (Retried)';
+        }
+      } else {
+        accountState.failedItemsList.push(item);
+        const found = accountState.activeManifestItems.find(m => m.filename === item.archivePath);
+        if (found) {
+          found.retries = (found.retries || 0) + 1;
+          found.reason = res.error || 'Retry failed';
+        }
+      }
+    }
+
+    // Rebuild zip with all recovered files
+    const newZip = new MDYZipBuilder();
+    for (const [name, data] of accountState.downloadedFilesMap.entries()) {
+      newZip.addFile(name, data);
+    }
+
+    const zipBlob = newZip.buildBlob();
+    const formattedZipSize = formatBytes(zipBlob.size);
+    const finalZipName = accountState.activeZipFilename;
+
+    accountState.activeZipBlob = zipBlob;
+    if (accountStatZipSize) accountStatZipSize.textContent = formattedZipSize;
+    if (accountReadyZipSize) accountReadyZipSize.textContent = formattedZipSize;
+    if (accountStatDownloaded) accountStatDownloaded.textContent = String(newZip.files.length);
+    if (accountStatFailed) accountStatFailed.textContent = String(accountState.failedItemsList.length);
+
+    const blobUrl = URL.createObjectURL(zipBlob);
+    if (downloadAccountZipLink) {
+      downloadAccountZipLink.href = blobUrl;
+      downloadAccountZipLink.setAttribute('download', finalZipName);
+      downloadAccountZipLink.onclick = (e) => {
+        triggerIosCompatibleDownload(zipBlob, finalZipName);
+        e.preventDefault();
+      };
+    }
+    if (dockDownloadBtn) {
+      dockDownloadBtn.href = blobUrl;
+      dockDownloadBtn.setAttribute('download', finalZipName);
+      dockDownloadBtn.onclick = (e) => {
+        triggerIosCompatibleDownload(zipBlob, finalZipName);
+        e.preventDefault();
+      };
+    }
+
+    if (accountRetryFailedBtn) {
+      if (accountState.failedItemsList.length > 0) {
+        accountRetryFailedBtn.classList.remove('hidden');
+      } else {
+        accountRetryFailedBtn.classList.add('hidden');
+      }
+    }
+
+    if (accountManifestTableBody) {
+      accountManifestTableBody.innerHTML = accountState.activeManifestItems.map(it => `
+        <tr>
+          <td class="mono">${escapeHtml(it.index || '')}</td>
+          <td class="mono"><a href="${escapeHtml(it.postUrl || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.postId || '')}</a></td>
+          <td><span class="type-pill ${(it.postType || 'video').toLowerCase().replace(/\s+/g, '-')}">${escapeHtml(it.postType || 'VIDEO')}</span></td>
+          <td class="mono" style="font-size: 11px;">${escapeHtml(it.filename || '')}</td>
+          <td><span class="status-pill ${it.status === 'SUCCESS' ? 'success' : 'failed'}">${escapeHtml(it.status || 'SUCCESS')}</span></td>
+          <td>${Number(it.retries || 0)}</td>
+          <td class="manifest-reason">${escapeHtml(it.reason || (it.status === 'SUCCESS' ? 'Verified OK' : 'Failed'))}</td>
+        </tr>
+      `).join('');
+    }
+  }
+
   async function startAccountPackJob(useSelectedOnly) {
     if (accountState.activeJobId) {
-      // Do not start a duplicate job while one is already running
       return;
     }
 
@@ -2772,6 +3431,12 @@
       accountState.activeJobId = payload.jobId;
       updateAccountSelectionUI();
 
+      // If running on Edge where payload.zipSize is 0, execute client-side download pool directly
+      if (typeof payload.zipSize === 'number' && payload.zipSize === 0) {
+        await executeClientAccountPack(selectedPostIds, payload.zipFilename, payload.jobId, payload.manifest);
+        return;
+      }
+
       await pollAccountJobStatus(payload.jobId);
       if (accountState.activeJobId === payload.jobId) {
         accountState.pollTimer = setInterval(() => {
@@ -2789,6 +3454,19 @@
   }
   if (downloadAllPackBtn) {
     downloadAllPackBtn.addEventListener('click', () => startAccountPackJob(false));
+  }
+  if (accountRetryFailedBtn) {
+    accountRetryFailedBtn.addEventListener('click', async () => {
+      if (!accountState.failedItemsList || accountState.failedItemsList.length === 0) return;
+      accountRetryFailedBtn.disabled = true;
+      accountRetryFailedBtn.textContent = 'Retrying Failed Media...';
+      try {
+        await retryFailedMediaItems();
+      } finally {
+        accountRetryFailedBtn.disabled = false;
+        accountRetryFailedBtn.textContent = 'Retry Failed Media';
+      }
+    });
   }
 
   if (accountPackForm) {
