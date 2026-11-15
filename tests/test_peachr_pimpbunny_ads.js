@@ -63,14 +63,14 @@ async function testSuite() {
   // Test 4: Google Ads Compliance in index.html & ads.txt
   console.log('Testing 4: Google Ads slots & AdSense verification compliance...');
   const indexHtml = readFileSync(path.resolve('public/index.html'), 'utf8');
-  assert(indexHtml.includes('ca-pub-6711078190397912'), 'Must contain exact AdSense client ID ca-pub-6711078190397912');
-  assert(indexHtml.includes('<meta name="google-adsense-account" content="ca-pub-6711078190397912">'), 'Must contain verification meta tag');
+  assert(indexHtml.includes('ca-pub-4173955114890278'), 'Must contain exact AdSense client ID ca-pub-4173955114890278');
+  assert(indexHtml.includes('<meta name="google-adsense-account" content="ca-pub-4173955114890278">'), 'Must contain verification meta tag');
   assert(indexHtml.includes('adsbygoogle.js'), 'Must contain AdSense library in head');
   assert(indexHtml.includes('Advertisement'), 'Must contain clear policy-compliant "Advertisement" disclosure');
   assert(indexHtml.includes('class="adsbygoogle"'), 'Must contain standard responsive adsbygoogle tags');
 
   const adsTxt = readFileSync(path.resolve('public/ads.txt'), 'utf8').trim();
-  assert.strictEqual(adsTxt, 'google.com, pub-6711078190397912, DIRECT, f08c47fec0942fa0', 'ads.txt must contain the exact single line required');
+  assert.strictEqual(adsTxt, 'google.com, pub-4173955114890278, DIRECT, f08c47fec0942fa0', 'ads.txt must contain the exact single line required');
   console.log('✔ Test 4 Passed: Google AdSense verification meta, script, and ads.txt verified.');
 
   // Test 5: RedGifs URL & Typo Normalization

@@ -349,12 +349,12 @@ test('MDY Video Editor Pro — Complete Test Suite', async (t) => {
 
     // 1. Google AdSense Script and Publisher ID MUST be present and untouched
     assert.ok(
-      indexHtml.includes('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6711078190397912'),
-      'Google AdSense official script with ca-pub-6711078190397912 must remain intact'
+      indexHtml.includes('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4173955114890278'),
+      'Google AdSense official script with ca-pub-4173955114890278 must remain intact'
     );
     assert.ok(
-      indexHtml.includes('ca-pub-6711078190397912'),
-      'AdSense publisher ID ca-pub-6711078190397912 must be present'
+      indexHtml.includes('ca-pub-4173955114890278'),
+      'AdSense publisher ID ca-pub-4173955114890278 must be present'
     );
 
     // 2. Navigation items must remain intact

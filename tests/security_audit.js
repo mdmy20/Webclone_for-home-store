@@ -22,7 +22,7 @@ async function runTests() {
     const txt = (await res.text()).trim();
     results.push({
       test: '2. ads.txt Public & Intact',
-      pass: res.status === 200 && txt === 'google.com, pub-6711078190397912, DIRECT, f08c47fec0942fa0',
+      pass: res.status === 200 && txt === 'google.com, pub-4173955114890278, DIRECT, f08c47fec0942fa0',
       details: txt
     });
   } catch (e) {

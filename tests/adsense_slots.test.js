@@ -11,18 +11,21 @@ test('Google AdSense Compact & Responsive Slot Verification Suite', async (t) =>
   const adsTxt = fs.readFileSync(path.resolve('public/ads.txt'), 'utf8').trim();
 
   await t.test('1. Core AdSense Verification, Script & ads.txt Integrity', () => {
-    // 1. Script tag in <head>
-    const scriptMatches = indexHtml.match(/https:\/\/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js\?client=ca-pub-6711078190397912/g);
-    assert.ok(scriptMatches && scriptMatches.length === 1, 'AdSense script must be loaded exactly once in head');
+    // 1. Script tag in <head> loaded exactly once
+    const allAdsenseScripts = indexHtml.match(/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js/g);
+    assert.ok(allAdsenseScripts && allAdsenseScripts.length === 1, 'AdSense script must be loaded exactly once globally');
+    const scriptMatches = indexHtml.match(/https:\/\/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js\?client=ca-pub-4173955114890278/g);
+    assert.ok(scriptMatches && scriptMatches.length === 1, 'AdSense script must use client=ca-pub-4173955114890278');
 
     // 2. Verification meta tag
     assert.ok(
-      indexHtml.includes('<meta name="google-adsense-account" content="ca-pub-6711078190397912">'),
-      'Must contain the required verification meta tag with ca-pub-6711078190397912'
+      indexHtml.includes('<meta name="google-adsense-account" content="ca-pub-4173955114890278">'),
+      'Must contain the required verification meta tag with ca-pub-4173955114890278'
     );
 
-    // 3. ads.txt intact
-    assert.equal(adsTxt, 'google.com, pub-6711078190397912, DIRECT, f08c47fec0942fa0');
+    // 3. ads.txt intact & no legacy publisher ID
+    assert.equal(adsTxt, 'google.com, pub-4173955114890278, DIRECT, f08c47fec0942fa0');
+    assert.equal(indexHtml.includes('6711078190397912'), false, 'Legacy AdSense publisher ID must not remain in index.html');
   });
 
   await t.test('2. Ad Slot Layout & Horizontal Format Configuration', () => {

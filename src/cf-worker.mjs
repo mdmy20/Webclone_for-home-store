@@ -10287,7 +10287,7 @@ export default {
       }
 
       if (pathname === '/ads.txt') {
-        return new Response('google.com, pub-6711078190397912, DIRECT, f08c47fec0942fa0\n', {
+        return new Response('google.com, pub-4173955114890278, DIRECT, f08c47fec0942fa0\n', {
           status: 200,
           headers: {
             'Content-Type': 'text/plain; charset=utf-8',
