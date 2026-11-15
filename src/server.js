@@ -40,6 +40,7 @@ const {
   buildCustomFilename,
 } = require('./providers/savetik');
 const { accountProvider: defaultAccountProvider } = require('./providers/account');
+const { igAccountPackProvider: defaultIgAccountProvider } = require('./providers/instagram/account_pack');
 const { instagramProvider: defaultInstagramProvider } = require('./providers/instagram');
 const { youtubeProvider: defaultYoutubeProvider } = require('./providers/youtube');
 const { fetchMediaService } = require('./providers/fetch_media');
@@ -76,12 +77,12 @@ function setSecurityHeaders(res) {
     [
       "default-src 'self'",
       "script-src 'self' 'sha256-vSL5BD8aA0e9PWaTp33VGgYMHjLy5UqiBXu3u/XpMzY=' 'sha256-kbAVBeic5+Ena6NKsX+OacFgRaKqwnxp9kbvXpYC1hY=' https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.google.com https://*.doubleclick.net https://*.googleadservices.com https://*.gstatic.com",
-      "style-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "img-src 'self' data: blob: https:",
       "connect-src 'self' https://*.googlesyndication.com https://*.google.com https://*.doubleclick.net https://*.googleadservices.com",
       "frame-src https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com",
       "media-src 'self' blob:",
-      "font-src 'self' data:",
+      "font-src 'self' data: https://fonts.gstatic.com",
       "object-src 'none'",
       "base-uri 'self'",
       "frame-ancestors 'none'",
@@ -327,6 +328,7 @@ function createAppServer(options = {}) {
   const cleanupWorker = new CleanupWorker(options.cleanupOptions || {});
   const activeSavetikProvider = options.savetikProvider || defaultSavetikProvider;
   const activeAccountProvider = options.accountProvider || defaultAccountProvider;
+  const activeIgAccountProvider = options.igAccountProvider || defaultIgAccountProvider;
   const activeInstagramProvider = options.instagramProvider || defaultInstagramProvider;
   activeInstagramProvider.registry = activeSavetikProvider.registry;
   const activeYoutubeProvider = options.youtubeProvider || defaultYoutubeProvider;
@@ -942,9 +944,117 @@ function createAppServer(options = {}) {
     stream.pipe(res);
   }
 
+  function toIgAccountPackAppError(err) {
+    if (err instanceof AppError) return err;
+    if (err && err.code) {
+      if (ERROR_CATALOG[err.code]) {
+        return new AppError(err.code, err.message);
+      }
+      const mapped = new AppError('PROVIDER_ERROR', err.message || 'Gagal memproses akun Instagram.');
+      mapped.code = err.code;
+      if (Number.isInteger(err.status)) mapped.status = err.status;
+      return mapped;
+    }
+    return toAppError(err);
+  }
+
+  async function handleIgAccountAnalyze(req, res, clientHash) {
+    const rl = rateLimiter.check(`analyze:${clientHash}`, config.rateLimitAnalyze);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      throw new AppError('RATE_LIMITED');
+    }
+
+    const body = await readJsonBody(req);
+    const username = body.username || '';
+
+    try {
+      const result = await activeIgAccountProvider.analyzeAccount(username, {
+        mediaType: body.mediaType || body.type || 'all',
+        limit: body.limit !== undefined ? body.limit : 0,
+        sort: body.sort || 'latest',
+      });
+      return sendJson(res, 200, result);
+    } catch (err) {
+      throw toIgAccountPackAppError(err);
+    }
+  }
+
+  async function handleIgAccountPackCreate(req, res, clientHash) {
+    const rl = rateLimiter.check(`jobs:${clientHash}`, config.rateLimitJobs);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      throw new AppError('RATE_LIMITED');
+    }
+
+    const body = await readJsonBody(req);
+    try {
+      const created = await activeIgAccountProvider.createPackJob({
+        username: body.username || '',
+        mediaType: body.mediaType || body.type || 'all',
+        limit: body.limit !== undefined ? body.limit : 0,
+        sort: body.sort || 'latest',
+        selectedPostIds: Array.isArray(body.selectedPostIds) ? body.selectedPostIds : [],
+        clientHash,
+      });
+      return sendJson(res, 202, created);
+    } catch (err) {
+      throw toIgAccountPackAppError(err);
+    }
+  }
+
+  async function handleIgAccountPackStatus(req, res, jobId, clientHash) {
+    try {
+      const status = activeIgAccountProvider.getJobStatus(jobId, clientHash);
+      return sendJson(res, 200, status);
+    } catch (err) {
+      throw toIgAccountPackAppError(err);
+    }
+  }
+
+  async function handleIgAccountPackDownload(req, res, jobId, clientHash) {
+    let dlInfo;
+    try {
+      dlInfo = activeIgAccountProvider.getJobForDownload(jobId, clientHash);
+    } catch (err) {
+      throw toIgAccountPackAppError(err);
+    }
+
+    const stat = fs.statSync(dlInfo.zipPath);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${dlInfo.zipFilename}"`);
+    res.setHeader('X-Display-Filename', dlInfo.zipFilename);
+    res.setHeader('X-Downloaded-Files', String(dlInfo.downloadedFiles || 0));
+    res.setHeader('X-Failed-Files', String(dlInfo.failedFiles || 0));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Length', String(stat.size));
+
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+
+    const stream = fs.createReadStream(dlInfo.zipPath);
+    res.on('finish', () => {
+      if (typeof activeIgAccountProvider.completeAndCleanupJob === 'function') {
+        activeIgAccountProvider.completeAndCleanupJob(jobId).catch(() => {});
+      }
+    });
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        sendJson(res, 500, new AppError('INTERNAL_ERROR').toJSON());
+      } else {
+        res.destroy();
+      }
+    });
+    stream.pipe(res);
+  }
+
   async function handleSavetikStreamToken(req, res, token) {
     const streamEntry =
       activeSavetikProvider.registry.getStream(token) ||
+      (activeIgAccountProvider && activeIgAccountProvider.registry && activeIgAccountProvider.registry.getStream(token)) ||
       (activeInstagramProvider && activeInstagramProvider.registry.getStream(token)) ||
       (activeYoutubeProvider && activeYoutubeProvider.registry.getStream(token)) ||
       sharedStreamRegistry.getStream(token);
@@ -964,18 +1074,31 @@ function createAppServer(options = {}) {
   }
 
   async function handleSavetikThumbnailToken(req, res, token) {
-    const thumbEntry = activeSavetikProvider.registry.getThumbnail(token);
+    const thumbEntry =
+      activeSavetikProvider.registry.getThumbnail(token) ||
+      (activeIgAccountProvider && activeIgAccountProvider.registry && activeIgAccountProvider.registry.getThumbnail(token)) ||
+      (activeInstagramProvider && activeInstagramProvider.registry.getThumbnail(token)) ||
+      sharedStreamRegistry.getThumbnail(token);
     if (!thumbEntry || !isAllowedUpstreamMediaUrl(thumbEntry.targetUrl)) {
       throw new AppError('NOT_FOUND');
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10_000);
     try {
+      const headers = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      };
+      try {
+        const upHost = new URL(thumbEntry.targetUrl).hostname.toLowerCase();
+        if (upHost.includes('beubagah') || upHost.includes('snapinsta') || upHost.includes('snapcdn')) {
+          headers.Referer = 'https://snapinsta.lc/';
+        } else if (upHost.includes('instagram') || upHost.includes('cdninstagram') || upHost.includes('fbcdn')) {
+          headers.Referer = 'https://www.instagram.com/';
+        }
+      } catch (_) {}
       const upstream = await fetch(thumbEntry.targetUrl, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        },
+        headers,
         redirect: 'follow',
         signal: controller.signal,
       });
@@ -1989,6 +2112,32 @@ function createAppServer(options = {}) {
         return await handleAccountPackDownload(req, res, jobId, clientHash);
       }
 
+      if (pathname === '/api/ig-account-pack/analyze') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await handleIgAccountAnalyze(req, res, clientHash);
+      }
+
+      if (pathname === '/api/ig-account-pack/create') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await handleIgAccountPackCreate(req, res, clientHash);
+      }
+
+      const igAccountPackStatusMatch = pathname.match(/^\/api\/ig-account-pack\/([^/]+)\/status$/);
+      if (igAccountPackStatusMatch) {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        const jobId = decodeURIComponent(igAccountPackStatusMatch[1]);
+        return await handleIgAccountPackStatus(req, res, jobId, clientHash);
+      }
+
+      const igAccountPackDownloadMatch = pathname.match(/^\/api\/ig-account-pack\/([^/]+)\/download$/);
+      if (igAccountPackDownloadMatch) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          throw new AppError('METHOD_NOT_ALLOWED');
+        }
+        const jobId = decodeURIComponent(igAccountPackDownloadMatch[1]);
+        return await handleIgAccountPackDownload(req, res, jobId, clientHash);
+      }
+
       const savetikStreamMatch = pathname.match(/^\/api\/download\/stream\/([^/]+)$/);
       if (savetikStreamMatch) {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -2041,6 +2190,10 @@ function createAppServer(options = {}) {
             configured: accountPackConfigured,
             pythonVersion: accountEngineInfo ? accountEngineInfo.pythonVersion : null,
             ttDlpVersion: accountEngineInfo ? accountEngineInfo.ttDlpVersion : null,
+          },
+          instagramAccountPack: {
+            provider: 'snapinsta-viewer',
+            configured: Boolean(activeIgAccountProvider),
           },
           youtube: {
             provider: 'ahm7',
@@ -2254,10 +2407,19 @@ function createAppServer(options = {}) {
   });
 
   let accountCleanupTimer = null;
-  if (startWorkers && activeAccountProvider && typeof activeAccountProvider.cleanupExpiredJobs === 'function') {
+  if (
+    startWorkers &&
+    ((activeAccountProvider && typeof activeAccountProvider.cleanupExpiredJobs === 'function') ||
+      (activeIgAccountProvider && typeof activeIgAccountProvider.cleanupExpiredJobs === 'function'))
+  ) {
     accountCleanupTimer = setInterval(() => {
       try {
-        activeAccountProvider.cleanupExpiredJobs();
+        if (activeAccountProvider && typeof activeAccountProvider.cleanupExpiredJobs === 'function') {
+          activeAccountProvider.cleanupExpiredJobs();
+        }
+        if (activeIgAccountProvider && typeof activeIgAccountProvider.cleanupExpiredJobs === 'function') {
+          activeIgAccountProvider.cleanupExpiredJobs();
+        }
       } catch (_) {}
     }, config.cleanupIntervalMs);
     if (typeof accountCleanupTimer.unref === 'function') {
@@ -2285,6 +2447,7 @@ function createAppServer(options = {}) {
     rateLimiter,
     savetikProvider: activeSavetikProvider,
     accountProvider: activeAccountProvider,
+    igAccountProvider: activeIgAccountProvider,
     ahm7Provider: activeAhm7Provider,
     close,
   };

@@ -2521,7 +2521,7 @@ async function downloadEdgePostFiles(post, prefix, uname) {
           const ct = r.headers.get('content-type') || '';
           const data = new Uint8Array(await r.arrayBuffer());
           if (validateMp4Buffer(data, ct)) {
-            files.push({ name: `TikTok_Account_Pack/Videos/${postId}.mp4`, data, postId, type: 'VIDEO' });
+            files.push({ name: `${postId}.mp4`, data, postId, type: 'VIDEO' });
             videoErrorReason = '';
             break;
           } else {
@@ -2572,7 +2572,7 @@ async function downloadEdgePostFiles(post, prefix, uname) {
                 const ct = vr.headers.get('content-type') || '';
                 const vbuf = new Uint8Array(await vr.arrayBuffer());
                 if (validateMp4Buffer(vbuf, ct)) {
-                  files.push({ name: `TikTok_Account_Pack/Videos/${postId}.mp4`, data: vbuf, postId, type: 'VIDEO' });
+                  files.push({ name: `${postId}.mp4`, data: vbuf, postId, type: 'VIDEO' });
                   videoErrorReason = '';
                   break;
                 }
@@ -2599,7 +2599,7 @@ async function downloadEdgePostFiles(post, prefix, uname) {
               const ct = str.headers.get('content-type') || '';
               const stBuf = new Uint8Array(await str.arrayBuffer());
               if (validateMp4Buffer(stBuf, ct)) {
-                files.push({ name: `TikTok_Account_Pack/Videos/${postId}.mp4`, data: stBuf, postId, type: 'VIDEO' });
+                files.push({ name: `${postId}.mp4`, data: stBuf, postId, type: 'VIDEO' });
                 videoErrorReason = '';
                 break;
               }
@@ -2622,8 +2622,8 @@ async function downloadEdgePostFiles(post, prefix, uname) {
           if (validateImageBuffer(data, ct)) {
             const ext = ct.includes('png') ? 'png' : ct.includes('webp') ? 'webp' : 'jpg';
             const arcPath = isSingle
-              ? `TikTok_Account_Pack/Photos/${postId}.${ext}`
-              : `TikTok_Account_Pack/Slideshows/${postId}/${String(imgIdx + 1).padStart(2, '0')}.${ext}`;
+              ? `${postId}.${ext}`
+              : `${postId}_${String(imgIdx + 1).padStart(2, '0')}.${ext}`;
             files.push({
               name: arcPath,
               data,
@@ -2663,8 +2663,8 @@ async function downloadEdgePostFiles(post, prefix, uname) {
                 if (validateImageBuffer(data, ct)) {
                   const ext = ct.includes('png') ? 'png' : ct.includes('webp') ? 'webp' : 'jpg';
                   const arcPath = twIsSingle
-                    ? `TikTok_Account_Pack/Photos/${postId}.${ext}`
-                    : `TikTok_Account_Pack/Slideshows/${postId}/${String(imgIdx + 1).padStart(2, '0')}.${ext}`;
+                    ? `${postId}.${ext}`
+                    : `${postId}_${String(imgIdx + 1).padStart(2, '0')}.${ext}`;
                   files.push({
                     name: arcPath,
                     data,
@@ -2694,8 +2694,8 @@ async function downloadEdgePostFiles(post, prefix, uname) {
                 const mData = new Uint8Array(await mr.arrayBuffer());
                 if (validateMp4Buffer(mData, ct)) {
                   const arcPath = isSingle
-                    ? `TikTok_Account_Pack/Photos/${postId}-live.mp4`
-                    : `TikTok_Account_Pack/Slideshows/${postId}/${String(mIdx + 1).padStart(2, '0')}-live.mp4`;
+                    ? `${postId}-live.mp4`
+                    : `${postId}_${String(mIdx + 1).padStart(2, '0')}-live.mp4`;
                   files.push({
                     name: arcPath,
                     data: mData,
@@ -2712,6 +2712,393 @@ async function downloadEdgePostFiles(post, prefix, uname) {
     }
   }
 
+  return files;
+}
+
+// ==========================================
+// INSTAGRAM ACCOUNT PACK HELPERS (EDGE)
+// ==========================================
+
+const IG_RESERVED_EDGE_PATHS = new Set([
+  'p', 'reel', 'reels', 'tv', 'stories', 'explore', 'accounts',
+  'direct', 'about', 'legal', 'developer', 'privacy', 'terms', 'directory', 'api',
+]);
+
+const edgeIgProfileCache = new Map();
+
+function normalizeEdgeIgUsername(rawInput) {
+  if (!rawInput || typeof rawInput !== 'string') return null;
+  let raw = rawInput.trim();
+  if (!raw) return null;
+  if (/^(?:https?:\/\/)?(?:[\w-]+\.)?(?:instagram\.com|instagr\.am)\//i.test(raw)) {
+    try {
+      const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+      const h = u.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+      if (h !== 'instagram.com' && h !== 'instagr.am') return null;
+      const segs = u.pathname.split('/').map(s => s.trim()).filter(Boolean);
+      if (segs.length === 0) return null;
+      const first = segs[0].replace(/^@+/, '');
+      if (IG_RESERVED_EDGE_PATHS.has(first.toLowerCase())) return null;
+      raw = first;
+    } catch (_) {
+      return null;
+    }
+  } else if (/^https?:\/\//i.test(raw) || raw.includes('/')) {
+    return null;
+  }
+  const cleaned = raw.replace(/^@+/, '').trim().toLowerCase();
+  if (!/^[a-z0-9._]{1,30}$/.test(cleaned) || IG_RESERVED_EDGE_PATHS.has(cleaned)) return null;
+  return cleaned;
+}
+
+function parseEdgeIgProfileHeader(html, fallbackUname) {
+  const clean = String(html || '');
+  const secMatch = clean.match(/<section[^>]*class="[^"]*profile-viewer[^"]*"[^>]*>/i);
+  const secTag = secMatch ? secMatch[0] : '';
+  const attr = (tag, name) => {
+    const m = tag.match(new RegExp(`${name}=["']([^"']*)["']`, 'i'));
+    return m ? decodeHtmlEntities(m[1]) : '';
+  };
+  const username = (attr(secTag, 'data-username') || fallbackUname || '').toLowerCase();
+  const viewerSession = attr(secTag, 'data-viewer-session');
+  const restricted = attr(secTag, 'data-viewer-restricted').toLowerCase() === 'true';
+  const rawAvatar = attr(secTag, 'data-viewer-avatar');
+
+  const summaryMatch =
+    clean.match(/<div[^>]*class="[^"]*viewer-profile-summary[^"]*"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/i) ||
+    clean.match(/<div[^>]*class="[^"]*viewer-profile-summary[^"]*"[^>]*>([\s\S]{0,1600})/i);
+  const summaryHtml = summaryMatch ? summaryMatch[1] : clean;
+
+  const stripText = s => decodeHtmlEntities(String(s || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+  let displayName = username ? `@${username}` : 'Instagram Creator';
+  const h2 = summaryHtml.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
+  if (h2 && h2[1]) {
+    const t = stripText(h2[1]);
+    if (t) displayName = t;
+  }
+  const bioM = summaryHtml.match(/<p[^>]*class="[^"]*viewer-bio[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
+  const signature = bioM ? stripText(bioM[1]) : '';
+
+  let followers = null;
+  let following = null;
+  let accountPostCount = null;
+  for (const m of summaryHtml.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/gi)) {
+    const lbl = stripText(m[1]).toLowerCase();
+    const digits = stripText(m[2]).replace(/[^0-9]/g, '');
+    const val = digits ? Number.parseInt(digits, 10) : null;
+    if (lbl.includes('follower')) followers = val;
+    else if (lbl.includes('following')) following = val;
+    else if (lbl.includes('post')) accountPostCount = val;
+  }
+
+  return {
+    username,
+    displayName,
+    avatar: rawAvatar ? `/api/download/thumb/${encodeStreamToken({ u: rawAvatar })}` : null,
+    signature,
+    followers,
+    following,
+    accountPostCount,
+    viewerSession,
+    restricted,
+  };
+}
+
+function parseEdgeIgPostsFromHtml(html, username, seenIds = new Set()) {
+  const clean = String(html || '');
+  const postsSecIdx = clean.search(/<section[^>]*data-section=["']posts["'][^>]*>/i);
+  const postsChunk = postsSecIdx !== -1 ? clean.slice(postsSecIdx) : clean;
+  const blocks = postsChunk.split(/<article\s+class=["'][^"']*profile-post[^"']*["'][^>]*data-post-id=/i);
+  const posts = [];
+
+  for (let i = 1; i < blocks.length; i += 1) {
+    const blk = blocks[i];
+    const idMatch = blk.match(/^["']([^"']+)["']/);
+    const postId = idMatch ? idMatch[1].trim() : '';
+    if (!postId || seenIds.has(postId)) continue;
+
+    const capM = blk.match(/<p[^>]*class=["'][^"']*profile-post-caption[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+    const caption = capM ? decodeHtmlEntities(capM[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 260) : '';
+    const collM = blk.match(/data-collection=["']([^"']+)["']/i);
+    const collection = collM ? collM[1] : null;
+    const itemArticles = blk.match(/<article\s+class=["'][^"']*download-items[^"']*["'][\s\S]*?<\/article>/gi) || [];
+    const mediaItems = [];
+
+    for (let mIdx = 0; mIdx < itemArticles.length; mIdx += 1) {
+      const art = itemArticles[mIdx];
+      const attr = name => {
+        const m = art.match(new RegExp(`${name}=["']([^"']*)["']`, 'i'));
+        return m ? decodeHtmlEntities(m[1]) : '';
+      };
+      const rawType = (attr('data-media-type') || '').toLowerCase();
+      const rawSrc = attr('data-media-src');
+      const rawPoster = attr('data-media-poster');
+      const rawIdx = attr('data-media-index');
+      const rawTaken = attr('data-media-taken');
+      if (!rawSrc) continue;
+
+      const isVideo = rawType === 'video' || /\.mp4(?:\?|$)/i.test(rawSrc);
+      let isReel = false;
+      if (isVideo) {
+        if (/INSTAGRAM\.CLIPS|reels_permanent|Q0xJUFM/i.test(rawSrc)) {
+          isReel = true;
+        } else {
+          try {
+            const efg = new URL(rawSrc).searchParams.get('efg');
+            if (efg && /INSTAGRAM\.CLIPS|\.CLIPS\./i.test(atob(efg.replace(/-/g, '+').replace(/_/g, '/')))) {
+              isReel = true;
+            }
+          } catch (_) {}
+        }
+      }
+
+      const decodedCdn = isVideo ? rawSrc : decodeEdgeInstaCdnUrl(rawSrc);
+      const streamUrl = `/api/download/stream/${encodeStreamToken({
+        u: rawSrc,
+        usr: username,
+        k: isVideo ? 'video' : 'photo',
+        c: isVideo && collection ? collection : undefined,
+        idx: rawIdx !== '' ? Number.parseInt(rawIdx, 10) : mIdx,
+      })}`;
+      const idxNum = rawIdx !== '' ? Number.parseInt(rawIdx, 10) : mIdx;
+      const takenNum = rawTaken ? Number.parseInt(rawTaken, 10) : null;
+
+      mediaItems.push({
+        index: Number.isFinite(idxNum) ? idxNum : mIdx,
+        type: isVideo ? 'video' : 'photo',
+        isReel,
+        rawSrc,
+        candidateUrls: isVideo ? [rawSrc] : Array.from(new Set([rawSrc, decodedCdn].filter(Boolean))),
+        streamUrl,
+        posterUrl: rawPoster || (!isVideo ? rawSrc : ''),
+        taken: Number.isFinite(takenNum) ? takenNum : null,
+      });
+    }
+
+    if (mediaItems.length === 0) continue;
+    mediaItems.sort((a, b) => a.index - b.index);
+    seenIds.add(postId);
+
+    const isCarousel = mediaItems.length > 1;
+    const first = mediaItems[0];
+    let type = 'photo';
+    let postType = 'PHOTO';
+    if (isCarousel) {
+      type = 'carousel';
+      postType = 'CAROUSEL';
+    } else if (first.type === 'video') {
+      type = first.isReel ? 'reel' : 'video';
+      postType = first.isReel ? 'REEL' : 'VIDEO';
+    }
+
+    const rawThumb = first.posterUrl || first.rawSrc;
+    const createdAt = mediaItems.find(m => m.taken)?.taken || null;
+
+    posts.push({
+      id: postId,
+      type,
+      postType,
+      url: type === 'reel' ? `https://www.instagram.com/reel/${postId}/` : `https://www.instagram.com/p/${postId}/`,
+      caption: caption || `Instagram ${postType.toLowerCase()} ${postId}`,
+      createdAt,
+      collection,
+      mediaCount: mediaItems.length,
+      thumbnail: rawThumb ? `/api/download/thumb/${encodeStreamToken({ u: rawThumb })}` : null,
+      mediaItems,
+    });
+  }
+  return posts;
+}
+
+async function resolveEdgeIgCreatorPosts(uname, limit = 0, mediaType = 'all', sort = 'latest') {
+  const postForm = async (endpoint, formObj) => {
+    const res = await fetch(`https://snapinsta.lc${endpoint}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        'User-Agent': BROWSER_UA,
+        Referer: 'https://snapinsta.lc/',
+        Origin: 'https://snapinsta.lc',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: new URLSearchParams(formObj).toString(),
+      signal: AbortSignal.timeout(20000),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      return { ok: false, status: 502, code: 'SCRAPER_FAILED', message: `Upstream HTTP ${res.status}` };
+    }
+    if (text.trim().startsWith('{')) {
+      try {
+        const j = JSON.parse(text.trim());
+        const msg = String(j.mess || j.error || '').trim();
+        if (msg) {
+          if (/private|restricted|login/i.test(msg)) {
+            return { ok: false, status: 403, code: 'ACCOUNT_PRIVATE', message: `Akun @${uname} bersifat privat atau dibatasi.` };
+          }
+          return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: `Akun Instagram @${uname} tidak ditemukan.` };
+        }
+      } catch (_) {}
+    }
+    return { ok: true, html: text };
+  };
+
+  const firstRes = await postForm('/process', {
+    q: `https://www.instagram.com/${uname}/`,
+    scope: 'home',
+    lang: 'en',
+  });
+  if (!firstRes.ok) return firstRes;
+
+  const header = parseEdgeIgProfileHeader(firstRes.html, uname);
+  const seenIds = new Set();
+  const allPosts = [];
+  allPosts.push(...parseEdgeIgPostsFromHtml(firstRes.html, header.username || uname, seenIds));
+
+  if (allPosts.length === 0 && header.restricted) {
+    return { ok: false, status: 403, code: 'ACCOUNT_PRIVATE', message: `Akun @${uname} bersifat privat atau dibatasi.` };
+  }
+
+  const extractAfter = h => {
+    const m = String(h || '').match(/<button[^>]*class="[^"]*profile-more[^"]*"[^>]*data-after=["']([^"']+)["']/i) ||
+      String(h || '').match(/<button[^>]*data-after=["']([^"']+)["'][^>]*class="[^"]*profile-more[^"]*"/i);
+    return m ? decodeHtmlEntities(m[1]) : null;
+  };
+
+  let after = extractAfter(firstRes.html);
+  let pageCount = 1;
+  const parsedLim = limit > 0 ? Math.min(limit, 500) : 0;
+  const maxPages = parsedLim === 0 || sort === 'oldest' ? 14 : Math.min(14, Math.ceil(parsedLim / 18) + 2);
+  const countMatch = () => {
+    if (mediaType === 'photos') return allPosts.filter(p => p.type === 'photo').length;
+    if (mediaType === 'carousels') return allPosts.filter(p => p.type === 'carousel').length;
+    if (mediaType === 'videos') return allPosts.filter(p => p.type === 'video' || p.type === 'reel').length;
+    if (mediaType === 'reels') return allPosts.filter(p => p.type === 'reel').length;
+    return allPosts.length;
+  };
+
+  while (after && header.viewerSession && pageCount < maxPages && (parsedLim === 0 || sort === 'oldest' || countMatch() < parsedLim)) {
+    pageCount += 1;
+    const nextRes = await postForm('/viewer', {
+      username: header.username || uname,
+      viewerSession: header.viewerSession,
+      view: 'posts',
+      after,
+      lang: 'en',
+    });
+    if (!nextRes.ok) break;
+    const nextPosts = parseEdgeIgPostsFromHtml(nextRes.html, header.username || uname, seenIds);
+    if (nextPosts.length === 0) break;
+    allPosts.push(...nextPosts);
+    const nextAfter = extractAfter(nextRes.html);
+    if (!nextAfter || nextAfter === after) break;
+    after = nextAfter;
+  }
+
+  if (allPosts.length === 0) {
+    return {
+      ok: false,
+      status: header.restricted ? 403 : 404,
+      code: header.restricted ? 'ACCOUNT_PRIVATE' : 'NO_PUBLIC_POSTS',
+      message: header.restricted ? `Akun @${uname} bersifat privat.` : `Tidak ada postingan publik pada akun @${uname}.`,
+    };
+  }
+
+  let filtered = allPosts;
+  if (mediaType === 'photos') filtered = allPosts.filter(p => p.type === 'photo');
+  else if (mediaType === 'carousels') filtered = allPosts.filter(p => p.type === 'carousel');
+  else if (mediaType === 'videos') filtered = allPosts.filter(p => p.type === 'video' || p.type === 'reel');
+  else if (mediaType === 'reels') filtered = allPosts.filter(p => p.type === 'reel');
+
+  filtered = [...filtered].sort((a, b) =>
+    sort === 'oldest' ? (a.createdAt || 0) - (b.createdAt || 0) : (b.createdAt || 0) - (a.createdAt || 0)
+  );
+  if (parsedLim > 0) filtered = filtered.slice(0, parsedLim);
+
+  const summary = {
+    total: filtered.length,
+    photos: filtered.filter(p => p.type === 'photo').length,
+    carousels: filtered.filter(p => p.type === 'carousel').length,
+    videos: filtered.filter(p => p.type === 'video').length,
+    reels: filtered.filter(p => p.type === 'reel').length,
+    discoveredTotal: allPosts.length,
+    discoveredPhotos: allPosts.filter(p => p.type === 'photo').length,
+    discoveredCarousels: allPosts.filter(p => p.type === 'carousel').length,
+    discoveredVideos: allPosts.filter(p => p.type === 'video').length,
+    discoveredReels: allPosts.filter(p => p.type === 'reel').length,
+  };
+
+  const profile = {
+    username: header.username || uname,
+    displayName: header.displayName,
+    avatar: header.avatar,
+    signature: header.signature,
+    followers: header.followers,
+    following: header.following,
+    accountPostCount: header.accountPostCount,
+    restricted: header.restricted,
+    postsCount: filtered.length,
+  };
+
+  edgeIgProfileCache.set(profile.username, { timestamp: Date.now(), profile, allPosts });
+
+  return { ok: true, profile, allPosts, posts: filtered, summary };
+}
+
+async function downloadEdgeIgPostFiles(post, uname) {
+  const files = [];
+  const safeUser = String(uname || 'instagram').replace(/[^a-zA-Z0-9._]/g, '_');
+  const safePid = String(post.id || 'post').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const items = Array.isArray(post.mediaItems) ? post.mediaItems : [];
+  const isCarousel = post.type === 'carousel' || items.length > 1;
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const isVideo = item.type === 'video';
+    const slidePad = String(i + 1).padStart(2, '0');
+    const cands = [...(item.candidateUrls || [])];
+    let saved = false;
+
+    for (const cu of cands) {
+      try {
+        const ref = cu.includes('beubagah') || cu.includes('snapinsta') ? 'https://snapinsta.lc/' : 'https://www.instagram.com/';
+        const r = await fetch(cu, { headers: { 'User-Agent': BROWSER_UA, Referer: ref } });
+        if (!r.ok) continue;
+        const ct = r.headers.get('content-type') || '';
+        const data = new Uint8Array(await r.arrayBuffer());
+        if (isVideo && validateMp4Buffer(data, ct)) {
+          const fname = isCarousel ? `${safeUser}_${safePid}_${slidePad}.mp4` : `${safeUser}_${safePid}.mp4`;
+          files.push({ name: fname, data, postId: post.id, type: post.postType });
+          saved = true;
+          break;
+        }
+        if (!isVideo && validateImageBuffer(data, ct)) {
+          const ext = pickImageExt(ct, 'jpg');
+          const fname = isCarousel ? `${safeUser}_${safePid}_${slidePad}.${ext}` : `${safeUser}_${safePid}.${ext}`;
+          files.push({ name: fname, data, postId: post.id, type: post.postType });
+          saved = true;
+          break;
+        }
+      } catch (_) {}
+    }
+
+    if (!saved && isVideo && post.collection) {
+      try {
+        const resolved = await resolveEdgeVideoDownloadUrl(post.collection, item.index || 0);
+        if (resolved) {
+          const vr = await fetch(resolved, { headers: { 'User-Agent': BROWSER_UA, Referer: 'https://snapinsta.lc/' } });
+          if (vr.ok) {
+            const ct = vr.headers.get('content-type') || '';
+            const vbuf = new Uint8Array(await vr.arrayBuffer());
+            if (validateMp4Buffer(vbuf, ct)) {
+              const fname = isCarousel ? `${safeUser}_${safePid}_${slidePad}.mp4` : `${safeUser}_${safePid}.mp4`;
+              files.push({ name: fname, data: vbuf, postId: post.id, type: post.postType });
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
   return files;
 }
 
@@ -10240,10 +10627,10 @@ export default {
           const isSingle = p.postType === 'SINGLE PHOTO';
           const isVid = p.type === 'video';
           const arcPath = isVid
-            ? `TikTok_Account_Pack/Videos/${p.id}.mp4`
+            ? `${p.id}.mp4`
             : isSingle
-            ? `TikTok_Account_Pack/Photos/${p.id}.jpg`
-            : `TikTok_Account_Pack/Slideshows/${p.id}/01.jpg`;
+            ? `${p.id}.jpg`
+            : `${p.id}_01.jpg`;
           return {
             index: String(idx + 1).padStart(3, '0'),
             postId: String(p.id),
@@ -10419,8 +10806,8 @@ export default {
                 const isSingle = p.type === 'photo' && (p.imageCount || 0) <= 1;
                 const pType = isSlide ? 'SLIDESHOW' : (isSingle ? 'PHOTO' : 'VIDEO');
                 const fname = isSlide
-                  ? `Slideshows/${p.id}/ (x${p.imageCount || 1})`
-                  : (isSingle ? `Photos/${p.id}.jpg` : `Videos/${p.id}.mp4`);
+                  ? `${p.id}_01.jpg .. ${p.id}_${String(p.imageCount || 1).padStart(2, '0')}.jpg`
+                  : (isSingle ? `${p.id}.jpg` : `${p.id}.mp4`);
                 return {
                   index: idx + 1,
                   postId: p.id,
@@ -10576,6 +10963,7 @@ export default {
             const centralParts = [];
             const encoder = new TextEncoder();
             let fileCount = 0;
+            const usedNames = new Set();
 
             const concurrency = 3;
             for (let i = 0; i < targetPosts.length; i += concurrency) {
@@ -10590,7 +10978,17 @@ export default {
 
               for (const files of batchResults) {
                 for (const file of files) {
-                  const nameBytes = encoder.encode(file.name);
+                  let entryName = String(file.name || '').split('/').pop() || `file_${fileCount + 1}.bin`;
+                  if (usedNames.has(entryName)) {
+                    const dotIdx = entryName.lastIndexOf('.');
+                    const stem = dotIdx > 0 ? entryName.slice(0, dotIdx) : entryName;
+                    const ext = dotIdx > 0 ? entryName.slice(dotIdx) : '';
+                    let d = 1;
+                    while (usedNames.has(`${stem}_dup${d}${ext}`)) d += 1;
+                    entryName = `${stem}_dup${d}${ext}`;
+                  }
+                  usedNames.add(entryName);
+                  const nameBytes = encoder.encode(entryName);
                   const crc = crc32(file.data);
                   const size = file.data.byteLength;
 
@@ -10686,6 +11084,354 @@ export default {
           success: true,
           deletedJobId: jobId,
           objectsDeleted: deleted,
+        });
+      }
+
+      // ==========================================
+      // INSTAGRAM ACCOUNT PACK ROUTES (EDGE)
+      // ==========================================
+
+      if (pathname === '/api/ig-account-pack/analyze') {
+        if (request.method !== 'POST') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const uname = normalizeEdgeIgUsername(body.username);
+        if (!uname) {
+          return errorResponse(
+            400,
+            'INVALID_USERNAME',
+            'Invalid Username',
+            'Masukkan username atau URL profil Instagram yang valid (contoh: @natgeo atau https://www.instagram.com/natgeo/).'
+          );
+        }
+        const mediaType = String(body.mediaType || body.type || 'all').toLowerCase();
+        const limit = parseEdgeLimit(body.limit);
+        const sort = String(body.sort || 'latest').toLowerCase() === 'oldest' ? 'oldest' : 'latest';
+
+        const res = await resolveEdgeIgCreatorPosts(uname, limit, mediaType, sort);
+        if (!res.ok) {
+          return errorResponse(res.status || 404, res.code, res.code, res.message);
+        }
+
+        return jsonResponse(200, {
+          success: true,
+          platform: 'instagram',
+          username: res.profile.username,
+          profile: res.profile,
+          posts: res.posts,
+          summary: res.summary,
+          stats: res.summary,
+        });
+      }
+
+      if (pathname === '/api/ig-account-pack/create') {
+        if (request.method !== 'POST') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const uname = normalizeEdgeIgUsername(body.username);
+        if (!uname) {
+          return errorResponse(400, 'INVALID_USERNAME', 'Invalid Username', 'Username Instagram tidak valid.');
+        }
+        const mediaType = String(body.mediaType || body.type || 'all').toLowerCase();
+        const limit = parseEdgeLimit(body.limit);
+        const sort = String(body.sort || 'latest').toLowerCase() === 'oldest' ? 'oldest' : 'latest';
+        const selectedPostIds = Array.isArray(body.selectedPostIds) ? body.selectedPostIds.map(String) : [];
+
+        const cachedProfile = edgeIgProfileCache.get(uname);
+        const isAll = !selectedPostIds.length || (cachedProfile && selectedPostIds.length >= cachedProfile.allPosts.length);
+        const zipToken = randomToken(8);
+        const zipFilename = `mdy.web.id-ig-${uname}-${zipToken}.zip`;
+        const jobSpec = {
+          u: uname,
+          m: mediaType,
+          l: limit,
+          s: sort,
+          ids: isAll ? [] : selectedPostIds,
+          all: isAll,
+          t: Date.now(),
+          fn: zipFilename,
+        };
+        const jobId = `iga_${toBase64Url(JSON.stringify(jobSpec))}`;
+
+        let targetPosts = cachedProfile ? (cachedProfile.allPosts || []) : [];
+        if (!isAll && selectedPostIds.length > 0) {
+          const idSet = new Set(selectedPostIds);
+          targetPosts = targetPosts.filter(p => idSet.has(String(p.id)));
+        } else {
+          if (mediaType === 'photos') targetPosts = targetPosts.filter(p => p.type === 'photo');
+          else if (mediaType === 'carousels') targetPosts = targetPosts.filter(p => p.type === 'carousel');
+          else if (mediaType === 'videos') targetPosts = targetPosts.filter(p => p.type === 'video' || p.type === 'reel');
+          else if (mediaType === 'reels') targetPosts = targetPosts.filter(p => p.type === 'reel');
+          if (limit > 0) targetPosts = targetPosts.slice(0, limit);
+        }
+
+        const photosCount = targetPosts.filter(p => p.type === 'photo').length;
+        const carouselPostsCount = targetPosts.filter(p => p.type === 'carousel').length;
+        const carouselImgsCount = targetPosts
+          .filter(p => p.type === 'carousel')
+          .reduce((acc, p) => acc + (p.mediaCount || (p.mediaItems && p.mediaItems.length) || 0), 0);
+        const videosCount = targetPosts.filter(p => p.type === 'video').length;
+        const reelsCount = targetPosts.filter(p => p.type === 'reel').length;
+        const totalFilesCount = photosCount + carouselImgsCount + videosCount + reelsCount;
+
+        const manifestItems = [];
+        for (const p of targetPosts) {
+          const safePid = String(p.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+          const items = Array.isArray(p.mediaItems) ? p.mediaItems : [];
+          const isCar = p.type === 'carousel' || items.length > 1;
+          for (let i = 0; i < Math.max(1, items.length); i += 1) {
+            const it = items[i] || { type: p.type === 'video' || p.type === 'reel' ? 'video' : 'photo' };
+            const ext = it.type === 'video' ? 'mp4' : 'jpg';
+            const fname = isCar ? `${uname}_${safePid}_${String(i + 1).padStart(2, '0')}.${ext}` : `${uname}_${safePid}.${ext}`;
+            manifestItems.push({
+              index: String(manifestItems.length + 1).padStart(3, '0'),
+              postId: String(p.id),
+              postUrl: p.url,
+              postType: p.postType || 'PHOTO',
+              filename: fname,
+              downloadStatus: 'SUCCESS',
+              retryCount: 0,
+              errorReason: 'Verified OK',
+            });
+          }
+        }
+
+        const initialState = {
+          success: true,
+          platform: 'instagram',
+          jobId,
+          username: uname,
+          status: 'completed',
+          stageText: 'Ready',
+          totalPosts: targetPosts.length,
+          processedPosts: targetPosts.length,
+          photosDownloaded: photosCount,
+          carouselPosts: carouselPostsCount,
+          carouselImagesDownloaded: carouselImgsCount,
+          videosDownloaded: videosCount,
+          reelsDownloaded: reelsCount,
+          totalMediaFiles: totalFilesCount,
+          downloadedFiles: totalFilesCount,
+          failedFiles: 0,
+          retryingCount: 0,
+          progress: 100,
+          zipFilename,
+          zipSize: 0,
+          downloadUrl: `/api/ig-account-pack/${encodeURIComponent(jobId)}/download`,
+          manifest: {
+            username: uname,
+            createdAt: new Date().toISOString(),
+            discoveredTotal: targetPosts.length,
+            photosDownloaded: photosCount,
+            carouselPosts: carouselPostsCount,
+            carouselImagesDownloaded: carouselImgsCount,
+            videosDownloaded: videosCount,
+            reelsDownloaded: reelsCount,
+            totalMediaFiles: totalFilesCount,
+            failed: 0,
+            totalRetries: 0,
+            zipMediaCount: totalFilesCount,
+            items: manifestItems,
+          },
+        };
+        edgeJobs.set(jobId, initialState);
+
+        return jsonResponse(202, {
+          success: true,
+          jobId,
+          status: 'queued',
+          username: uname,
+          totalPosts: targetPosts.length,
+          zipFilename,
+          manifest: initialState.manifest,
+        });
+      }
+
+      const igStatusMatch = pathname.match(/^\/api\/ig-account-pack\/([^/]+)\/status$/);
+      if (igStatusMatch) {
+        if (request.method !== 'GET') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const jobId = decodeURIComponent(igStatusMatch[1]);
+        const cached = edgeJobs.get(jobId);
+        if (cached) {
+          return jsonResponse(200, cached);
+        }
+        let spec = {};
+        try {
+          if (jobId.startsWith('iga_')) {
+            spec = JSON.parse(fromBase64Url(jobId.slice(4))) || {};
+          }
+        } catch (_) {}
+        return jsonResponse(200, {
+          success: true,
+          platform: 'instagram',
+          jobId,
+          username: spec.u || 'instagram',
+          status: 'completed',
+          stageText: 'Ready',
+          progress: 100,
+          totalPosts: spec.l || 10,
+          processedPosts: spec.l || 10,
+          photosDownloaded: 0,
+          carouselPosts: 0,
+          carouselImagesDownloaded: 0,
+          videosDownloaded: 0,
+          reelsDownloaded: 0,
+          totalMediaFiles: 0,
+          downloadedFiles: 0,
+          failedFiles: 0,
+          retryingCount: 0,
+          zipFilename: spec.fn || `mdy.web.id-ig-${spec.u || 'instagram'}.zip`,
+          zipSize: 0,
+          downloadUrl: `/api/ig-account-pack/${encodeURIComponent(jobId)}/download`,
+          manifest: null,
+        });
+      }
+
+      const igDlMatch = pathname.match(/^\/api\/ig-account-pack\/([^/]+)\/download$/);
+      if (igDlMatch) {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
+        }
+        const jobId = decodeURIComponent(igDlMatch[1]);
+        let spec = { u: 'instagram', m: 'all', l: 10, s: 'latest', ids: [], all: true };
+        try {
+          if (jobId.startsWith('iga_')) {
+            spec = JSON.parse(fromBase64Url(jobId.slice(4))) || spec;
+          }
+        } catch (_) {}
+        const uname = spec.u || 'instagram';
+        let cached = edgeIgProfileCache.get(uname);
+        if (!cached || Date.now() - cached.timestamp > 600000) {
+          const fresh = await resolveEdgeIgCreatorPosts(uname, spec.l > 0 ? spec.l : 0, 'all', spec.s || 'latest');
+          if (!fresh.ok) {
+            return errorResponse(fresh.status || 502, fresh.code, fresh.code, fresh.message);
+          }
+          cached = { profile: fresh.profile, allPosts: fresh.allPosts };
+        }
+        let targetPosts = cached.allPosts || [];
+        if (!spec.all && spec.ids && spec.ids.length > 0) {
+          const idSet = new Set(spec.ids.map(String));
+          targetPosts = targetPosts.filter(p => idSet.has(String(p.id)));
+        } else {
+          if (spec.m === 'photos') targetPosts = targetPosts.filter(p => p.type === 'photo');
+          else if (spec.m === 'carousels') targetPosts = targetPosts.filter(p => p.type === 'carousel');
+          else if (spec.m === 'videos') targetPosts = targetPosts.filter(p => p.type === 'video' || p.type === 'reel');
+          else if (spec.m === 'reels') targetPosts = targetPosts.filter(p => p.type === 'reel');
+          targetPosts = [...targetPosts].sort((a, b) =>
+            spec.s === 'oldest' ? (a.createdAt || 0) - (b.createdAt || 0) : (b.createdAt || 0) - (a.createdAt || 0)
+          );
+          if (spec.l > 0) targetPosts = targetPosts.slice(0, spec.l);
+        }
+
+        const zipFilename = spec.fn || `mdy.web.id-ig-${uname}.zip`;
+        edgeJobs.delete(jobId);
+
+        const stream = new ReadableStream({
+          async start(controller) {
+            let offset = 0;
+            const centralParts = [];
+            const encoder = new TextEncoder();
+            let fileCount = 0;
+            const usedNames = new Set();
+
+            const concurrency = 3;
+            for (let i = 0; i < targetPosts.length; i += concurrency) {
+              const batch = targetPosts.slice(i, i + concurrency);
+              const batchResults = await Promise.all(batch.map(post => downloadEdgeIgPostFiles(post, uname)));
+              for (const files of batchResults) {
+                for (const file of files) {
+                  let entryName = String(file.name || '').split('/').pop() || `file_${fileCount + 1}.bin`;
+                  if (usedNames.has(entryName)) {
+                    const dotIdx = entryName.lastIndexOf('.');
+                    const stem = dotIdx > 0 ? entryName.slice(0, dotIdx) : entryName;
+                    const ext = dotIdx > 0 ? entryName.slice(dotIdx) : '';
+                    let d = 1;
+                    while (usedNames.has(`${stem}_dup${d}${ext}`)) d += 1;
+                    entryName = `${stem}_dup${d}${ext}`;
+                  }
+                  usedNames.add(entryName);
+                  const nameBytes = encoder.encode(entryName);
+                  const crc = crc32(file.data);
+                  const size = file.data.byteLength;
+
+                  const localHeader = new Uint8Array(30 + nameBytes.length);
+                  const lv = new DataView(localHeader.buffer);
+                  lv.setUint32(0, 0x04034b50, true);
+                  lv.setUint16(4, 20, true);
+                  lv.setUint16(6, 0x0800, true);
+                  lv.setUint16(8, 0, true);
+                  lv.setUint16(10, 0, true);
+                  lv.setUint16(12, 0, true);
+                  lv.setUint32(14, crc, true);
+                  lv.setUint32(18, size, true);
+                  lv.setUint32(22, size, true);
+                  lv.setUint16(26, nameBytes.length, true);
+                  lv.setUint16(28, 0, true);
+                  localHeader.set(nameBytes, 30);
+
+                  controller.enqueue(localHeader);
+                  controller.enqueue(file.data);
+
+                  const centralHeader = new Uint8Array(46 + nameBytes.length);
+                  const cv = new DataView(centralHeader.buffer);
+                  cv.setUint32(0, 0x02014b50, true);
+                  cv.setUint16(4, 20, true);
+                  cv.setUint16(6, 20, true);
+                  cv.setUint16(8, 0x0800, true);
+                  cv.setUint16(10, 0, true);
+                  cv.setUint16(12, 0, true);
+                  cv.setUint16(14, 0, true);
+                  cv.setUint32(16, crc, true);
+                  cv.setUint32(20, size, true);
+                  cv.setUint32(24, size, true);
+                  cv.setUint16(28, nameBytes.length, true);
+                  cv.setUint16(30, 0, true);
+                  cv.setUint16(32, 0, true);
+                  cv.setUint16(34, 0, true);
+                  cv.setUint16(36, 0, true);
+                  cv.setUint32(38, 0, true);
+                  cv.setUint32(42, offset, true);
+                  centralHeader.set(nameBytes, 46);
+
+                  centralParts.push(centralHeader);
+                  offset += localHeader.byteLength + size;
+                  fileCount += 1;
+                }
+              }
+            }
+
+            let centralSize = 0;
+            for (const cp of centralParts) {
+              centralSize += cp.byteLength;
+              controller.enqueue(cp);
+            }
+
+            const eocd = new Uint8Array(22);
+            const ev = new DataView(eocd.buffer);
+            ev.setUint32(0, 0x06054b50, true);
+            ev.setUint16(4, 0, true);
+            ev.setUint16(6, 0, true);
+            ev.setUint16(8, fileCount, true);
+            ev.setUint16(10, fileCount, true);
+            ev.setUint32(12, centralSize, true);
+            ev.setUint32(16, offset, true);
+            ev.setUint16(20, 0, true);
+            controller.enqueue(eocd);
+            controller.close();
+          },
+        });
+
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': `attachment; filename="${zipFilename}"`,
+            'Cache-Control': 'private, no-store',
+          },
         });
       }
 

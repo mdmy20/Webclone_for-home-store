@@ -270,22 +270,22 @@ async function runTests() {
 
     const carlaEntryNames = carlaZipCheck.entries.map((e) => e.name);
     for (const name of carlaEntryNames) {
-      assert.ok(name.startsWith('TikTok_Account_Pack/'), `Every entry must be under TikTok_Account_Pack/, found: ${name}`);
+      assert.equal(name.includes('/'), false, `Flat ZIP must not contain folders, found: ${name}`);
     }
     assert.equal(carlaEntryNames.includes('profile.json'), false, 'ZIP must NEVER contain profile.json');
     const carlaMp4Entries = carlaZipCheck.entries.filter((e) => e.name.endsWith('.mp4'));
     const carlaPhotoEntries = carlaZipCheck.entries.filter((e) => e.name !== 'profile.json' && !e.name.endsWith('.mp4'));
-    assert.equal(carlaMp4Entries.length, carlaVideos.length, 'Every selected video must be in TikTok_Account_Pack/Videos/');
+    assert.equal(carlaMp4Entries.length, carlaVideos.length, 'Every selected video must be in flat ZIP root');
     for (const v of carlaMp4Entries) {
       assert.equal(v.isMp4, true, `Video ${v.name} must have valid MP4 ftyp header`);
       assert.ok(v.size > 10000, `Video ${v.name} size must be > 10KB`);
-      assert.match(v.name, /^TikTok_Account_Pack\/Videos\/\d+\.mp4$/);
+      assert.match(v.name, /^\d+(?:_\d{2})?(?:-live)?\.mp4$/);
     }
-    assert.ok(carlaPhotoEntries.length >= carlaPhotos.length, 'Photo entries must exist under TikTok_Account_Pack/Photos/ or Slideshows/');
+    assert.ok(carlaPhotoEntries.length >= carlaPhotos.length, 'Photo entries must exist in flat ZIP root');
     for (const img of carlaPhotoEntries) {
       assert.equal(img.isImage, true, `Photo ${img.name} must have valid JPEG/PNG/WebP magic bytes`);
       assert.ok(img.size > 1000, `Photo ${img.name} size must be > 1KB`);
-      assert.match(img.name, /^TikTok_Account_Pack\/(Photos\/\d+|Slideshows\/\d+\/\d{2})\.(jpg|png|webp)$/);
+      assert.match(img.name, /^\d+(?:_\d{2})?\.(jpg|png|webp)$/);
     }
     fs.rmSync(carlaExtractDir, { recursive: true, force: true });
 
@@ -349,18 +349,18 @@ async function runTests() {
 
     const odreyEntryNames = odreyZipCheck.entries.map((e) => e.name);
     for (const name of odreyEntryNames) {
-      assert.ok(name.startsWith('TikTok_Account_Pack/'), `Every entry must be under TikTok_Account_Pack/, found: ${name}`);
+      assert.equal(name.includes('/'), false, `Flat ZIP must not contain folders, found: ${name}`);
     }
     const odreyMp4Entries = odreyZipCheck.entries.filter((e) => e.name.endsWith('.mp4'));
     const odreyPhotoEntries = odreyZipCheck.entries.filter((e) => e.name !== 'profile.json' && !e.name.endsWith('.mp4'));
     assert.equal(odreyMp4Entries.length, odreyVideos.length);
     for (const v of odreyMp4Entries) {
       assert.equal(v.isMp4, true, `Video ${v.name} must have valid MP4 header`);
-      assert.match(v.name, /^TikTok_Account_Pack\/Videos\/\d+\.mp4$/);
+      assert.match(v.name, /^\d+(?:_\d{2})?(?:-live)?\.mp4$/);
     }
     for (const img of odreyPhotoEntries) {
       assert.equal(img.isImage, true, `Photo ${img.name} must have valid image magic bytes`);
-      assert.match(img.name, /^TikTok_Account_Pack\/(Photos\/\d+|Slideshows\/\d+\/\d{2})\.(jpg|png|webp)$/);
+      assert.match(img.name, /^\d+(?:_\d{2})?\.(jpg|png|webp)$/);
     }
     fs.rmSync(odreyExtractDir, { recursive: true, force: true });
 

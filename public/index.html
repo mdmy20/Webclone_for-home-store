@@ -4,18 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Tiksavegram - Fast, simple media downloading from TikTok, YouTube and more in the quality you want." />
-  <meta name="theme-color" content="#080a0f" />
+  <meta name="theme-color" content="#140b10" />
   <meta name="google-adsense-account" content="ca-pub-6711078190397912">
   <title>Tiksavegram - Media Downloader</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" as="image" href="/assets/tiksavegram-logo.webp" type="image/webp" fetchpriority="high" />
-  <link rel="stylesheet" href="/styles.css?v=20261114-ios27" />
-  <link rel="stylesheet" href="/css/video-editor.css?v=20261114-ios27" />
+  <link rel="stylesheet" href="/styles.css?v=20261115-chrome-glass" />
+  <link rel="stylesheet" href="/css/video-editor.css?v=20261115-chrome-glass" />
   <!-- Google AdSense Policy-Compliant Script -->
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6711078190397912"
      crossorigin="anonymous"></script>
 </head>
 <body>
-  <!-- Ambient Liquid Silk Mesh Background (matching reference wallpaper) -->
+  <!-- Chrome-inspired Warm Gradient Ambient Background -->
   <div class="liquid-bg-container" aria-hidden="true">
     <div class="liquid-mesh-base"></div>
     <div class="liquid-glow-orb orb-indigo"></div>
@@ -26,27 +29,27 @@
       <svg class="silk-wave-svg" viewBox="0 0 1440 900" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
         <defs>
           <linearGradient id="silkRibbon1" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#1e1b4b" stop-opacity="0.88" />
-            <stop offset="30%" stop-color="#3b0764" stop-opacity="0.9" />
-            <stop offset="65%" stop-color="#86198f" stop-opacity="0.82" />
-            <stop offset="85%" stop-color="#c026d3" stop-opacity="0.85" />
-            <stop offset="100%" stop-color="#ec4899" stop-opacity="0.75" />
+            <stop offset="0%" stop-color="#3a0d1e" stop-opacity="0.9" />
+            <stop offset="32%" stop-color="#7c183c" stop-opacity="0.88" />
+            <stop offset="65%" stop-color="#d83178" stop-opacity="0.82" />
+            <stop offset="86%" stop-color="#ff6b9d" stop-opacity="0.78" />
+            <stop offset="100%" stop-color="#ff7248" stop-opacity="0.76" />
           </linearGradient>
           <linearGradient id="silkRibbon2" x1="100%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="#d946ef" stop-opacity="0.7" />
-            <stop offset="35%" stop-color="#a21caf" stop-opacity="0.75" />
-            <stop offset="70%" stop-color="#4c1d95" stop-opacity="0.8" />
-            <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0.9" />
+            <stop offset="0%" stop-color="#ff5a26" stop-opacity="0.72" />
+            <stop offset="35%" stop-color="#ff7248" stop-opacity="0.75" />
+            <stop offset="70%" stop-color="#9d174d" stop-opacity="0.82" />
+            <stop offset="100%" stop-color="#2a0915" stop-opacity="0.92" />
           </linearGradient>
           <linearGradient id="silkSheenRay" x1="10%" y1="0%" x2="90%" y2="100%">
-            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45" />
-            <stop offset="45%" stop-color="#c084fc" stop-opacity="0.32" />
-            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.18" />
+            <stop offset="0%" stop-color="#fff8f5" stop-opacity="0.42" />
+            <stop offset="45%" stop-color="#ff8fb1" stop-opacity="0.3" />
+            <stop offset="100%" stop-color="#ff7a52" stop-opacity="0.2" />
           </linearGradient>
         </defs>
-        <path d="M-100,520 C320,780 680,240 1120,490 C1320,590 1520,460 1620,410 L1620,950 L-100,950 Z" fill="url(#silkRibbon1)" opacity="0.75" />
-        <path d="M-50,320 C360,140 740,620 1220,310 C1420,190 1580,270 1660,240 L1660,950 L-50,950 Z" fill="url(#silkRibbon2)" opacity="0.65" />
-        <path d="M80,220 C480,470 860,140 1360,370 C1510,440 1610,340 1660,290" stroke="url(#silkSheenRay)" stroke-width="6" stroke-linecap="round" opacity="0.55" />
+        <path d="M-100,520 C320,780 680,240 1120,490 C1320,590 1520,460 1620,410 L1620,950 L-100,950 Z" fill="url(#silkRibbon1)" opacity="0.72" />
+        <path d="M-50,320 C360,140 740,620 1220,310 C1420,190 1580,270 1660,240 L1660,950 L-50,950 Z" fill="url(#silkRibbon2)" opacity="0.62" />
+        <path d="M80,220 C480,470 860,140 1360,370 C1510,440 1610,340 1660,290" stroke="url(#silkSheenRay)" stroke-width="6" stroke-linecap="round" opacity="0.52" />
       </svg>
     </div>
   </div>
@@ -1042,6 +1045,240 @@
           </div>
         </div>
 
+        <!-- INSTAGRAM ACCOUNT PACK DOWNLOADER -->
+        <div class="surface-card account-pack-card" id="igAccountPackCard" style="margin-top: 20px;">
+          <div class="selector-header" style="margin-bottom: 12px;">
+            <div>
+              <span class="source-indicator">Instagram batch download</span>
+              <h2 class="media-title" style="margin-top: 4px;">Instagram Account Pack</h2>
+            </div>
+            <span class="source-max-badge">FLAT ZIP</span>
+          </div>
+
+          <form class="url-form" id="igAccountPackForm" novalidate style="margin-bottom: 14px;">
+            <div class="url-input-group">
+              <input
+                type="text"
+                id="igAccountUsernameInput"
+                class="url-input"
+                name="username"
+                placeholder="@username or https://www.instagram.com/username/"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-label="Instagram @username or profile URL"
+              />
+              <button type="submit" class="btn-primary analyze-btn" id="igAnalyzeAccountBtn">
+                <span class="btn-label" id="igAnalyzeAccountBtnLabel">Fetch Account</span>
+                <span class="spinner hidden" id="igAnalyzeAccountSpinner" aria-hidden="true"></span>
+              </button>
+            </div>
+            <p class="input-error hidden" id="igAccountInputError" role="alert"></p>
+          </form>
+
+          <div class="account-pack-controls">
+            <div class="selector-block">
+              <span class="selector-label">Media Type</span>
+              <div class="segmented-control" id="igAccountTypeOptions" role="radiogroup" aria-label="Instagram media type" style="grid-template-columns: repeat(5, 1fr);">
+                <button type="button" class="option-btn selected" data-ig-type="all"><span>All Media</span></button>
+                <button type="button" class="option-btn" data-ig-type="photos"><span>Photos</span></button>
+                <button type="button" class="option-btn" data-ig-type="carousels"><span>Carousels</span></button>
+                <button type="button" class="option-btn" data-ig-type="videos"><span>Videos</span></button>
+                <button type="button" class="option-btn" data-ig-type="reels"><span>Reels</span></button>
+              </div>
+            </div>
+
+            <div class="selector-block">
+              <span class="selector-label">Post Limit</span>
+              <div class="quality-grid" id="igAccountLimitOptions" role="radiogroup" aria-label="Instagram post limit">
+                <button type="button" class="option-btn" data-ig-limit="10"><span>10</span><span class="option-badge">POSTS</span></button>
+                <button type="button" class="option-btn selected" data-ig-limit="25"><span>25</span><span class="option-badge">POSTS</span></button>
+                <button type="button" class="option-btn" data-ig-limit="50"><span>50</span><span class="option-badge">POSTS</span></button>
+                <button type="button" class="option-btn" data-ig-limit="100"><span>100</span><span class="option-badge">POSTS</span></button>
+                <button type="button" class="option-btn" data-ig-limit="500"><span>500</span><span class="option-badge">POSTS</span></button>
+                <button type="button" class="option-btn" data-ig-limit="0"><span>All Available</span><span class="option-badge">MAX</span></button>
+              </div>
+            </div>
+
+            <div class="selector-block">
+              <span class="selector-label">Sort Order</span>
+              <div class="segmented-control" id="igAccountSortOptions" role="radiogroup" aria-label="Instagram post sort order" style="grid-template-columns: repeat(2, 1fr);">
+                <button type="button" class="option-btn selected" data-ig-sort="latest"><span>Latest</span></button>
+                <button type="button" class="option-btn" data-ig-sort="oldest"><span>Oldest</span></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- INSTAGRAM PROFILE ANALYSIS WORKSPACE -->
+          <div class="account-analysis-workspace hidden" id="igAccountAnalysisWorkspace" style="margin-top: 18px;">
+            <div class="divider" style="margin-bottom: 16px;"></div>
+
+            <div class="account-profile-header" id="igAccountProfileHeader">
+              <div class="account-avatar-wrap">
+                <img id="igAccountProfileAvatar" class="account-avatar hidden" alt="Instagram creator avatar" />
+                <div id="igAccountProfileAvatarFallback" class="account-avatar-fallback" aria-hidden="true">@</div>
+              </div>
+              <div class="account-profile-meta">
+                <div class="account-name-row">
+                  <h3 class="account-display-name" id="igAccountDisplayName">Instagram Creator</h3>
+                  <span class="code-badge" id="igAccountUsernameBadge">@username</span>
+                </div>
+                <p class="account-signature" id="igAccountSignature"></p>
+                <div class="account-stats-row">
+                  <span class="account-stat-pill" id="igAccountFollowersPill">Followers: —</span>
+                  <span class="account-stat-pill" id="igAccountFoundTotalPill">Found: 0 posts</span>
+                  <span class="account-stat-pill" id="igAccountFoundPhotosPill">Photos: 0</span>
+                  <span class="account-stat-pill" id="igAccountFoundCarouselsPill">Carousels: 0</span>
+                  <span class="account-stat-pill" id="igAccountFoundVideosPill">Videos/Reels: 0</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="account-selection-toolbar">
+              <div class="account-selection-info" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <label class="account-select-all-label">
+                  <input type="checkbox" id="igAccountSelectAllCheckbox" checked />
+                  <span id="igAccountSelectionCountText">0 selected</span>
+                </label>
+                <button type="button" class="btn-ghost" id="igSelectAllBtn">Select All</button>
+                <button type="button" class="btn-ghost" id="igDeselectAllBtn">Deselect All</button>
+              </div>
+              <div class="account-pack-actions">
+                <button type="button" class="btn-secondary" id="igDownloadSelectedPackBtn">
+                  Download Selected
+                </button>
+                <button type="button" class="btn-primary" id="igDownloadAllPackBtn">
+                  Download All
+                </button>
+              </div>
+            </div>
+
+            <!-- INSTAGRAM POST PREVIEWS GRID -->
+            <div class="account-posts-grid" id="igAccountPostsGrid" role="list"></div>
+          </div>
+
+          <!-- REAL-TIME INSTAGRAM PACK PROGRESS PANEL -->
+          <div class="job-progress-section hidden" id="igAccountJobProgressSection" role="status" aria-live="polite" style="margin-top: 16px;">
+            <div class="job-progress-header">
+              <div class="job-stage-wrap">
+                <span class="spinner spinner-sm" id="igAccountJobSpinner" aria-hidden="true"></span>
+                <span class="job-state-badge" id="igAccountJobStateBadge">QUEUED</span>
+                <span class="job-stage-text" id="igAccountJobStageText">Queued for processing...</span>
+              </div>
+              <span class="job-percent" id="igAccountJobPercentText">0%</span>
+            </div>
+
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill" id="igAccountJobProgressBar" style="width: 0%"></div>
+            </div>
+
+            <div class="file-details-grid pack-metrics-grid" style="margin-top: 12px; margin-bottom: 0;">
+              <div class="file-detail-item">
+                <span class="detail-key">Posts Found</span>
+                <span class="detail-val mono" id="igStatDiscovered">0 posts</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Posts Processed</span>
+                <span class="detail-val mono" id="igStatProcessed">0 / 0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Photos Downloaded</span>
+                <span class="detail-val mono" id="igStatPhotos">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Carousel Posts</span>
+                <span class="detail-val mono" id="igStatCarouselPosts">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Carousel Images</span>
+                <span class="detail-val mono" id="igStatCarouselImages">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Videos Downloaded</span>
+                <span class="detail-val mono" id="igStatVideos">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Reels Downloaded</span>
+                <span class="detail-val mono" id="igStatReels">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Total Media Files</span>
+                <span class="detail-val mono" id="igStatTotalMedia">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Failed Media</span>
+                <span class="detail-val mono" id="igStatFailed">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Files in ZIP</span>
+                <span class="detail-val mono" id="igStatDownloaded">0</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">ZIP Size</span>
+                <span class="detail-val mono" id="igStatZipSize">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- COMPLETED INSTAGRAM ZIP BANNER -->
+          <div class="ready-banner hidden" id="igAccountPackReadyBanner" style="margin-top: 16px;">
+            <div class="ready-status-line">
+              <span class="ready-dot" aria-hidden="true"></span>
+              <span class="ready-label" id="igAccountPackReadyLabel">ACCOUNT MEDIA PACK READY (.ZIP)</span>
+            </div>
+            <div class="file-details-grid">
+              <div class="file-detail-item">
+                <span class="detail-key">ZIP Filename</span>
+                <span class="detail-val mono" id="igAccountReadyZipName">mdy.web.id-ig-username.zip</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">ZIP Size</span>
+                <span class="detail-val" id="igAccountReadyZipSize">0 MB</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Included Media</span>
+                <span class="detail-val" id="igAccountReadyMediaSummary">0 files</span>
+              </div>
+              <div class="file-detail-item">
+                <span class="detail-key">Failed Media</span>
+                <span class="detail-val" id="igAccountReadyFailedSummary">0 failed</span>
+              </div>
+            </div>
+
+            <div class="manifest-report-container" id="igAccountManifestContainer" style="margin-top: 14px;">
+              <div class="manifest-summary-cards" id="igManifestSummaryCards"></div>
+              <div class="manifest-table-wrapper" style="margin-top: 10px; max-height: 240px; overflow-y: auto;">
+                <table class="manifest-table" id="igAccountManifestTable">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Post ID</th>
+                      <th>Media Type</th>
+                      <th>Filename</th>
+                      <th>Status</th>
+                      <th>Retries</th>
+                      <th>Notes / Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody id="igAccountManifestTableBody"></tbody>
+                </table>
+              </div>
+              <button type="button" class="btn-secondary hidden" id="igAccountRetryFailedBtn" style="margin-top: 10px; font-size: 13px;">Retry Failed Media</button>
+            </div>
+
+            <div class="ready-actions" style="margin-top: 16px;">
+              <a
+                href="#"
+                class="btn-primary download-cta"
+                id="igDownloadAccountZipLink"
+                download
+              >
+                Download ZIP
+              </a>
+            </div>
+          </div>
+        </div>
+
         <!-- GOOGLE ADSENSE RESPONSIVE SLOT: In-Content (Home Downloader) -->
         <div class="ads-wrapper ads-in-content" data-slot-location="in-content-home">
           <div class="ad-label">Advertisement</div>
@@ -1124,10 +1361,10 @@
 
           <!-- Provider Tabs: PikPak and TeraBox -->
           <div class="terapikpak-tabs" id="tpProviderTabs" style="display: flex; justify-content: center; gap: 12px; margin: 18px 0 20px 0;">
-            <button type="button" class="tp-tab-btn active" id="tpTabPikPak" data-provider="pikpak" style="padding: 10px 22px; border-radius: 9999px; font-weight: 600; font-size: 0.92rem; border: 1px solid rgba(255,255,255,0.18); background: rgba(59, 130, 246, 0.22); color: #fff; cursor: pointer; transition: all 0.2s ease;">
+            <button type="button" class="tp-tab-btn active" id="tpTabPikPak" data-provider="pikpak" style="padding: 10px 22px; border-radius: 9999px; font-weight: 600; font-size: 0.92rem; cursor: pointer; transition: all 0.2s ease;">
               <span>PikPak</span>
             </button>
-            <button type="button" class="tp-tab-btn" id="tpTabTeraBox" data-provider="terabox" style="padding: 10px 22px; border-radius: 9999px; font-weight: 600; font-size: 0.92rem; border: 1px solid rgba(255,255,255,0.12); background: rgba(255, 255, 255, 0.05); color: var(--color-text-secondary); cursor: pointer; transition: all 0.2s ease;">
+            <button type="button" class="tp-tab-btn" id="tpTabTeraBox" data-provider="terabox" style="padding: 10px 22px; border-radius: 9999px; font-weight: 600; font-size: 0.92rem; cursor: pointer; transition: all 0.2s ease;">
               <span>TeraBox</span>
             </button>
           </div>
@@ -2332,6 +2569,6 @@
   <script src="/js/workspace.js?v=20261105-v9"></script>
   <script src="/js/mux-mp4.min.js?v=20261114-ios27v2"></script>
   <script src="/js/ios-mp4-converter.js?v=20261114-ios27v2"></script>
-  <script src="/app.js?v=20261115-ttpack3" defer></script>
+  <script src="/app.js?v=20261115-chrome-glass" defer></script>
 </body>
 </html>

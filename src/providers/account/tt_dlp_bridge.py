@@ -2107,7 +2107,7 @@ def run_download_pack(config_path: Path) -> dict:
                 })
 
             if ok and final_path:
-                arcname = f"TikTok_Account_Pack/Videos/{post_id}{final_path.suffix}"
+                arcname = f"{post_id}{final_path.suffix}"
                 return {
                     "idx": seq_idx,
                     "postId": post_id,
@@ -2176,9 +2176,9 @@ def run_download_pack(config_path: Path) -> dict:
             total_retries += retries
             if ok and final_path:
                 if is_single_photo:
-                    arcname = f"TikTok_Account_Pack/Photos/{post_id}{final_path.suffix}"
+                    arcname = f"{post_id}{final_path.suffix}"
                 else:
-                    arcname = f"TikTok_Account_Pack/Slideshows/{post_id}/{slide_idx:02d}{final_path.suffix}"
+                    arcname = f"{post_id}_{slide_idx:02d}{final_path.suffix}"
                 saved_files.append((arcname, final_path, fsize))
             else:
                 failed_slides += 1
@@ -2201,9 +2201,9 @@ def run_download_pack(config_path: Path) -> dict:
                 total_retries += retries_l
                 if ok_l and final_l:
                     if is_single_photo:
-                        arcname_l = f"TikTok_Account_Pack/Photos/{post_id}-live{final_l.suffix}"
+                        arcname_l = f"{post_id}-live{final_l.suffix}"
                     else:
-                        arcname_l = f"TikTok_Account_Pack/Slideshows/{post_id}/{slide_idx:02d}-live{final_l.suffix}"
+                        arcname_l = f"{post_id}_{slide_idx:02d}-live{final_l.suffix}"
                     saved_files.append((arcname_l, final_l, fsize_l))
 
         status = "SUCCESS" if len(saved_files) > 0 else "FAILED_AFTER_RETRIES"
@@ -2355,6 +2355,7 @@ def run_download_pack(config_path: Path) -> dict:
 
         manifest_items = []
         zip_entries = []
+        used_arcnames = set()
 
         with zipfile.ZipFile(
             zip_temp_path,
@@ -2368,12 +2369,23 @@ def run_download_pack(config_path: Path) -> dict:
                 post_bytes = 0
                 for arcname, fpath, fsz in r_item["files"]:
                     if fpath.exists() and fpath.stat().st_size > 0:
-                        zinfo = zipfile.ZipInfo.from_file(fpath, arcname=arcname)
+                        safe_arc = arcname.rsplit("/", 1)[-1]
+                        if safe_arc in used_arcnames:
+                            stem, dot, ext = safe_arc.rpartition(".")
+                            dup_i = 1
+                            while True:
+                                cand = f"{stem}_dup{dup_i}.{ext}" if dot else f"{safe_arc}_dup{dup_i}"
+                                if cand not in used_arcnames:
+                                    safe_arc = cand
+                                    break
+                                dup_i += 1
+                        used_arcnames.add(safe_arc)
+                        zinfo = zipfile.ZipInfo.from_file(fpath, arcname=safe_arc)
                         zinfo.compress_type = zipfile.ZIP_STORED
                         with fpath.open("rb") as src_f, zf.open(zinfo, mode="w") as dst_f:
                             shutil.copyfileobj(src_f, dst_f, length=256 * 1024)
-                        arc_names.append(arcname)
-                        zip_entries.append(arcname)
+                        arc_names.append(safe_arc)
+                        zip_entries.append(safe_arc)
                         post_bytes += fsz
                     try:
                         fpath.unlink()
@@ -2389,6 +2401,7 @@ def run_download_pack(config_path: Path) -> dict:
                     "downloadStatus": r_item["downloadStatus"],
                     "retryCount": r_item["retryCount"],
                     "errorReason": r_item["errorReason"],
+                    "filename": ", ".join(arc_names) if arc_names else r_item["postId"],
                     "files": arc_names,
                     "sizeBytes": post_bytes,
                 })
@@ -2409,7 +2422,7 @@ def run_download_pack(config_path: Path) -> dict:
         except Exception:
             pass
 
-        # Verify Flat ZIP integrity before marking completed (NO profile.json allowed)
+        # Verify Flat ZIP integrity before marking completed (NO profile.json, NO folders)
         if not zipfile.is_zipfile(zip_path):
             raise RuntimeError("Generated file is not a valid ZIP archive.")
         with zipfile.ZipFile(zip_path, mode="r") as verify_zf:
@@ -2419,6 +2432,8 @@ def run_download_pack(config_path: Path) -> dict:
             names = verify_zf.namelist()
             if "profile.json" in names:
                 raise RuntimeError("profile.json must not be present in ZIP archive.")
+            if any("/" in n for n in names):
+                raise RuntimeError("ZIP archive must use a flat root structure without folders.")
             if len(names) < 1:
                 raise RuntimeError("ZIP archive is missing expected media entries.")
 

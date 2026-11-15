@@ -296,7 +296,7 @@
     if (state.settings.theme !== 'light') state.settings.theme = 'dark';
     document.documentElement.setAttribute('data-theme', state.settings.theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', state.settings.theme === 'light' ? '#eef2fb' : '#080a0f');
+    if (metaTheme) metaTheme.setAttribute('content', state.settings.theme === 'light' ? '#fcf8f5' : '#140b10');
     const dict = I18N[state.settings.language] || I18N.en;
     els.heroHeadline.textContent = dict.heroHeadline;
     els.heroSubheadline.textContent = dict.heroSubheadline;
@@ -2583,10 +2583,21 @@
     }
 
     addFile(name, uint8Data) {
+      let cleanName = String(name || '').replace(/\\/g, '/').split('/').pop() || `file_${this.files.length + 1}.bin`;
+      const existing = new Set(this.files.map(f => f.name));
+      if (existing.has(cleanName)) {
+        const dotIdx = cleanName.lastIndexOf('.');
+        const stem = dotIdx > 0 ? cleanName.slice(0, dotIdx) : cleanName;
+        const ext = dotIdx > 0 ? cleanName.slice(dotIdx) : '';
+        let d = 1;
+        while (existing.has(`${stem}_dup${d}${ext}`)) d += 1;
+        cleanName = `${stem}_dup${d}${ext}`;
+      }
       this.files.push({
-        name: name.replace(/\\/g, '/'),
+        name: cleanName,
         data: uint8Data instanceof Uint8Array ? uint8Data : new Uint8Array(uint8Data),
       });
+      return cleanName;
     }
 
     buildBlob() {
@@ -2934,7 +2945,7 @@
                 <td class="mono">${escapeHtml(it.index || '')}</td>
                 <td class="mono"><a href="${escapeHtml(it.postUrl || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.postId || '')}</a></td>
                 <td><span class="type-pill ${(it.postType || 'video').toLowerCase().replace(/\s+/g, '-')}">${escapeHtml(it.postType || 'VIDEO')}</span></td>
-                <td class="mono" style="font-size: 11px;">${escapeHtml(it.filename || it.archivePath || '')}</td>
+                <td class="mono" style="font-size: 11px;">${escapeHtml(it.filename || (Array.isArray(it.files) ? it.files.join(', ') : '') || it.archivePath || '')}</td>
                 <td><span class="status-pill ${it.downloadStatus === 'SUCCESS' ? 'success' : 'failed'}">${escapeHtml(it.downloadStatus || 'SUCCESS')}</span></td>
                 <td>${Number(it.retryCount || 0)}</td>
                 <td class="manifest-reason">${escapeHtml(it.errorReason || (it.downloadStatus === 'SUCCESS' ? 'Verified OK' : 'Extraction failed'))}</td>
@@ -2991,7 +3002,7 @@
           postUrl: p.url || `https://www.tiktok.com/@${username}/video/${pid}`,
           postType: 'VIDEO',
           mediaKind: 'video',
-          archivePath: `TikTok_Account_Pack/Videos/${pid}.mp4`,
+          archivePath: `${pid}.mp4`,
           candidateUrls: rawUrls,
           targetPost: p,
         });
@@ -3003,7 +3014,7 @@
           postUrl: p.url || `https://www.tiktok.com/@${username}/photo/${pid}`,
           postType: 'PHOTO',
           mediaKind: 'single_photo',
-          archivePath: `TikTok_Account_Pack/Photos/${pid}.jpg`,
+          archivePath: `${pid}.jpg`,
           candidateUrls: u ? [u] : [],
           targetPost: p,
         });
@@ -3017,7 +3028,7 @@
             postType: 'SLIDESHOW',
             mediaKind: 'slideshow_image',
             slideIndex: sIdx + 1,
-            archivePath: `TikTok_Account_Pack/Slideshows/${pid}/${slideNum}.jpg`,
+            archivePath: `${pid}_${slideNum}.jpg`,
             candidateUrls: [rawUrls[sIdx]],
             targetPost: p,
           });
@@ -3530,6 +3541,978 @@
         }
         if (analyzeAccountBtnLabel) analyzeAccountBtnLabel.textContent = 'Analyze Account';
         if (analyzeAccountSpinner) analyzeAccountSpinner.classList.add('hidden');
+      }
+    });
+  }
+
+  // ==========================
+  // INSTAGRAM ACCOUNT PACK CONTROLLER (Isolated from TikTok & Single-URL Downloader)
+  // ==========================
+  const igAccountPackForm = document.getElementById('igAccountPackForm');
+  const igAccountUsernameInput = document.getElementById('igAccountUsernameInput');
+  const igAnalyzeAccountBtn = document.getElementById('igAnalyzeAccountBtn');
+  const igAnalyzeAccountBtnLabel = document.getElementById('igAnalyzeAccountBtnLabel');
+  const igAnalyzeAccountSpinner = document.getElementById('igAnalyzeAccountSpinner');
+  const igAccountInputError = document.getElementById('igAccountInputError');
+  const igAccountTypeOptions = document.getElementById('igAccountTypeOptions');
+  const igAccountLimitOptions = document.getElementById('igAccountLimitOptions');
+  const igAccountSortOptions = document.getElementById('igAccountSortOptions');
+  const igAccountAnalysisWorkspace = document.getElementById('igAccountAnalysisWorkspace');
+  const igAccountProfileAvatar = document.getElementById('igAccountProfileAvatar');
+  const igAccountProfileAvatarFallback = document.getElementById('igAccountProfileAvatarFallback');
+  const igAccountDisplayName = document.getElementById('igAccountDisplayName');
+  const igAccountUsernameBadge = document.getElementById('igAccountUsernameBadge');
+  const igAccountSignature = document.getElementById('igAccountSignature');
+  const igAccountFollowersPill = document.getElementById('igAccountFollowersPill');
+  const igAccountFoundTotalPill = document.getElementById('igAccountFoundTotalPill');
+  const igAccountFoundPhotosPill = document.getElementById('igAccountFoundPhotosPill');
+  const igAccountFoundCarouselsPill = document.getElementById('igAccountFoundCarouselsPill');
+  const igAccountFoundVideosPill = document.getElementById('igAccountFoundVideosPill');
+  const igAccountSelectAllCheckbox = document.getElementById('igAccountSelectAllCheckbox');
+  const igAccountSelectionCountText = document.getElementById('igAccountSelectionCountText');
+  const igSelectAllBtn = document.getElementById('igSelectAllBtn');
+  const igDeselectAllBtn = document.getElementById('igDeselectAllBtn');
+  const igDownloadSelectedPackBtn = document.getElementById('igDownloadSelectedPackBtn');
+  const igDownloadAllPackBtn = document.getElementById('igDownloadAllPackBtn');
+  const igAccountPostsGrid = document.getElementById('igAccountPostsGrid');
+  const igAccountJobProgressSection = document.getElementById('igAccountJobProgressSection');
+  const igAccountJobSpinner = document.getElementById('igAccountJobSpinner');
+  const igAccountJobStateBadge = document.getElementById('igAccountJobStateBadge');
+  const igAccountJobStageText = document.getElementById('igAccountJobStageText');
+  const igAccountJobPercentText = document.getElementById('igAccountJobPercentText');
+  const igAccountJobProgressBar = document.getElementById('igAccountJobProgressBar');
+  const igStatDiscovered = document.getElementById('igStatDiscovered');
+  const igStatProcessed = document.getElementById('igStatProcessed');
+  const igStatPhotos = document.getElementById('igStatPhotos');
+  const igStatCarouselPosts = document.getElementById('igStatCarouselPosts');
+  const igStatCarouselImages = document.getElementById('igStatCarouselImages');
+  const igStatVideos = document.getElementById('igStatVideos');
+  const igStatReels = document.getElementById('igStatReels');
+  const igStatTotalMedia = document.getElementById('igStatTotalMedia');
+  const igStatFailed = document.getElementById('igStatFailed');
+  const igStatDownloaded = document.getElementById('igStatDownloaded');
+  const igStatZipSize = document.getElementById('igStatZipSize');
+  const igAccountPackReadyBanner = document.getElementById('igAccountPackReadyBanner');
+  const igAccountReadyZipName = document.getElementById('igAccountReadyZipName');
+  const igAccountReadyZipSize = document.getElementById('igAccountReadyZipSize');
+  const igAccountReadyMediaSummary = document.getElementById('igAccountReadyMediaSummary');
+  const igAccountReadyFailedSummary = document.getElementById('igAccountReadyFailedSummary');
+  const igDownloadAccountZipLink = document.getElementById('igDownloadAccountZipLink');
+  const igAccountManifestContainer = document.getElementById('igAccountManifestContainer');
+  const igManifestSummaryCards = document.getElementById('igManifestSummaryCards');
+  const igAccountManifestTableBody = document.getElementById('igAccountManifestTableBody');
+  const igAccountRetryFailedBtn = document.getElementById('igAccountRetryFailedBtn');
+
+  const igAccountState = {
+    mediaType: 'all',
+    limit: 25,
+    sort: 'latest',
+    analyzedUsername: null,
+    posts: [],
+    selectedIds: new Set(),
+    activeJobId: null,
+    pollTimer: null,
+    isAnalyzing: false,
+    failedItemsList: [],
+    downloadedFilesMap: new Map(),
+    activeManifestItems: [],
+    activeZipFilename: null,
+    activeZipBlob: null,
+  };
+
+  function showIgAccountError(msg) {
+    if (!igAccountInputError) return;
+    if (!msg) {
+      igAccountInputError.textContent = '';
+      igAccountInputError.classList.add('hidden');
+      return;
+    }
+    igAccountInputError.textContent = msg;
+    igAccountInputError.classList.remove('hidden');
+  }
+
+  function updateIgSelectionUI() {
+    const total = igAccountState.posts.length;
+    const selected = igAccountState.selectedIds.size;
+    if (igAccountSelectionCountText) {
+      igAccountSelectionCountText.textContent = `${selected} / ${total} selected`;
+    }
+    if (igAccountSelectAllCheckbox) {
+      igAccountSelectAllCheckbox.checked = total > 0 && selected === total;
+      igAccountSelectAllCheckbox.indeterminate = selected > 0 && selected < total;
+    }
+    if (igDownloadSelectedPackBtn) {
+      igDownloadSelectedPackBtn.disabled = selected === 0 || Boolean(igAccountState.activeJobId);
+      igDownloadSelectedPackBtn.textContent = selected > 0 ? `Download Selected (${selected})` : 'Download Selected';
+    }
+    if (igDownloadAllPackBtn) {
+      igDownloadAllPackBtn.disabled = total === 0 || Boolean(igAccountState.activeJobId);
+    }
+  }
+
+  function renderIgPostsGrid(posts) {
+    if (!igAccountPostsGrid) return;
+    igAccountPostsGrid.innerHTML = '';
+    if (!Array.isArray(posts) || posts.length === 0) {
+      igAccountPostsGrid.innerHTML = '<p class="empty-subtitle" style="grid-column: 1 / -1; text-align:center; padding: 24px 0;">Tidak ada postingan Instagram publik pada filter ini.</p>';
+      updateIgSelectionUI();
+      return;
+    }
+
+    const INITIAL_BATCH = 60;
+    let renderedCount = 0;
+
+    const createCard = post => {
+      const card = document.createElement('div');
+      card.className = 'account-post-card';
+      card.setAttribute('role', 'listitem');
+      const isSelected = igAccountState.selectedIds.has(String(post.id));
+      if (isSelected) card.classList.add('selected');
+
+      const typeLabel =
+        post.type === 'carousel'
+          ? `CAROUSEL (${post.mediaCount || (post.mediaItems ? post.mediaItems.length : 1)})`
+          : post.type === 'reel'
+          ? 'REEL'
+          : post.type === 'video'
+          ? 'VIDEO'
+          : 'PHOTO';
+
+      const thumbSrc = post.thumbnail || '';
+      const dateStr = post.createdAt ? new Date(post.createdAt * 1000).toLocaleDateString() : 'Instagram';
+
+      card.innerHTML = `
+        <div class="account-post-thumb-wrap">
+          ${thumbSrc ? `<img class="account-post-thumb" src="${escapeHtml(thumbSrc)}" alt="IG Post thumbnail" loading="lazy" />` : '<div class="account-avatar-fallback" style="width:100%;height:100%;">IG</div>'}
+          <label class="account-post-checkbox-wrap" aria-label="Select Instagram post ${escapeHtml(post.id)}">
+            <input type="checkbox" class="ig-post-checkbox" data-post-id="${escapeHtml(post.id)}" ${isSelected ? 'checked' : ''} />
+          </label>
+          <span class="account-post-type-badge">${escapeHtml(typeLabel)}</span>
+        </div>
+        <div class="account-post-body">
+          <p class="account-post-caption">${escapeHtml(post.caption || `Instagram post ${post.id}`)}</p>
+          <div class="account-post-meta">
+            <span>${escapeHtml(dateStr)}</span>
+            <span class="mono">${escapeHtml(String(post.id).slice(-8))}</span>
+          </div>
+        </div>
+      `;
+
+      const cb = card.querySelector('.ig-post-checkbox');
+      card.addEventListener('click', ev => {
+        if (ev.target && ev.target.classList && ev.target.classList.contains('ig-post-checkbox')) return;
+        if (cb) {
+          cb.checked = !cb.checked;
+          cb.dispatchEvent(new Event('change'));
+        }
+      });
+
+      if (cb) {
+        cb.addEventListener('change', () => {
+          const id = String(post.id);
+          if (cb.checked) {
+            igAccountState.selectedIds.add(id);
+            card.classList.add('selected');
+          } else {
+            igAccountState.selectedIds.delete(id);
+            card.classList.remove('selected');
+          }
+          updateIgSelectionUI();
+        });
+      }
+      return card;
+    };
+
+    const appendBatch = count => {
+      const fragment = document.createDocumentFragment();
+      const end = Math.min(renderedCount + count, posts.length);
+      for (let i = renderedCount; i < end; i += 1) {
+        fragment.appendChild(createCard(posts[i]));
+      }
+      renderedCount = end;
+      const existingMore = igAccountPostsGrid.querySelector('.ig-more-wrap');
+      if (existingMore) existingMore.remove();
+      igAccountPostsGrid.appendChild(fragment);
+
+      if (renderedCount < posts.length) {
+        const moreWrap = document.createElement('div');
+        moreWrap.className = 'account-more-wrap ig-more-wrap';
+        const remaining = posts.length - renderedCount;
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'btn-secondary';
+        moreBtn.textContent = `Show More (${remaining} remaining posts)`;
+        moreBtn.addEventListener('click', () => appendBatch(60));
+        moreWrap.appendChild(moreBtn);
+        igAccountPostsGrid.appendChild(moreWrap);
+      }
+    };
+
+    appendBatch(INITIAL_BATCH);
+    updateIgSelectionUI();
+  }
+
+  function renderIgAccountAnalysis(data) {
+    if (!igAccountAnalysisWorkspace) return;
+    igAccountAnalysisWorkspace.classList.remove('hidden');
+
+    const profile = data.profile || {};
+    igAccountState.analyzedUsername = profile.username || data.username;
+    igAccountState.posts = Array.isArray(data.posts) ? data.posts : [];
+    igAccountState.selectedIds = new Set(igAccountState.posts.map(p => String(p.id)));
+
+    if (igAccountDisplayName) igAccountDisplayName.textContent = profile.displayName || `@${profile.username}`;
+    if (igAccountUsernameBadge) igAccountUsernameBadge.textContent = `@${profile.username || 'instagram'}`;
+    if (igAccountSignature) igAccountSignature.textContent = profile.signature || '';
+
+    if (igAccountProfileAvatar && igAccountProfileAvatarFallback) {
+      if (profile.avatar) {
+        igAccountProfileAvatar.src = profile.avatar;
+        igAccountProfileAvatar.classList.remove('hidden');
+        igAccountProfileAvatarFallback.classList.add('hidden');
+      } else {
+        igAccountProfileAvatar.classList.add('hidden');
+        igAccountProfileAvatarFallback.classList.remove('hidden');
+        igAccountProfileAvatarFallback.textContent = (profile.username || 'I').charAt(0).toUpperCase();
+      }
+    }
+
+    if (igAccountFollowersPill) {
+      const f = profile.followers;
+      igAccountFollowersPill.textContent =
+        f !== null && f !== undefined ? `Followers: ${Number(f).toLocaleString()}` : 'Followers: —';
+    }
+    const summary = data.summary || {};
+    if (igAccountFoundTotalPill) igAccountFoundTotalPill.textContent = `Found: ${summary.total ?? igAccountState.posts.length} posts`;
+    if (igAccountFoundPhotosPill) igAccountFoundPhotosPill.textContent = `Photos: ${summary.photos || 0}`;
+    if (igAccountFoundCarouselsPill) igAccountFoundCarouselsPill.textContent = `Carousels: ${summary.carousels || 0}`;
+    if (igAccountFoundVideosPill) {
+      igAccountFoundVideosPill.textContent = `Videos/Reels: ${(summary.videos || 0) + (summary.reels || 0)}`;
+    }
+
+    renderIgPostsGrid(igAccountState.posts);
+  }
+
+  if (igAccountTypeOptions) {
+    igAccountTypeOptions.addEventListener('click', e => {
+      const btn = e.target.closest('[data-ig-type]');
+      if (!btn) return;
+      igAccountTypeOptions.querySelectorAll('.option-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      igAccountState.mediaType = btn.dataset.igType || 'all';
+    });
+  }
+
+  if (igAccountLimitOptions) {
+    igAccountLimitOptions.addEventListener('click', e => {
+      const btn = e.target.closest('[data-ig-limit]');
+      if (!btn) return;
+      igAccountLimitOptions.querySelectorAll('.option-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      const lim = Number.parseInt(btn.dataset.igLimit, 10);
+      igAccountState.limit = Number.isFinite(lim) ? lim : 25;
+    });
+  }
+
+  if (igAccountSortOptions) {
+    igAccountSortOptions.addEventListener('click', e => {
+      const btn = e.target.closest('[data-ig-sort]');
+      if (!btn) return;
+      igAccountSortOptions.querySelectorAll('.option-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      igAccountState.sort = btn.dataset.igSort || 'latest';
+    });
+  }
+
+  if (igAccountSelectAllCheckbox) {
+    igAccountSelectAllCheckbox.addEventListener('change', () => {
+      const checkAll = igAccountSelectAllCheckbox.checked;
+      igAccountState.selectedIds = checkAll ? new Set(igAccountState.posts.map(p => String(p.id))) : new Set();
+      if (igAccountPostsGrid) {
+        igAccountPostsGrid.querySelectorAll('.ig-post-checkbox').forEach(cb => {
+          cb.checked = checkAll;
+          const card = cb.closest('.account-post-card');
+          if (card) card.classList.toggle('selected', checkAll);
+        });
+      }
+      updateIgSelectionUI();
+    });
+  }
+
+  if (igSelectAllBtn) {
+    igSelectAllBtn.addEventListener('click', () => {
+      if (igAccountSelectAllCheckbox) {
+        igAccountSelectAllCheckbox.checked = true;
+        igAccountSelectAllCheckbox.dispatchEvent(new Event('change'));
+      }
+    });
+  }
+
+  if (igDeselectAllBtn) {
+    igDeselectAllBtn.addEventListener('click', () => {
+      if (igAccountSelectAllCheckbox) {
+        igAccountSelectAllCheckbox.checked = false;
+        igAccountSelectAllCheckbox.dispatchEvent(new Event('change'));
+      }
+    });
+  }
+
+  function stopIgAccountPolling() {
+    if (igAccountState.pollTimer) {
+      clearInterval(igAccountState.pollTimer);
+      igAccountState.pollTimer = null;
+    }
+  }
+
+  function renderIgManifestSummaryAndTable(data) {
+    if (!igAccountManifestContainer) return;
+    igAccountManifestContainer.classList.remove('hidden');
+    const m = data.manifest || {};
+    if (igManifestSummaryCards) {
+      igManifestSummaryCards.innerHTML = `
+        <div class="manifest-card">
+          <span class="manifest-card-num">${m.discoveredTotal ?? data.totalPosts ?? 0}</span>
+          <span class="manifest-card-lbl">Posts Found</span>
+        </div>
+        <div class="manifest-card">
+          <span class="manifest-card-num">${data.photosDownloaded ?? m.photosDownloaded ?? 0}</span>
+          <span class="manifest-card-lbl">Photos</span>
+        </div>
+        <div class="manifest-card">
+          <span class="manifest-card-num">${data.carouselPosts ?? m.carouselPosts ?? 0}</span>
+          <span class="manifest-card-lbl">Carousel Posts</span>
+        </div>
+        <div class="manifest-card">
+          <span class="manifest-card-num">${data.carouselImagesDownloaded ?? m.carouselImagesDownloaded ?? 0}</span>
+          <span class="manifest-card-lbl">Carousel Items</span>
+        </div>
+        <div class="manifest-card">
+          <span class="manifest-card-num">${data.videosDownloaded ?? m.videosDownloaded ?? 0}</span>
+          <span class="manifest-card-lbl">Videos</span>
+        </div>
+        <div class="manifest-card">
+          <span class="manifest-card-num">${data.reelsDownloaded ?? m.reelsDownloaded ?? 0}</span>
+          <span class="manifest-card-lbl">Reels</span>
+        </div>
+        <div class="manifest-card highlight">
+          <span class="manifest-card-num">${data.totalMediaFiles ?? data.downloadedFiles ?? 0}</span>
+          <span class="manifest-card-lbl">Total Media</span>
+        </div>
+        <div class="manifest-card ${(data.failedFiles ?? m.failed ?? 0) > 0 ? 'failed' : ''}">
+          <span class="manifest-card-num">${data.failedFiles ?? m.failed ?? 0}</span>
+          <span class="manifest-card-lbl">Failed</span>
+        </div>
+        <div class="manifest-card success">
+          <span class="manifest-card-num">${data.downloadedFiles ?? m.zipMediaCount ?? 0}</span>
+          <span class="manifest-card-lbl">Files in ZIP</span>
+        </div>
+      `;
+    }
+    if (igAccountManifestTableBody && Array.isArray(m.items)) {
+      igAccountManifestTableBody.innerHTML = m.items.map(it => `
+        <tr>
+          <td class="mono">${escapeHtml(it.index || '')}</td>
+          <td class="mono"><a href="${escapeHtml(it.postUrl || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.postId || '')}</a></td>
+          <td><span class="type-pill ${(it.postType || 'photo').toLowerCase().replace(/\s+/g, '-')}">${escapeHtml(it.postType || 'PHOTO')}</span></td>
+          <td class="mono" style="font-size: 11px;">${escapeHtml(it.filename || '')}</td>
+          <td><span class="status-pill ${(it.downloadStatus || it.status) === 'SUCCESS' ? 'success' : 'failed'}">${escapeHtml(it.downloadStatus || it.status || 'SUCCESS')}</span></td>
+          <td>${Number(it.retryCount ?? it.retries ?? 0)}</td>
+          <td class="manifest-reason">${escapeHtml(it.errorReason || it.reason || 'Verified OK')}</td>
+        </tr>
+      `).join('');
+    }
+  }
+
+  async function fetchIgMediaBytes(item, username) {
+    const isVideo = item.mediaKind === 'video';
+    const candidates = [];
+    if (item.streamUrl) candidates.push(item.streamUrl);
+    for (const u of item.candidateUrls || []) {
+      candidates.push(makeStreamUrl(u, username, isVideo ? 'video' : 'photo'));
+      candidates.push(`/api/fetch-media/download?url=${encodeURIComponent(u)}`);
+    }
+
+    let lastErr = 'Failed to retrieve Instagram media';
+    for (const url of candidates) {
+      if (!url) continue;
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 35000);
+          const r = await fetch(url, { signal: ctrl.signal });
+          clearTimeout(tid);
+          if (r.ok) {
+            const buf = await r.arrayBuffer();
+            if (buf.byteLength > 300) {
+              const u8 = new Uint8Array(buf);
+              if (isVideo) {
+                const hasFtyp = u8.length >= 12 && u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70;
+                const isWebm = u8.length >= 4 && u8[0] === 0x1a && u8[1] === 0x45 && u8[2] === 0xdf && u8[3] === 0xa3;
+                if (hasFtyp || isWebm || u8.length > 8192) {
+                  return { ok: true, data: u8, ext: 'mp4' };
+                }
+                lastErr = 'Invalid video stream';
+              } else {
+                const isJpg = u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff;
+                const isPng = u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4e && u8[3] === 0x47;
+                const isWebp = u8.length >= 12 && u8[0] === 0x52 && u8[1] === 0x49 && u8[8] === 0x57 && u8[9] === 0x45;
+                if (isJpg) return { ok: true, data: u8, ext: 'jpg' };
+                if (isPng) return { ok: true, data: u8, ext: 'png' };
+                if (isWebp) return { ok: true, data: u8, ext: 'webp' };
+                lastErr = 'Invalid image bytes';
+              }
+            }
+          } else {
+            lastErr = `HTTP ${r.status}`;
+          }
+        } catch (err) {
+          lastErr = err && err.name === 'AbortError' ? 'Download timeout' : (err && err.message) || 'Network error';
+        }
+        await new Promise(res => setTimeout(res, 650));
+      }
+    }
+    return { ok: false, error: lastErr };
+  }
+
+  async function executeClientIgAccountPack(selectedPostIds, targetZipFilename, jobId) {
+    stopIgAccountPolling();
+    igAccountState.activeJobId = jobId;
+    updateIgSelectionUI();
+
+    if (igAccountPackReadyBanner) igAccountPackReadyBanner.classList.add('hidden');
+    if (igAccountJobProgressSection) igAccountJobProgressSection.classList.remove('hidden');
+    if (igAccountJobSpinner) igAccountJobSpinner.classList.remove('hidden');
+    if (igAccountJobStateBadge) igAccountJobStateBadge.textContent = 'DOWNLOADING';
+    if (igAccountJobStageText) igAccountJobStageText.textContent = 'Extracting Instagram media items...';
+
+    const username = (igAccountState.analyzedUsername || 'instagram').replace(/[^a-zA-Z0-9._]/g, '_');
+    const idSet = new Set(selectedPostIds.map(String));
+    const targetPosts = igAccountState.posts.filter(p => idSet.has(String(p.id)));
+
+    const mediaTasks = [];
+    for (let pIdx = 0; pIdx < targetPosts.length; pIdx += 1) {
+      const post = targetPosts[pIdx];
+      const safePid = String(post.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const items = Array.isArray(post.mediaItems) ? post.mediaItems : [];
+      const isCarousel = post.type === 'carousel' || items.length > 1;
+      for (let mIdx = 0; mIdx < items.length; mIdx += 1) {
+        const it = items[mIdx];
+        const pad = String(mIdx + 1).padStart(2, '0');
+        const defExt = it.type === 'video' ? 'mp4' : 'jpg';
+        const baseName = isCarousel ? `${username}_${safePid}_${pad}.${defExt}` : `${username}_${safePid}.${defExt}`;
+        mediaTasks.push({
+          postId: String(post.id),
+          postUrl: post.url,
+          postType: post.postType || 'PHOTO',
+          postCategory: post.type,
+          isCarousel,
+          mediaKind: it.type === 'video' ? 'video' : 'photo',
+          streamUrl: it.streamUrl || null,
+          candidateUrls: it.candidateUrls || (it.rawSrc ? [it.rawSrc] : []),
+          archivePath: baseName,
+        });
+      }
+    }
+
+    const zipBuilder = new MDYZipBuilder();
+    const manifestItems = [];
+    igAccountState.activeManifestItems = manifestItems;
+    igAccountState.failedItemsList = [];
+    igAccountState.downloadedFilesMap = new Map();
+
+    let processedCount = 0;
+    let photosCount = 0;
+    const carouselPostSet = new Set();
+    let carouselImgsCount = 0;
+    let videosCount = 0;
+    let reelsCount = 0;
+    let failedCount = 0;
+    const totalTasks = mediaTasks.length;
+
+    const updateIgLiveUI = (stageText = 'Downloading Instagram media...') => {
+      const pct = Math.min(92, Math.round((processedCount / (totalTasks || 1)) * 92));
+      if (igAccountJobPercentText) igAccountJobPercentText.textContent = `${pct}%`;
+      if (igAccountJobProgressBar) igAccountJobProgressBar.style.width = `${pct}%`;
+      if (igAccountJobStageText) igAccountJobStageText.textContent = stageText;
+
+      if (igStatDiscovered) igStatDiscovered.textContent = `${targetPosts.length} posts`;
+      if (igStatProcessed) {
+        const postsDone = new Set(manifestItems.map(m => m.postId)).size;
+        igStatProcessed.textContent = `${postsDone} / ${targetPosts.length}`;
+      }
+      if (igStatPhotos) igStatPhotos.textContent = String(photosCount);
+      if (igStatCarouselPosts) igStatCarouselPosts.textContent = String(carouselPostSet.size);
+      if (igStatCarouselImages) igStatCarouselImages.textContent = String(carouselImgsCount);
+      if (igStatVideos) igStatVideos.textContent = String(videosCount);
+      if (igStatReels) igStatReels.textContent = String(reelsCount);
+      if (igStatTotalMedia) igStatTotalMedia.textContent = String(zipBuilder.files.length);
+      if (igStatFailed) igStatFailed.textContent = String(failedCount);
+      if (igStatDownloaded) igStatDownloaded.textContent = String(zipBuilder.files.length);
+      if (igStatZipSize) igStatZipSize.textContent = '—';
+
+      if (floatingDownloadDock) {
+        floatingDownloadDock.classList.remove('hidden');
+        if (dockTitleText) dockTitleText.textContent = stageText;
+        if (dockPercentText) dockPercentText.textContent = `${pct}%`;
+        if (dockProgressBar) dockProgressBar.style.width = `${pct}%`;
+        if (dockSubText) {
+          dockSubText.textContent = `IG @${username} · ${zipBuilder.files.length} / ${totalTasks} files${failedCount ? ` · ${failedCount} failed` : ''}`;
+        }
+      }
+
+      renderIgManifestSummaryAndTable({
+        totalPosts: targetPosts.length,
+        photosDownloaded: photosCount,
+        carouselPosts: carouselPostSet.size,
+        carouselImagesDownloaded: carouselImgsCount,
+        videosDownloaded: videosCount,
+        reelsDownloaded: reelsCount,
+        totalMediaFiles: zipBuilder.files.length,
+        downloadedFiles: zipBuilder.files.length,
+        failedFiles: failedCount,
+        manifest: {
+          discoveredTotal: targetPosts.length,
+          failed: failedCount,
+          zipMediaCount: zipBuilder.files.length,
+          items: manifestItems,
+        },
+      });
+    };
+
+    updateIgLiveUI('Starting Instagram download pool...');
+
+    let nextIdx = 0;
+    const concurrency = 2;
+    const worker = async () => {
+      while (nextIdx < mediaTasks.length) {
+        const task = mediaTasks[nextIdx++];
+        const res = await fetchIgMediaBytes(task, username);
+        processedCount += 1;
+
+        if (res.ok && res.data) {
+          const dot = task.archivePath.lastIndexOf('.');
+          const stem = dot > 0 ? task.archivePath.slice(0, dot) : task.archivePath;
+          const desired = `${stem}.${res.ext}`;
+          const finalName = zipBuilder.addFile(desired, res.data);
+          igAccountState.downloadedFilesMap.set(finalName, res.data);
+
+          if (task.isCarousel) {
+            carouselPostSet.add(task.postId);
+            carouselImgsCount += 1;
+          } else if (task.postCategory === 'reel') {
+            reelsCount += 1;
+          } else if (task.postCategory === 'video') {
+            videosCount += 1;
+          } else {
+            photosCount += 1;
+          }
+
+          manifestItems.push({
+            index: String(manifestItems.length + 1).padStart(3, '0'),
+            postId: task.postId,
+            postUrl: task.postUrl,
+            postType: task.postType,
+            filename: finalName,
+            downloadStatus: 'SUCCESS',
+            retryCount: 0,
+            errorReason: 'Verified OK',
+          });
+        } else {
+          failedCount += 1;
+          task.failedReason = res.error || 'Failed to retrieve media';
+          igAccountState.failedItemsList.push(task);
+          manifestItems.push({
+            index: String(manifestItems.length + 1).padStart(3, '0'),
+            postId: task.postId,
+            postUrl: task.postUrl,
+            postType: task.postType,
+            filename: task.archivePath,
+            downloadStatus: 'FAILED',
+            retryCount: 1,
+            errorReason: task.failedReason,
+          });
+        }
+        updateIgLiveUI(`Downloading Instagram media (${processedCount}/${totalTasks})...`);
+      }
+    };
+
+    const pool = [];
+    for (let i = 0; i < Math.min(concurrency, mediaTasks.length); i += 1) {
+      pool.push(worker());
+    }
+    await Promise.all(pool);
+
+    if (zipBuilder.files.length === 0) {
+      igAccountState.activeJobId = null;
+      updateIgSelectionUI();
+      if (igAccountJobSpinner) igAccountJobSpinner.classList.add('hidden');
+      if (igAccountJobStateBadge) igAccountJobStateBadge.textContent = 'FAILED';
+      showIgAccountError('Tidak ada file media Instagram yang berhasil diunduh ke dalam ZIP.');
+      return;
+    }
+
+    if (igAccountJobStageText) igAccountJobStageText.textContent = 'Building & verifying flat ZIP archive...';
+    if (igAccountJobPercentText) igAccountJobPercentText.textContent = '96%';
+    if (igAccountJobProgressBar) igAccountJobProgressBar.style.width = '96%';
+
+    const zipBlob = zipBuilder.buildBlob();
+    const formattedZipSize = formatBytes(zipBlob.size);
+    const finalZipName = targetZipFilename || `mdy.web.id-ig-${username}.zip`;
+    igAccountState.activeZipFilename = finalZipName;
+    igAccountState.activeZipBlob = zipBlob;
+    igAccountState.activeJobId = null;
+    updateIgSelectionUI();
+
+    if (igAccountJobSpinner) igAccountJobSpinner.classList.add('hidden');
+    if (igAccountJobStateBadge) igAccountJobStateBadge.textContent = 'COMPLETED';
+    if (igAccountJobStageText) igAccountJobStageText.textContent = 'Ready';
+    if (igAccountJobPercentText) igAccountJobPercentText.textContent = '100%';
+    if (igAccountJobProgressBar) igAccountJobProgressBar.style.width = '100%';
+    if (igStatZipSize) igStatZipSize.textContent = formattedZipSize;
+    if (igStatDownloaded) igStatDownloaded.textContent = String(zipBuilder.files.length);
+
+    if (igAccountPackReadyBanner) igAccountPackReadyBanner.classList.remove('hidden');
+    if (igAccountReadyZipName) igAccountReadyZipName.textContent = finalZipName;
+    if (igAccountReadyZipSize) igAccountReadyZipSize.textContent = formattedZipSize;
+    if (igAccountReadyMediaSummary) {
+      igAccountReadyMediaSummary.textContent = `${zipBuilder.files.length} files (${photosCount} photos, ${carouselImgsCount} carousel items in ${carouselPostSet.size} posts, ${videosCount} videos, ${reelsCount} reels)`;
+    }
+    if (igAccountReadyFailedSummary) igAccountReadyFailedSummary.textContent = `${failedCount} failed`;
+
+    const blobUrl = URL.createObjectURL(zipBlob);
+    if (igDownloadAccountZipLink) {
+      igDownloadAccountZipLink.href = blobUrl;
+      igDownloadAccountZipLink.setAttribute('download', finalZipName);
+      igDownloadAccountZipLink.onclick = e => {
+        triggerIosCompatibleDownload(zipBlob, finalZipName);
+        e.preventDefault();
+      };
+    }
+
+    if (igAccountRetryFailedBtn) {
+      igAccountRetryFailedBtn.classList.toggle('hidden', igAccountState.failedItemsList.length === 0);
+    }
+
+    if (floatingDownloadDock) {
+      floatingDownloadDock.classList.remove('hidden');
+      if (dockTitleText) dockTitleText.textContent = 'Instagram ZIP Ready!';
+      if (dockPercentText) dockPercentText.textContent = '100%';
+      if (dockProgressBar) dockProgressBar.style.width = '100%';
+      if (dockSubText) dockSubText.textContent = `${finalZipName} · ${formattedZipSize}`;
+      if (dockStatusOrb) dockStatusOrb.classList.add('ready');
+      if (dockDownloadBtn) {
+        dockDownloadBtn.href = blobUrl;
+        dockDownloadBtn.setAttribute('download', finalZipName);
+        dockDownloadBtn.classList.remove('hidden');
+        dockDownloadBtn.onclick = e => {
+          triggerIosCompatibleDownload(zipBlob, finalZipName);
+          e.preventDefault();
+        };
+      }
+    }
+  }
+
+  async function retryFailedIgMediaItems() {
+    const failed = [...(igAccountState.failedItemsList || [])];
+    if (failed.length === 0) return;
+    igAccountState.failedItemsList = [];
+    const username = igAccountState.analyzedUsername || 'instagram';
+
+    for (const task of failed) {
+      const res = await fetchIgMediaBytes(task, username);
+      const row = igAccountState.activeManifestItems.find(m => m.filename === task.archivePath && m.postId === task.postId);
+      if (res.ok && res.data) {
+        const stem = task.archivePath.replace(/\.[^.]+$/, '');
+        const resolvedName = res.ext ? `${stem}.${res.ext}` : task.archivePath;
+        task.archivePath = resolvedName;
+        igAccountState.downloadedFilesMap.set(resolvedName, res.data);
+        if (row) {
+          row.filename = resolvedName;
+          row.downloadStatus = 'SUCCESS';
+          row.retryCount = (row.retryCount || 0) + 1;
+          row.errorReason = 'Verified OK (Retried)';
+        }
+      } else {
+        igAccountState.failedItemsList.push(task);
+        if (row) {
+          row.retryCount = (row.retryCount || 0) + 1;
+          row.errorReason = res.error || 'Retry failed';
+        }
+      }
+    }
+
+    const rebuilt = new MDYZipBuilder();
+    for (const [name, data] of igAccountState.downloadedFilesMap.entries()) {
+      rebuilt.addFile(name, data);
+    }
+    const zipBlob = rebuilt.buildBlob();
+    const formattedSize = formatBytes(zipBlob.size);
+    const finalName = igAccountState.activeZipFilename || `mdy.web.id-ig-${username}.zip`;
+    igAccountState.activeZipBlob = zipBlob;
+
+    if (igStatZipSize) igStatZipSize.textContent = formattedSize;
+    if (igAccountReadyZipSize) igAccountReadyZipSize.textContent = formattedSize;
+    if (igStatDownloaded) igStatDownloaded.textContent = String(rebuilt.files.length);
+    if (igStatFailed) igStatFailed.textContent = String(igAccountState.failedItemsList.length);
+    if (igAccountReadyFailedSummary) igAccountReadyFailedSummary.textContent = `${igAccountState.failedItemsList.length} failed`;
+    if (igAccountRetryFailedBtn) {
+      igAccountRetryFailedBtn.classList.toggle('hidden', igAccountState.failedItemsList.length === 0);
+    }
+
+    const blobUrl = URL.createObjectURL(zipBlob);
+    if (igDownloadAccountZipLink) {
+      igDownloadAccountZipLink.href = blobUrl;
+      igDownloadAccountZipLink.setAttribute('download', finalName);
+      igDownloadAccountZipLink.onclick = e => {
+        triggerIosCompatibleDownload(zipBlob, finalName);
+        e.preventDefault();
+      };
+    }
+
+    renderIgManifestSummaryAndTable({
+      totalPosts: igAccountState.posts.length,
+      downloadedFiles: rebuilt.files.length,
+      totalMediaFiles: rebuilt.files.length,
+      failedFiles: igAccountState.failedItemsList.length,
+      manifest: {
+        discoveredTotal: igAccountState.posts.length,
+        failed: igAccountState.failedItemsList.length,
+        zipMediaCount: rebuilt.files.length,
+        items: igAccountState.activeManifestItems,
+      },
+    });
+  }
+
+  async function pollIgAccountJobStatus(jobId) {
+    try {
+      const res = await fetch(`/api/ig-account-pack/${encodeURIComponent(jobId)}/status`);
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        stopIgAccountPolling();
+        igAccountState.activeJobId = null;
+        updateIgSelectionUI();
+        if (igAccountJobSpinner) igAccountJobSpinner.classList.add('hidden');
+        showIgAccountError((data.error && data.error.message) || 'Gagal memeriksa status Instagram ZIP.');
+        return;
+      }
+
+      const stage = String(data.status || 'queued').toLowerCase();
+      const pct = Math.min(100, Math.max(0, Number(data.progress) || 0));
+
+      if (igAccountJobStateBadge) igAccountJobStateBadge.textContent = stage.toUpperCase();
+      if (igAccountJobStageText) igAccountJobStageText.textContent = data.stageText || STAGE_LABELS[stage] || 'Processing...';
+      if (igAccountJobPercentText) igAccountJobPercentText.textContent = `${pct}%`;
+      if (igAccountJobProgressBar) igAccountJobProgressBar.style.width = `${pct}%`;
+
+      if (igStatDiscovered) igStatDiscovered.textContent = `${data.totalPosts || 0} posts`;
+      if (igStatProcessed) igStatProcessed.textContent = `${data.processedPosts || 0} / ${data.totalPosts || 0}`;
+      if (igStatPhotos) igStatPhotos.textContent = String(data.photosDownloaded || 0);
+      if (igStatCarouselPosts) igStatCarouselPosts.textContent = String(data.carouselPosts || 0);
+      if (igStatCarouselImages) igStatCarouselImages.textContent = String(data.carouselImagesDownloaded || 0);
+      if (igStatVideos) igStatVideos.textContent = String(data.videosDownloaded || 0);
+      if (igStatReels) igStatReels.textContent = String(data.reelsDownloaded || 0);
+      if (igStatTotalMedia) igStatTotalMedia.textContent = String(data.totalMediaFiles || data.downloadedFiles || 0);
+      if (igStatFailed) igStatFailed.textContent = String(data.failedFiles || 0);
+      if (igStatDownloaded) igStatDownloaded.textContent = String(data.downloadedFiles || 0);
+      if (igStatZipSize) igStatZipSize.textContent = data.zipSize > 0 ? formatBytes(data.zipSize) : '—';
+
+      if (floatingDownloadDock) {
+        floatingDownloadDock.classList.remove('hidden');
+        if (dockTitleText) dockTitleText.textContent = data.stageText || 'Packaging Instagram ZIP...';
+        if (dockPercentText) dockPercentText.textContent = `${pct}%`;
+        if (dockProgressBar) dockProgressBar.style.width = `${pct}%`;
+        if (dockSubText) dockSubText.textContent = `IG @${data.username || igAccountState.analyzedUsername} · ${data.downloadedFiles || 0} files`;
+      }
+
+      if (stage === 'completed') {
+        stopIgAccountPolling();
+        igAccountState.activeJobId = null;
+        updateIgSelectionUI();
+
+        // Edge mode returns zipSize <= 0 -> package cleanly client-side with MDYZipBuilder
+        if (!data.zipSize || data.zipSize <= 0) {
+          const ids = Array.from(igAccountState.selectedIds);
+          await executeClientIgAccountPack(ids, data.zipFilename, jobId);
+          return;
+        }
+
+        if (igAccountJobSpinner) igAccountJobSpinner.classList.add('hidden');
+        if (igAccountPackReadyBanner) igAccountPackReadyBanner.classList.remove('hidden');
+        if (igAccountReadyZipName) igAccountReadyZipName.textContent = data.zipFilename || `mdy.web.id-ig-${data.username}.zip`;
+        if (igAccountReadyZipSize) igAccountReadyZipSize.textContent = formatBytes(data.zipSize);
+        if (igAccountReadyMediaSummary) {
+          igAccountReadyMediaSummary.textContent = `${data.downloadedFiles || 0} files (${data.photosDownloaded || 0} photos, ${data.carouselImagesDownloaded || 0} carousel items in ${data.carouselPosts || 0} posts, ${data.videosDownloaded || 0} videos, ${data.reelsDownloaded || 0} reels)`;
+        }
+        if (igAccountReadyFailedSummary) igAccountReadyFailedSummary.textContent = `${data.failedFiles || 0} failed`;
+
+        if (igDownloadAccountZipLink && data.downloadUrl) {
+          igDownloadAccountZipLink.href = data.downloadUrl;
+          if (data.zipFilename) igDownloadAccountZipLink.setAttribute('download', data.zipFilename);
+          igDownloadAccountZipLink.onclick = null;
+        }
+
+        if (dockStatusOrb) dockStatusOrb.classList.add('ready');
+        if (dockDownloadBtn && data.downloadUrl) {
+          dockDownloadBtn.href = data.downloadUrl;
+          if (data.zipFilename) dockDownloadBtn.setAttribute('download', data.zipFilename);
+          dockDownloadBtn.onclick = null;
+          dockDownloadBtn.classList.remove('hidden');
+        }
+
+        renderIgManifestSummaryAndTable(data);
+      } else if (stage === 'failed') {
+        stopIgAccountPolling();
+        igAccountState.activeJobId = null;
+        updateIgSelectionUI();
+        if (igAccountJobSpinner) igAccountJobSpinner.classList.add('hidden');
+        if (floatingDownloadDock) floatingDownloadDock.classList.add('hidden');
+        showIgAccountError((data.error && data.error.message) || 'Gagal membuat paket ZIP Instagram.');
+      }
+    } catch (err) {
+      stopIgAccountPolling();
+      igAccountState.activeJobId = null;
+      updateIgSelectionUI();
+      showIgAccountError(err.message || 'Gagal memeriksa status pembuatan ZIP Instagram.');
+    }
+  }
+
+  async function startIgAccountPackJob(useSelectedOnly) {
+    if (igAccountState.activeJobId) return;
+
+    const username =
+      igAccountState.analyzedUsername ||
+      (igAccountUsernameInput && igAccountUsernameInput.value.trim()) ||
+      '';
+    if (!username) {
+      showIgAccountError('Masukkan username atau URL profil Instagram terlebih dahulu.');
+      return;
+    }
+
+    const selectedPostIds = useSelectedOnly
+      ? Array.from(igAccountState.selectedIds)
+      : Array.from(new Set(igAccountState.posts.map(p => String(p.id))));
+
+    if (selectedPostIds.length === 0) {
+      showIgAccountError('Pilih minimal 1 postingan Instagram untuk diunduh.');
+      return;
+    }
+
+    showIgAccountError('');
+    if (igAccountPackReadyBanner) igAccountPackReadyBanner.classList.add('hidden');
+    if (igAccountJobProgressSection) igAccountJobProgressSection.classList.remove('hidden');
+    if (igAccountJobSpinner) igAccountJobSpinner.classList.remove('hidden');
+    if (igAccountJobStateBadge) igAccountJobStateBadge.textContent = 'QUEUED';
+    if (igAccountJobStageText) igAccountJobStageText.textContent = STAGE_LABELS.queued;
+    if (igAccountJobPercentText) igAccountJobPercentText.textContent = '0%';
+    if (igAccountJobProgressBar) igAccountJobProgressBar.style.width = '0%';
+
+    try {
+      const res = await fetch('/api/ig-account-pack/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username,
+          mediaType: igAccountState.mediaType,
+          limit: igAccountState.limit,
+          sort: igAccountState.sort,
+          selectedPostIds,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok || !payload.success || !payload.jobId) {
+        if (igAccountJobProgressSection) igAccountJobProgressSection.classList.add('hidden');
+        showIgAccountError((payload.error && payload.error.message) || 'Gagal memulai proses Instagram Account Pack.');
+        return;
+      }
+
+      igAccountState.activeJobId = payload.jobId;
+      updateIgSelectionUI();
+
+      // Immediate client packaging when server provides prebuilt edge manifest with zipSize: 0
+      if (payload.zipFilename && payload.manifest) {
+        await executeClientIgAccountPack(selectedPostIds, payload.zipFilename, payload.jobId);
+        return;
+      }
+
+      await pollIgAccountJobStatus(payload.jobId);
+      if (igAccountState.activeJobId === payload.jobId) {
+        igAccountState.pollTimer = setInterval(() => {
+          pollIgAccountJobStatus(payload.jobId);
+        }, 1200);
+      }
+    } catch (_) {
+      if (igAccountJobProgressSection) igAccountJobProgressSection.classList.add('hidden');
+      showIgAccountError('Gagal menghubungi server untuk membuat paket ZIP Instagram.');
+    }
+  }
+
+  if (igDownloadSelectedPackBtn) {
+    igDownloadSelectedPackBtn.addEventListener('click', () => startIgAccountPackJob(true));
+  }
+  if (igDownloadAllPackBtn) {
+    igDownloadAllPackBtn.addEventListener('click', () => startIgAccountPackJob(false));
+  }
+  if (igAccountRetryFailedBtn) {
+    igAccountRetryFailedBtn.addEventListener('click', async () => {
+      if (!igAccountState.failedItemsList || igAccountState.failedItemsList.length === 0) return;
+      igAccountRetryFailedBtn.disabled = true;
+      igAccountRetryFailedBtn.textContent = 'Retrying Failed Media...';
+      try {
+        await retryFailedIgMediaItems();
+      } finally {
+        igAccountRetryFailedBtn.disabled = false;
+        igAccountRetryFailedBtn.textContent = 'Retry Failed Media';
+      }
+    });
+  }
+
+  if (igAccountPackForm) {
+    igAccountPackForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (igAccountState.isAnalyzing) return;
+
+      const username = (igAccountUsernameInput && igAccountUsernameInput.value.trim()) || '';
+      if (!username) {
+        showIgAccountError('Masukkan username atau URL profil Instagram (contoh: @natgeo atau https://www.instagram.com/natgeo/).');
+        return;
+      }
+
+      showIgAccountError('');
+      igAccountState.isAnalyzing = true;
+      if (igAnalyzeAccountBtn) {
+        igAnalyzeAccountBtn.disabled = true;
+        igAnalyzeAccountBtn.classList.add('is-analyzing');
+      }
+      if (igAnalyzeAccountBtnLabel) igAnalyzeAccountBtnLabel.textContent = 'Fetching...';
+      if (igAnalyzeAccountSpinner) igAnalyzeAccountSpinner.classList.remove('hidden');
+
+      try {
+        const res = await fetch('/api/ig-account-pack/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username,
+            mediaType: igAccountState.mediaType,
+            limit: igAccountState.limit,
+            sort: igAccountState.sort,
+          }),
+        });
+        const payload = await res.json();
+        if (!res.ok || !payload.success) {
+          showIgAccountError((payload.error && payload.error.message) || 'Gagal mengambil profil Instagram.');
+          return;
+        }
+        renderIgAccountAnalysis(payload);
+      } catch (_) {
+        showIgAccountError('Gagal menghubungi server saat memindai profil Instagram.');
+      } finally {
+        igAccountState.isAnalyzing = false;
+        if (igAnalyzeAccountBtn) {
+          igAnalyzeAccountBtn.disabled = false;
+          igAnalyzeAccountBtn.classList.remove('is-analyzing');
+        }
+        if (igAnalyzeAccountBtnLabel) igAnalyzeAccountBtnLabel.textContent = 'Fetch Account';
+        if (igAnalyzeAccountSpinner) igAnalyzeAccountSpinner.classList.add('hidden');
       }
     });
   }
