@@ -119,8 +119,11 @@ _aeScope.MDY_AUDIO_ENGINE = (function () {
     const ctx = getAudioContext();
     if (!ctx) return;
 
+    const anyAudioSolo = tracks.some(t => t.type === 'audio' && t.solo);
+
     tracks.forEach((track) => {
       if (track.muted || !track.visible) return;
+      if (track.type === 'audio' && anyAudioSolo && !track.solo) return;
 
       track.clips.forEach((clip) => {
         const clipEnd = clip.start + clip.duration;
@@ -149,8 +152,16 @@ _aeScope.MDY_AUDIO_ENGINE = (function () {
           gainNode.gain.setValueAtTime(Math.max(0, Math.min(2, vol)), ctx.currentTime);
           sourceNode.playbackRate.setValueAtTime(clip.speed || 1.0, ctx.currentTime);
 
-          sourceNode.connect(gainNode);
-          gainNode.connect(masterGain);
+          if (clip.pan && typeof ctx.createStereoPanner === 'function') {
+            const panner = ctx.createStereoPanner();
+            panner.pan.setValueAtTime(Math.max(-1, Math.min(1, clip.pan)), ctx.currentTime);
+            sourceNode.connect(gainNode);
+            gainNode.connect(panner);
+            panner.connect(masterGain);
+          } else {
+            sourceNode.connect(gainNode);
+            gainNode.connect(masterGain);
+          }
 
           const remainingDuration = (clip.duration - (timelineTime - clip.start)) / (clip.speed || 1.0);
           sourceNode.start(0, clipTime, Math.max(0, remainingDuration));
@@ -172,9 +183,11 @@ _aeScope.MDY_AUDIO_ENGINE = (function () {
 
     const totalSamples = Math.ceil(totalDuration * sampleRate);
     const offlineCtx = new OfflineCtxClass(2, Math.max(1024, totalSamples), sampleRate);
+    const anyAudioSolo = tracks.some(t => t.type === 'audio' && t.solo);
 
     tracks.forEach((track) => {
       if (track.muted) return;
+      if (track.type === 'audio' && anyAudioSolo && !track.solo) return;
 
       track.clips.forEach((clip) => {
         const buffer = audioBufferCache.get(clip.mediaId);
@@ -205,8 +218,16 @@ _aeScope.MDY_AUDIO_ENGINE = (function () {
           gain.gain.linearRampToValueAtTime(0, startTime + dur);
         }
 
-        src.connect(gain);
-        gain.connect(offlineCtx.destination);
+        if (clip.pan && typeof offlineCtx.createStereoPanner === 'function') {
+          const panner = offlineCtx.createStereoPanner();
+          panner.pan.value = Math.max(-1, Math.min(1, clip.pan));
+          src.connect(gain);
+          gain.connect(panner);
+          panner.connect(offlineCtx.destination);
+        } else {
+          src.connect(gain);
+          gain.connect(offlineCtx.destination);
+        }
 
         const inPoint = clip.inPoint || 0;
         src.start(startTime, inPoint, dur);

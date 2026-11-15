@@ -89,7 +89,32 @@ _tcScope.MDY_TIMECODE = (function () {
     return t < 0.5 ? 4 * t * t * t : (t - 1) * (2 * t - 2) * (2 * t - 2) + 1;
   }
 
-  function interpolate(a, b, t, easing = 'linear') {
+  function solveCubicBezier(t, p1x = 0.25, p1y = 0.1, p2x = 0.25, p2y = 1.0) {
+    t = clamp(t, 0, 1);
+    const cx = 3 * p1x;
+    const bx = 3 * (p2x - p1x) - cx;
+    const ax = 1 - cx - bx;
+    const cy = 3 * p1y;
+    const by = 3 * (p2y - p1y) - cy;
+    const ay = 1 - cy - by;
+
+    const sampleX = (u) => ((ax * u + bx) * u + cx) * u;
+    const sampleY = (u) => ((ay * u + by) * u + cy) * u;
+    const sampleDX = (u) => (3 * ax * u + 2 * bx) * u + cx;
+
+    let u = t;
+    for (let i = 0; i < 8; i++) {
+      const err = sampleX(u) - t;
+      if (Math.abs(err) < 1e-5) break;
+      const dx = sampleDX(u);
+      if (Math.abs(dx) < 1e-6) break;
+      u -= err / dx;
+    }
+    u = clamp(u, 0, 1);
+    return sampleY(u);
+  }
+
+  function interpolate(a, b, t, easing = 'linear', bezierHandles = null) {
     let factor = clamp(t, 0, 1);
     switch (easing) {
       case 'easeIn':
@@ -103,6 +128,18 @@ _tcScope.MDY_TIMECODE = (function () {
       case 'easeInOut':
       case 'ease-in-out':
         factor = easeInOutQuad(factor);
+        break;
+      case 'bezier': {
+        const h = Array.isArray(bezierHandles)
+          ? bezierHandles
+          : (bezierHandles && typeof bezierHandles === 'object'
+              ? [bezierHandles.x1 ?? 0.42, bezierHandles.y1 ?? 0, bezierHandles.x2 ?? 0.58, bezierHandles.y2 ?? 1]
+              : [0.42, 0, 0.58, 1]);
+        factor = solveCubicBezier(factor, h[0], h[1], h[2], h[3]);
+        break;
+      }
+      case 'hold':
+        factor = factor >= 1 ? 1 : 0;
         break;
       case 'linear':
       default:
@@ -123,6 +160,7 @@ _tcScope.MDY_TIMECODE = (function () {
     timecodeToSeconds,
     clamp,
     lerp,
+    solveCubicBezier,
     interpolate,
     generateId,
   };

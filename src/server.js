@@ -50,6 +50,7 @@ const { AHM7Provider } = require('./providers/ahm7');
 const { sharedStreamRegistry, getExtractorForUrl } = require('./extractors');
 const { Readable } = require('node:stream');
 const studioHandlers = require('./media-studio/api-handlers');
+const editorGateway = require('./video_editor_gateway');
 const terapikpakProvider = require('./providers/terapikpakProvider');
 
 const PUBLIC_DIR = path.join(config.rootDir, 'public');
@@ -71,7 +72,7 @@ function setSecurityHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.setHeader(
     'Content-Security-Policy',
     [
@@ -79,7 +80,7 @@ function setSecurityHeaders(res) {
       "script-src 'self' 'sha256-vSL5BD8aA0e9PWaTp33VGgYMHjLy5UqiBXu3u/XpMzY=' 'sha256-kbAVBeic5+Ena6NKsX+OacFgRaKqwnxp9kbvXpYC1hY=' https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.google.com https://*.doubleclick.net https://*.googleadservices.com https://*.gstatic.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "img-src 'self' data: blob: https:",
-      "connect-src 'self' https://*.googlesyndication.com https://*.google.com https://*.doubleclick.net https://*.googleadservices.com",
+      "connect-src 'self' https://*.googlesyndication.com https://*.google.com https://*.doubleclick.net https://*.googleadservices.com https://www.googleapis.com https://oauth2.googleapis.com https://login.microsoftonline.com https://graph.microsoft.com https: http://localhost:* http://127.0.0.1:*",
       "frame-src https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com",
       "media-src 'self' blob:",
       "font-src 'self' data: https://fonts.gstatic.com",
@@ -2377,6 +2378,16 @@ function createAppServer(options = {}) {
           return studioHandlers.handleStudioWorkspaceDelete(req, res, decodeURIComponent(studioWsFileMatch[1]), clientHash);
         }
         throw new AppError('METHOD_NOT_ALLOWED');
+      }
+
+      if (pathname === '/api/v1/editor/oauth/config') {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        return editorGateway.handleOAuthPublicConfig(req, res, sendJson);
+      }
+
+      if (pathname === '/api/v1/editor/ftp') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await editorGateway.handleFtpGateway(req, res, readJsonBody, sendJson);
       }
 
       if (pathname.startsWith('/api/')) {

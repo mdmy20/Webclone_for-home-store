@@ -25,12 +25,18 @@ _pbScope.MDY_PLAYBACK_ENGINE = (function () {
   let currentProject = null;
   const mediaElements = new Map(); // mediaId -> HTMLVideoElement | HTMLImageElement
 
+  const renderOptions = {
+    bypassGrading: false,
+    compareSplitX: null,
+  };
+
   const listeners = {
     timeupdate: new Set(),
     play: new Set(),
     pause: new Set(),
     seek: new Set(),
     durationchange: new Set(),
+    framerender: new Set(),
   };
 
   function init(canvas, project) {
@@ -51,6 +57,11 @@ _pbScope.MDY_PLAYBACK_ENGINE = (function () {
     }
   }
 
+  function setRenderOptions(opts = {}) {
+    Object.assign(renderOptions, opts);
+    renderCurrentFrame();
+  }
+
   function registerMediaElement(mediaId, element) {
     mediaElements.set(mediaId, element);
   }
@@ -67,7 +78,11 @@ _pbScope.MDY_PLAYBACK_ENGINE = (function () {
     if (!canvasCtx || !canvasEl || !currentProject) return;
     const w = canvasEl.width;
     const h = canvasEl.height;
-    compositor.renderFrame(canvasCtx, w, h, currentProject.tracks, currentTime, mediaElements);
+    compositor.renderFrame(canvasCtx, w, h, currentProject.tracks, currentTime, mediaElements, {
+      ...renderOptions,
+      luts: currentProject.luts || [],
+    });
+    notify('framerender', { canvas: canvasEl, ctx: canvasCtx, time: currentTime });
   }
 
   function play() {
@@ -201,6 +216,8 @@ _pbScope.MDY_PLAYBACK_ENGINE = (function () {
   return {
     init,
     setProject,
+    setRenderOptions,
+    getRenderOptions: () => ({ ...renderOptions }),
     play,
     pause,
     togglePlay,

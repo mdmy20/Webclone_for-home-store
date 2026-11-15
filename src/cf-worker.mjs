@@ -12137,6 +12137,19 @@ export default {
         return new Response(upstream.body, { status: upstream.status, headers: hdrs });
       }
 
+      if (pathname === '/api/v1/editor/oauth/config' && method === 'GET') {
+        return jsonResponse({
+          googleClientId: (env && env.GOOGLE_OAUTH_CLIENT_ID) || '',
+          onedriveClientId: (env && env.ONEDRIVE_OAUTH_CLIENT_ID) || '',
+        });
+      }
+
+      if (pathname === '/api/v1/editor/ftp' && method === 'POST') {
+        return jsonResponse({
+          error: 'Direct FTP/SFTP sockets are unavailable in Cloudflare Workers stateless runtime. Configure a user-side FTP/SFTP companion bridge URL in Connections, or run on the Node.js server for ephemeral FTPS/FTP gateway access.',
+        }, 501);
+      }
+
         return errorResponse(404, 'NOT_FOUND', 'Not found', 'Endpoint not found.');
       }
 
