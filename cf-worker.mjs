@@ -15,6 +15,22 @@ function clampWorkerFilename(rawName, forceExt = '') {
   return ext ? `${base}.${ext}` : base;
 }
 
+function resolveWorkerVideoFormat(format, rawFilename = '') {
+  const f = String(format || '').toLowerCase().replace(/^\./, '').trim();
+  if (f === 'mov' || f === 'm4v' || f === 'mp4') return f;
+  const fn = String(rawFilename || '').toLowerCase();
+  if (fn.endsWith('.mov')) return 'mov';
+  if (fn.endsWith('.m4v')) return 'm4v';
+  return 'mp4';
+}
+
+function resolveWorkerVideoMime(format) {
+  const f = resolveWorkerVideoFormat(format);
+  if (f === 'mov') return 'video/quicktime';
+  if (f === 'm4v') return 'video/x-m4v';
+  return 'video/mp4';
+}
+
 function isHlsUrlWorker(rawUrl, formatHint = '') {
   const u = String(rawUrl || '').toLowerCase();
   const f = String(formatHint || '').toLowerCase();
@@ -25,6 +41,443 @@ function isHlsUrlWorker(rawUrl, formatHint = '') {
     u.includes('type=m3u8') ||
     u.includes('/share/streaming')
   );
+}
+
+// ==========================================
+// Pure-JS ISO BMFF Progressive Converter (.mp4 / .mov / .m4v)
+// ==========================================
+function wReadU32(u8, off) {
+  return ((u8[off] << 24) | (u8[off + 1] << 16) | (u8[off + 2] << 8) | u8[off + 3]) >>> 0;
+}
+function wReadI32(u8, off) {
+  return (u8[off] << 24) | (u8[off + 1] << 16) | (u8[off + 2] << 8) | u8[off + 3];
+}
+function wReadU64(u8, off) {
+  return wReadU32(u8, off) * 4294967296 + wReadU32(u8, off + 4);
+}
+function wReadType(u8, off) {
+  return String.fromCharCode(u8[off], u8[off + 1], u8[off + 2], u8[off + 3]);
+}
+function wWriteU32(u8, off, val) {
+  const v = val >>> 0;
+  u8[off] = (v >>> 24) & 0xff;
+  u8[off + 1] = (v >>> 16) & 0xff;
+  u8[off + 2] = (v >>> 8) & 0xff;
+  u8[off + 3] = v & 0xff;
+}
+function wWriteU64(u8, off, val) {
+  wWriteU32(u8, off, Math.floor(val / 4294967296) >>> 0);
+  wWriteU32(u8, off + 4, (val % 4294967296) >>> 0);
+}
+function wConcatU8(chunks) {
+  let total = 0;
+  for (let i = 0; i < chunks.length; i++) total += chunks[i].byteLength;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    out.set(chunks[i], pos);
+    pos += chunks[i].byteLength;
+  }
+  return out;
+}
+function wMakeBox(typeStr, ...payloads) {
+  let payloadLen = 0;
+  for (let i = 0; i < payloads.length; i++) payloadLen += payloads[i].byteLength;
+  const box = new Uint8Array(8 + payloadLen);
+  wWriteU32(box, 0, box.byteLength);
+  box[4] = typeStr.charCodeAt(0) & 0xff;
+  box[5] = typeStr.charCodeAt(1) & 0xff;
+  box[6] = typeStr.charCodeAt(2) & 0xff;
+  box[7] = typeStr.charCodeAt(3) & 0xff;
+  let pos = 8;
+  for (let i = 0; i < payloads.length; i++) {
+    box.set(payloads[i], pos);
+    pos += payloads[i].byteLength;
+  }
+  return box;
+}
+function wMakeFullBox(typeStr, version, flags, ...payloads) {
+  const hdr = new Uint8Array([version & 0xff, (flags >>> 16) & 0xff, (flags >>> 8) & 0xff, flags & 0xff]);
+  return wMakeBox(typeStr, hdr, ...payloads);
+}
+function wParseBoxes(u8, start, end) {
+  const list = [];
+  let pos = start;
+  while (pos + 8 <= end) {
+    let size = wReadU32(u8, pos);
+    const type = wReadType(u8, pos + 4);
+    let hdrLen = 8;
+    if (size === 1) {
+      if (pos + 16 > end) break;
+      size = wReadU64(u8, pos + 8);
+      hdrLen = 16;
+    } else if (size === 0) {
+      size = end - pos;
+    }
+    if (size < hdrLen || pos + size > end) break;
+    list.push({ type, start: pos, headerLen: hdrLen, dataStart: pos + hdrLen, end: pos + size, size });
+    pos += size;
+  }
+  return list;
+}
+function wFindFirstBox(boxes, type) {
+  for (let i = 0; i < boxes.length; i++) {
+    if (boxes[i].type === type) return boxes[i];
+  }
+  return null;
+}
+function buildFtypBoxWorker(format) {
+  const fmt = resolveWorkerVideoFormat(format);
+  const enc = (s) => Uint8Array.from([s.charCodeAt(0) & 0xff, s.charCodeAt(1) & 0xff, s.charCodeAt(2) & 0xff, s.charCodeAt(3) & 0xff]);
+  if (fmt === 'mov') {
+    const payload = new Uint8Array(12);
+    payload.set(enc('qt  '), 0);
+    wWriteU32(payload, 4, 0x20050300);
+    payload.set(enc('qt  '), 8);
+    return wMakeBox('ftyp', payload);
+  }
+  if (fmt === 'm4v') {
+    const payload = new Uint8Array(20);
+    payload.set(enc('M4V '), 0);
+    wWriteU32(payload, 4, 1);
+    payload.set(enc('M4V '), 8);
+    payload.set(enc('mp42'), 12);
+    payload.set(enc('isom'), 16);
+    return wMakeBox('ftyp', payload);
+  }
+  const payload = new Uint8Array(24);
+  payload.set(enc('mp42'), 0);
+  wWriteU32(payload, 4, 0);
+  payload.set(enc('mp42'), 8);
+  payload.set(enc('mp41'), 12);
+  payload.set(enc('isom'), 16);
+  payload.set(enc('avc1'), 20);
+  return wMakeBox('ftyp', payload);
+}
+function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
+  const rawCombined = Array.isArray(parts) ? wConcatU8(parts) : (parts instanceof Uint8Array ? parts : new Uint8Array(parts));
+  const topBoxes = wParseBoxes(rawCombined, 0, rawCombined.byteLength);
+  const moovBox = wFindFirstBox(topBoxes, 'moov');
+  if (!moovBox) throw new Error('Missing moov');
+
+  const moovChildren = wParseBoxes(rawCombined, moovBox.dataStart, moovBox.end);
+  const mvhdBox = wFindFirstBox(moovChildren, 'mvhd');
+  let nextTrackId = 3;
+  if (mvhdBox) nextTrackId = wReadU32(rawCombined, mvhdBox.end - 4) || 3;
+
+  const hasMoof = topBoxes.some(b => b.type === 'moof');
+  if (!hasMoof) {
+    const newFtyp = buildFtypBoxWorker(outputFormat);
+    let moovBuf = null;
+    const otherNonMdat = [];
+    const mdatList = [];
+    for (const b of topBoxes) {
+      if (b.type === 'ftyp') continue;
+      if (b.type === 'moov') moovBuf = rawCombined.slice(b.start, b.end);
+      else if (b.type === 'mdat') mdatList.push(rawCombined.slice(b.start, b.end));
+      else if (b.type !== 'free' && b.type !== 'skip') otherNonMdat.push(rawCombined.slice(b.start, b.end));
+    }
+    if (!moovBuf || mdatList.length === 0) return rawCombined;
+    return wConcatU8([newFtyp, moovBuf, ...otherNonMdat, ...mdatList]);
+  }
+
+  const mvexDefaults = new Map();
+  const mvexBox = wFindFirstBox(moovChildren, 'mvex');
+  if (mvexBox) {
+    for (const kb of wParseBoxes(rawCombined, mvexBox.dataStart, mvexBox.end)) {
+      if (kb.type === 'trex') {
+        const d = kb.dataStart;
+        mvexDefaults.set(wReadU32(rawCombined, d + 4), {
+          defaultDescIndex: wReadU32(rawCombined, d + 8) || 1,
+          defaultDuration: wReadU32(rawCombined, d + 12),
+          defaultSize: wReadU32(rawCombined, d + 16),
+          defaultFlags: wReadU32(rawCombined, d + 20),
+        });
+      }
+    }
+  }
+
+  const tracks = new Map();
+  for (const box of moovChildren) {
+    if (box.type !== 'trak') continue;
+    const trakKids = wParseBoxes(rawCombined, box.dataStart, box.end);
+    const tkhd = wFindFirstBox(trakKids, 'tkhd');
+    const mdia = wFindFirstBox(trakKids, 'mdia');
+    if (!tkhd || !mdia) continue;
+    const tkVer = rawCombined[tkhd.dataStart];
+    const trackId = tkVer === 1 ? wReadU32(rawCombined, tkhd.dataStart + 20) : wReadU32(rawCombined, tkhd.dataStart + 12);
+    const mdiaKids = wParseBoxes(rawCombined, mdia.dataStart, mdia.end);
+    const mdhd = wFindFirstBox(mdiaKids, 'mdhd');
+    const hdlr = wFindFirstBox(mdiaKids, 'hdlr');
+    const minf = wFindFirstBox(mdiaKids, 'minf');
+    if (!mdhd || !hdlr || !minf) continue;
+    const mdVer = rawCombined[mdhd.dataStart];
+    const mdTimescale = mdVer === 1 ? wReadU32(rawCombined, mdhd.dataStart + 20) : wReadU32(rawCombined, mdhd.dataStart + 12);
+    const handlerType = wReadType(rawCombined, hdlr.dataStart + 8);
+    const minfHeaderRaw = [];
+    let stsdCopy = null;
+    for (const mk of wParseBoxes(rawCombined, minf.dataStart, minf.end)) {
+      if (mk.type === 'stbl') {
+        const stsd = wFindFirstBox(wParseBoxes(rawCombined, mk.dataStart, mk.end), 'stsd');
+        if (stsd) stsdCopy = rawCombined.slice(stsd.start, stsd.end);
+      } else {
+        minfHeaderRaw.push(rawCombined.slice(mk.start, mk.end));
+      }
+    }
+    if (!stsdCopy) continue;
+    tracks.set(trackId, {
+      trackId,
+      handlerType,
+      tkhdCopy: rawCombined.slice(tkhd.start, tkhd.end),
+      mdhdCopy: rawCombined.slice(mdhd.start, mdhd.end),
+      mdTimescale: mdTimescale || 90000,
+      hdlrCopy: rawCombined.slice(hdlr.start, hdlr.end),
+      minfHeaderRaw,
+      stsdCopy,
+      defaults: mvexDefaults.get(trackId) || { defaultDescIndex: 1, defaultDuration: 0, defaultSize: 0, defaultFlags: 0 },
+      samples: [],
+      chunks: [],
+    });
+  }
+  if (tracks.size === 0) throw new Error('No tracks');
+
+  const mdatPayloadChunks = [];
+  for (let bi = 0; bi < topBoxes.length; bi++) {
+    const box = topBoxes[bi];
+    if (box.type !== 'moof') continue;
+    let pairedMdat = null;
+    for (let mj = bi + 1; mj < topBoxes.length; mj++) {
+      if (topBoxes[mj].type === 'mdat') { pairedMdat = topBoxes[mj]; break; }
+      if (topBoxes[mj].type === 'moof') break;
+    }
+    if (!pairedMdat) continue;
+    let runningMdatOffset = pairedMdat.dataStart;
+    for (const traf of wParseBoxes(rawCombined, box.dataStart, box.end)) {
+      if (traf.type !== 'traf') continue;
+      const trafKids = wParseBoxes(rawCombined, traf.dataStart, traf.end);
+      const tfhd = wFindFirstBox(trafKids, 'tfhd');
+      if (!tfhd) continue;
+      const tfFlags = ((rawCombined[tfhd.dataStart + 1] << 16) | (rawCombined[tfhd.dataStart + 2] << 8) | rawCombined[tfhd.dataStart + 3]) >>> 0;
+      const trackId = wReadU32(rawCombined, tfhd.dataStart + 4);
+      const track = tracks.get(trackId);
+      if (!track) continue;
+      let tfPos = tfhd.dataStart + 8;
+      let baseDataOffset = box.start;
+      if (tfFlags & 0x000001) { baseDataOffset = wReadU64(rawCombined, tfPos); tfPos += 8; }
+      if (tfFlags & 0x000002) tfPos += 4;
+      let defDuration = track.defaults.defaultDuration || 0;
+      if (tfFlags & 0x000008) { defDuration = wReadU32(rawCombined, tfPos); tfPos += 4; }
+      let defSize = track.defaults.defaultSize || 0;
+      if (tfFlags & 0x000010) { defSize = wReadU32(rawCombined, tfPos); tfPos += 4; }
+      let defFlags = track.defaults.defaultFlags || 0;
+      if (tfFlags & 0x000020) { defFlags = wReadU32(rawCombined, tfPos); tfPos += 4; }
+
+      for (const trun of trafKids) {
+        if (trun.type !== 'trun') continue;
+        const trVer = rawCombined[trun.dataStart];
+        const trFlags = ((rawCombined[trun.dataStart + 1] << 16) | (rawCombined[trun.dataStart + 2] << 8) | rawCombined[trun.dataStart + 3]) >>> 0;
+        const sampleCount = wReadU32(rawCombined, trun.dataStart + 4);
+        let p = trun.dataStart + 8;
+        let sampleStartOffset = runningMdatOffset;
+        if (trFlags & 0x000001) {
+          const candidate = baseDataOffset + wReadI32(rawCombined, p);
+          p += 4;
+          if (candidate >= pairedMdat.dataStart && candidate < pairedMdat.end) sampleStartOffset = candidate;
+        }
+        let firstSampleFlags = defFlags;
+        if (trFlags & 0x000004) { firstSampleFlags = wReadU32(rawCombined, p); p += 4; }
+        const hasDur = Boolean(trFlags & 0x000100);
+        const hasSize = Boolean(trFlags & 0x000200);
+        const hasFlags = Boolean(trFlags & 0x000400);
+        const hasCto = Boolean(trFlags & 0x000800);
+        let chunkBytesTotal = 0;
+        for (let si = 0; si < sampleCount; si++) {
+          const dur = hasDur ? wReadU32(rawCombined, p) : defDuration; if (hasDur) p += 4;
+          const size = hasSize ? wReadU32(rawCombined, p) : defSize; if (hasSize) p += 4;
+          const flags = hasFlags ? wReadU32(rawCombined, p) : (si === 0 ? firstSampleFlags : defFlags); if (hasFlags) p += 4;
+          let cto = 0;
+          if (hasCto) { cto = trVer === 0 ? wReadU32(rawCombined, p) : wReadI32(rawCombined, p); p += 4; }
+          const isSync = track.handlerType === 'vide' ? !(flags & 0x00010000) : true;
+          track.samples.push({ duration: dur || (track.handlerType === 'vide' ? 3000 : 1024), size, cto, isSync });
+          chunkBytesTotal += size;
+        }
+        if (sampleCount > 0 && chunkBytesTotal > 0 && sampleStartOffset + chunkBytesTotal <= pairedMdat.end) {
+          const entry = { trackId, bytes: rawCombined.subarray(sampleStartOffset, sampleStartOffset + chunkBytesTotal), sampleCount, fileOffset: 0 };
+          mdatPayloadChunks.push(entry);
+          track.chunks.push(entry);
+          runningMdatOffset = sampleStartOffset + chunkBytesTotal;
+        }
+      }
+    }
+  }
+
+  const activeTracks = [];
+  for (const track of tracks.values()) {
+    if (track.samples.length > 0 && track.chunks.length > 0) activeTracks.push(track);
+  }
+  if (activeTracks.length === 0) throw new Error('No samples');
+
+  const mvhdTimescale = 1000;
+  let maxDurMvhd = 0;
+  for (const track of activeTracks) {
+    let totalMdDur = 0;
+    for (let i = 0; i < track.samples.length; i++) totalMdDur += track.samples[i].duration;
+    track.totalMdDur = totalMdDur;
+    track.durMvhd = Math.max(1, Math.round((totalMdDur * mvhdTimescale) / track.mdTimescale));
+    if (track.durMvhd > maxDurMvhd) maxDurMvhd = track.durMvhd;
+  }
+
+  let totalMdatPayload = 0;
+  for (let i = 0; i < mdatPayloadChunks.length; i++) totalMdatPayload += mdatPayloadChunks[i].bytes.byteLength;
+  const needCo64 = totalMdatPayload > 0xE0000000;
+  const ftypBox = buildFtypBoxWorker(outputFormat);
+  const mvhdCopy = mvhdBox ? rawCombined.slice(mvhdBox.start, mvhdBox.end) : null;
+
+  function assembleMoov(baseMdatDataOffset) {
+    let cursor = baseMdatDataOffset;
+    for (let i = 0; i < mdatPayloadChunks.length; i++) {
+      mdatPayloadChunks[i].fileOffset = cursor;
+      cursor += mdatPayloadChunks[i].bytes.byteLength;
+    }
+    const trakBoxes = [];
+    for (const track of activeTracks) {
+      const tkhd = new Uint8Array(track.tkhdCopy);
+      tkhd[9] = 0; tkhd[10] = 0; tkhd[11] = 7;
+      if (tkhd[8] === 1) wWriteU64(tkhd, 28, track.durMvhd);
+      else wWriteU32(tkhd, 28, track.durMvhd);
+
+      const firstCto = track.samples[0]?.cto > 0 ? track.samples[0].cto : 0;
+      const elstBuf = new Uint8Array(16);
+      wWriteU32(elstBuf, 0, 1);
+      wWriteU32(elstBuf, 4, track.durMvhd >>> 0);
+      wWriteU32(elstBuf, 8, Math.max(0, firstCto | 0));
+      wWriteU32(elstBuf, 12, 0x00010000);
+      const edts = wMakeBox('edts', wMakeFullBox('elst', 0, 0, elstBuf));
+
+      const mdhd = new Uint8Array(track.mdhdCopy);
+      if (mdhd[8] === 1) wWriteU64(mdhd, 28, track.totalMdDur);
+      else wWriteU32(mdhd, 24, track.totalMdDur);
+
+      const sttsRuns = [];
+      for (const s of track.samples) {
+        const d = s.duration >>> 0;
+        if (sttsRuns.length && sttsRuns[sttsRuns.length - 1].delta === d) sttsRuns[sttsRuns.length - 1].count++;
+        else sttsRuns.push({ count: 1, delta: d });
+      }
+      const sttsBuf = new Uint8Array(4 + sttsRuns.length * 8);
+      wWriteU32(sttsBuf, 0, sttsRuns.length);
+      for (let i = 0; i < sttsRuns.length; i++) {
+        wWriteU32(sttsBuf, 4 + i * 8, sttsRuns[i].count);
+        wWriteU32(sttsBuf, 8 + i * 8, sttsRuns[i].delta);
+      }
+      const stts = wMakeFullBox('stts', 0, 0, sttsBuf);
+
+      let ctts = null;
+      if (track.samples.some(s => s.cto !== 0)) {
+        const hasNeg = track.samples.some(s => s.cto < 0);
+        const cRuns = [];
+        for (const s of track.samples) {
+          const cto = s.cto | 0;
+          if (cRuns.length && cRuns[cRuns.length - 1].cto === cto) cRuns[cRuns.length - 1].count++;
+          else cRuns.push({ count: 1, cto });
+        }
+        const cBuf = new Uint8Array(4 + cRuns.length * 8);
+        wWriteU32(cBuf, 0, cRuns.length);
+        for (let i = 0; i < cRuns.length; i++) {
+          wWriteU32(cBuf, 4 + i * 8, cRuns[i].count);
+          wWriteU32(cBuf, 8 + i * 8, cRuns[i].cto);
+        }
+        ctts = wMakeFullBox('ctts', hasNeg ? 1 : 0, 0, cBuf);
+      }
+
+      let stss = null;
+      if (track.handlerType === 'vide') {
+        const syncIdx = [];
+        for (let i = 0; i < track.samples.length; i++) if (track.samples[i].isSync) syncIdx.push(i + 1);
+        if (syncIdx.length > 0 && syncIdx.length < track.samples.length) {
+          const sBuf = new Uint8Array(4 + syncIdx.length * 4);
+          wWriteU32(sBuf, 0, syncIdx.length);
+          for (let i = 0; i < syncIdx.length; i++) wWriteU32(sBuf, 4 + i * 4, syncIdx[i]);
+          stss = wMakeFullBox('stss', 0, 0, sBuf);
+        }
+      }
+
+      const stscRuns = [];
+      for (let i = 0; i < track.chunks.length; i++) {
+        const spc = track.chunks[i].sampleCount;
+        if (!stscRuns.length || stscRuns[stscRuns.length - 1].spc !== spc) stscRuns.push({ first: i + 1, spc });
+      }
+      const stscBuf = new Uint8Array(4 + stscRuns.length * 12);
+      wWriteU32(stscBuf, 0, stscRuns.length);
+      for (let i = 0; i < stscRuns.length; i++) {
+        wWriteU32(stscBuf, 4 + i * 12, stscRuns[i].first);
+        wWriteU32(stscBuf, 8 + i * 12, stscRuns[i].spc);
+        wWriteU32(stscBuf, 12 + i * 12, 1);
+      }
+      const stsc = wMakeFullBox('stsc', 0, 0, stscBuf);
+
+      const stszBuf = new Uint8Array(8 + track.samples.length * 4);
+      wWriteU32(stszBuf, 0, 0);
+      wWriteU32(stszBuf, 4, track.samples.length);
+      for (let i = 0; i < track.samples.length; i++) wWriteU32(stszBuf, 8 + i * 4, track.samples[i].size);
+      const stsz = wMakeFullBox('stsz', 0, 0, stszBuf);
+
+      let stco;
+      if (needCo64) {
+        const coBuf = new Uint8Array(4 + track.chunks.length * 8);
+        wWriteU32(coBuf, 0, track.chunks.length);
+        for (let i = 0; i < track.chunks.length; i++) wWriteU64(coBuf, 4 + i * 8, track.chunks[i].fileOffset);
+        stco = wMakeFullBox('co64', 0, 0, coBuf);
+      } else {
+        const coBuf = new Uint8Array(4 + track.chunks.length * 4);
+        wWriteU32(coBuf, 0, track.chunks.length);
+        for (let i = 0; i < track.chunks.length; i++) wWriteU32(coBuf, 4 + i * 4, track.chunks[i].fileOffset);
+        stco = wMakeFullBox('stco', 0, 0, coBuf);
+      }
+
+      const stblParts = [track.stsdCopy, stts];
+      if (ctts) stblParts.push(ctts);
+      if (stss) stblParts.push(stss);
+      stblParts.push(stsc, stsz, stco);
+      const minf = wMakeBox('minf', ...track.minfHeaderRaw, wMakeBox('stbl', ...stblParts));
+      const mdia = wMakeBox('mdia', mdhd, track.hdlrCopy, minf);
+      trakBoxes.push(wMakeBox('trak', tkhd, edts, mdia));
+    }
+
+    let mvhdOut = new Uint8Array(0);
+    if (mvhdCopy) {
+      mvhdOut = new Uint8Array(mvhdCopy);
+      if (mvhdOut[8] === 1) { wWriteU32(mvhdOut, 28, mvhdTimescale); wWriteU64(mvhdOut, 32, maxDurMvhd); }
+      else { wWriteU32(mvhdOut, 20, mvhdTimescale); wWriteU32(mvhdOut, 24, maxDurMvhd); }
+      wWriteU32(mvhdOut, mvhdOut.byteLength - 4, nextTrackId);
+    }
+    return wMakeBox('moov', mvhdOut, ...trakBoxes);
+  }
+
+  const mdatHeaderLen = totalMdatPayload + 8 > 0xFFFFFFFF ? 16 : 8;
+  const dummyMoov = assembleMoov(0);
+  const exactMdatDataStart = ftypBox.byteLength + dummyMoov.byteLength + mdatHeaderLen;
+  const finalMoov = assembleMoov(exactMdatDataStart);
+  const mdatHeader = new Uint8Array(mdatHeaderLen);
+  if (mdatHeaderLen === 16) {
+    wWriteU32(mdatHeader, 0, 1);
+    mdatHeader[4] = 0x6d; mdatHeader[5] = 0x64; mdatHeader[6] = 0x61; mdatHeader[7] = 0x74;
+    wWriteU64(mdatHeader, 8, totalMdatPayload + 16);
+  } else {
+    wWriteU32(mdatHeader, 0, totalMdatPayload + 8);
+    mdatHeader[4] = 0x6d; mdatHeader[5] = 0x64; mdatHeader[6] = 0x61; mdatHeader[7] = 0x74;
+  }
+
+  const output = new Uint8Array(exactMdatDataStart + totalMdatPayload);
+  let wp = 0;
+  output.set(ftypBox, wp); wp += ftypBox.byteLength;
+  output.set(finalMoov, wp); wp += finalMoov.byteLength;
+  output.set(mdatHeader, wp); wp += mdatHeader.byteLength;
+  for (let i = 0; i < mdatPayloadChunks.length; i++) {
+    output.set(mdatPayloadChunks[i].bytes, wp);
+    wp += mdatPayloadChunks[i].bytes.byteLength;
+  }
+  return output;
 }
 
 /**
@@ -171,7 +624,7 @@ async function fetchWithCandidateReferers(targetUrl, candidateReferers) {
   return null;
 }
 
-async function streamHlsAsIosMp4Response(activeUrlInput, initialPlaylistText, upstreamReferer, candidateReferers, rawFilename) {
+async function streamHlsAsIosMp4Response(activeUrlInput, initialPlaylistText, upstreamReferer, candidateReferers, rawFilename, targetFormat = 'mp4') {
   let activePlUrl = activeUrlInput;
   let playlistText = initialPlaylistText;
 
@@ -253,7 +706,9 @@ async function streamHlsAsIosMp4Response(activeUrlInput, initialPlaylistText, up
 
   if (segments.length === 0) return null;
 
-  const safeFilename = clampWorkerFilename(rawFilename, 'mp4');
+  const outFmt = resolveWorkerVideoFormat(targetFormat, rawFilename);
+  const outMime = resolveWorkerVideoMime(outFmt);
+  const safeFilename = clampWorkerFilename(rawFilename, outFmt);
   const asciiFilename = safeFilename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
   const keyCache = new Map();
 
@@ -292,6 +747,90 @@ async function streamHlsAsIosMp4Response(activeUrlInput, initialPlaylistText, up
     return offset > 0 ? raw.subarray(offset) : raw;
   }
 
+  // For playlists within Worker subrequest/memory budget (<= 32 segments), buffer and build genuine progressive faststart MP4/MOV/M4V (zero moof) for iOS Photos compatibility.
+  if (segments.length <= 32) {
+    try {
+      const fmp4Parts = [];
+      let totalBytes = 0;
+      const MAX_WORKER_RAM = 40 * 1024 * 1024;
+      let exceedRam = false;
+
+      if (mapUrl) {
+        const initRes = await fetchWithCandidateReferers(mapUrl, [upstreamReferer, ...candidateReferers]);
+        if (initRes && initRes.ok) {
+          const initBytes = new Uint8Array(await initRes.arrayBuffer());
+          fmp4Parts.push(initBytes);
+          totalBytes += initBytes.byteLength;
+          for (let i = 0; i < segments.length; i += 6) {
+            const results = await Promise.all(segments.slice(i, i + 6).map(downloadAndPrepareChunk));
+            for (const chunk of results) {
+              if (chunk && chunk.byteLength > 0) {
+                fmp4Parts.push(chunk);
+                totalBytes += chunk.byteLength;
+                if (totalBytes > MAX_WORKER_RAM) { exceedRam = true; break; }
+              }
+            }
+            if (exceedRam) break;
+          }
+          if (!exceedRam && fmp4Parts.length > 1) {
+            const progressiveBytes = defragmentFmp4ToProgressiveIsoBmffWorker(fmp4Parts, outFmt);
+            const hdrs = new Headers();
+            hdrs.set('Content-Type', outMime);
+            hdrs.set('Content-Length', String(progressiveBytes.byteLength));
+            hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
+            hdrs.set('X-Display-Filename', asciiFilename);
+            hdrs.set('Cache-Control', 'private, no-store');
+            hdrs.set('Accept-Ranges', 'bytes');
+            hdrs.set('Access-Control-Allow-Origin', '*');
+            return new Response(progressiveBytes, { status: 200, headers: hdrs });
+          }
+        }
+      } else {
+        const transmuxer = new muxjs.mp4.Transmuxer({ remux: true, keepOriginalTimestamps: false });
+        let initSent = false;
+        transmuxer.on('data', (segment) => {
+          if (segment.initSegment && !initSent) {
+            initSent = true;
+            const copy = new Uint8Array(segment.initSegment);
+            fmp4Parts.push(copy);
+            totalBytes += copy.byteLength;
+          }
+          if (segment.data && segment.data.byteLength > 0) {
+            const copy = new Uint8Array(segment.data);
+            fmp4Parts.push(copy);
+            totalBytes += copy.byteLength;
+          }
+        });
+        for (let i = 0; i < segments.length; i += 6) {
+          const results = await Promise.all(segments.slice(i, i + 6).map(downloadAndPrepareChunk));
+          for (const cleanTs of results) {
+            if (!cleanTs || cleanTs.byteLength === 0) continue;
+            try {
+              transmuxer.push(cleanTs);
+              transmuxer.flush();
+            } catch (_) {}
+            if (totalBytes > MAX_WORKER_RAM) { exceedRam = true; break; }
+          }
+          if (exceedRam) break;
+        }
+        if (!exceedRam && initSent && fmp4Parts.length > 1) {
+          const progressiveBytes = defragmentFmp4ToProgressiveIsoBmffWorker(fmp4Parts, outFmt);
+          const hdrs = new Headers();
+          hdrs.set('Content-Type', outMime);
+          hdrs.set('Content-Length', String(progressiveBytes.byteLength));
+          hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
+          hdrs.set('X-Display-Filename', asciiFilename);
+          hdrs.set('Cache-Control', 'private, no-store');
+          hdrs.set('Accept-Ranges', 'bytes');
+          hdrs.set('Access-Control-Allow-Origin', '*');
+          return new Response(progressiveBytes, { status: 200, headers: hdrs });
+        }
+      }
+    } catch (_) {
+      // Fallback to streaming path if defragment fails
+    }
+  }
+
   const stream = new ReadableStream({
     async start(controller) {
       try {
@@ -313,7 +852,7 @@ async function streamHlsAsIosMp4Response(activeUrlInput, initialPlaylistText, up
           }
         }
 
-        // MPEG-TS HLS path -> mux.js fMP4 with keepOriginalTimestamps: false so AVFoundation/Photos accepts timestamps & duration
+        // MPEG-TS HLS path -> mux.js fMP4 fallback stream
         const transmuxer = new muxjs.mp4.Transmuxer({ remux: true, keepOriginalTimestamps: false });
         let initSent = false;
 
@@ -336,9 +875,7 @@ async function streamHlsAsIosMp4Response(activeUrlInput, initialPlaylistText, up
             try {
               transmuxer.push(cleanTs);
               transmuxer.flush();
-            } catch (_) {
-              // Skip malformed/corrupt TS chunk rather than writing raw MPEG-TS bytes into an .mp4 file
-            }
+            } catch (_) {}
           }
         }
       } catch (_) {
@@ -349,7 +886,7 @@ async function streamHlsAsIosMp4Response(activeUrlInput, initialPlaylistText, up
   });
 
   const hdrs = new Headers();
-  hdrs.set('Content-Type', 'video/mp4');
+  hdrs.set('Content-Type', outMime);
   hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
   hdrs.set('X-Display-Filename', asciiFilename);
   hdrs.set('Cache-Control', 'private, no-store');
@@ -424,7 +961,7 @@ async function getCdndlapMappingWorker() {
 }
 
 async function parseHlsMasterSourcesWorker(masterUrl, refererUrl) {
-  const sources = [];
+  const candidates = [];
   try {
     const plRes = await fetch(masterUrl, {
       headers: { 'User-Agent': BROWSER_UA, Referer: refererUrl }
@@ -446,20 +983,43 @@ async function parseHlsMasterSourcesWorker(masterUrl, refererUrl) {
           }
           if (nextLine) {
             const subUrl = new URL(nextLine, masterUrl).toString();
-            sources.push({
+            candidates.push({
               url: subUrl,
               quality: qualityLabel,
-              label: `MP4 ${qualityLabel} (${height >= 1080 ? 'Full HD' : height >= 720 ? 'High Definition' : 'Standard Definition'})`,
+              label: `${qualityLabel} (${height >= 1080 ? 'Full HD' : height >= 720 ? 'High Definition' : 'Standard Definition'})`,
               format: 'mp4',
               height,
             });
           }
         }
       }
-      sources.sort((a, b) => (b.height || 0) - (a.height || 0));
+      candidates.sort((a, b) => (b.height || 0) - (a.height || 0));
+      if (candidates.length > 0) {
+        const verified = [];
+        await Promise.all(
+          candidates.map(async (src) => {
+            try {
+              const checkRes = await fetch(src.url, {
+                headers: { 'User-Agent': BROWSER_UA, Referer: refererUrl },
+                signal: AbortSignal.timeout(5000),
+              });
+              if (checkRes.ok) {
+                const subText = await checkRes.text();
+                if (subText.includes('#EXT')) {
+                  verified.push(src);
+                }
+              }
+            } catch (_) {}
+          })
+        );
+        if (verified.length > 0) {
+          verified.sort((a, b) => (b.height || 0) - (a.height || 0));
+          return verified;
+        }
+      }
     }
   } catch (_) {}
-  return sources;
+  return candidates;
 }
 
 async function resolveInwpornCodeWorker(code, title, poster, targetUrl) {
@@ -480,10 +1040,19 @@ async function resolveInwpornCodeWorker(code, title, poster, targetUrl) {
 
       let sources = await parseHlsMasterSourcesWorker(r2url, 'https://player.cdndlap.com/');
       if (sources.length === 0) {
-        sources = [
-          { url: r2url, quality: '720p', label: 'MP4 720p (High Definition)', format: 'mp4', height: 720 },
-          { url: r2url.replace(/_hls\.m3u8$/i, '_low.m3u8'), quality: '360p', label: 'MP4 360p (Standard Definition)', format: 'mp4', height: 360 },
-        ];
+        sources = [{ url: r2url, quality: '720p', label: '720p (High Definition)', format: 'mp4', height: 720 }];
+        const lowUrl = r2url.replace(/_hls\.m3u8$/i, '_low.m3u8');
+        if (lowUrl !== r2url) {
+          try {
+            const lowRes = await fetch(lowUrl, {
+              headers: { 'User-Agent': BROWSER_UA, Referer: 'https://player.cdndlap.com/' },
+              signal: AbortSignal.timeout(4000),
+            });
+            if (lowRes.ok && (await lowRes.text()).includes('#EXT')) {
+              sources.push({ url: lowUrl, quality: '360p', label: '360p (Standard Definition)', format: 'mp4', height: 360 });
+            }
+          } catch (_) {}
+        }
       }
 
       return buildStandardFetchResult({
@@ -512,8 +1081,7 @@ async function resolveInwpornCodeWorker(code, title, poster, targetUrl) {
         let sources = await parseHlsMasterSourcesWorker(masterUrl, 'https://player.upnerd.net/');
         if (sources.length === 0) {
           sources = [
-            { url: masterUrl, quality: '720p', label: 'MP4 720p (High Definition)', format: 'mp4', height: 720 },
-            { url: masterUrl, quality: '360p', label: 'MP4 360p (Standard Definition)', format: 'mp4', height: 360 },
+            { url: masterUrl, quality: '720p', label: '720p (High Definition)', format: 'mp4', height: 720 },
           ];
         }
         return buildStandardFetchResult({
@@ -4647,14 +5215,14 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
         const c = parseInt(pArg[4], 10);
         const k = pArg[6].split('|');
         const p = unpackDeanEdwards(rawP, a, c, k);
-        const unpackedSources = p.matchAll(/(?:file|src|source|url)\s*:\s*["']([^"']+\.(?:mp4|m3u8|webm)[^"']*)["']/gi);
+        const unpackedSources = p.matchAll(/(?:file|src|source|url)\s*:\s*["']([^"']+\.(?:mp4|mov|m4v|m3u8|webm)[^"']*)["']/gi);
         for (const us of unpackedSources) {
           const u = new URL(us[1], baseUrl).toString();
           if (!sources.some(s => s.url === u)) {
             sources.push({
               url: u,
               quality: 'Original',
-              format: u.includes('.m3u8') ? 'm3u8' : 'mp4',
+              format: u.includes('.m3u8') ? 'm3u8' : (u.includes('.mov') ? 'mov' : (u.includes('.m4v') ? 'm4v' : 'mp4')),
             });
           }
         }
@@ -4669,7 +5237,7 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
   }
 
   // 4a-3. Data attributes scanner (data-src, data-video, data-url, data-hls, data-file, data-stream)
-  const dataAttrMatches = html.matchAll(/(?:data-src|data-video|data-url|data-hls|data-file|data-stream|data-video-url|data-mp4)=["']([^"']+\.(?:mp4|m3u8|webm|mpd)[^"']*)["']/gi);
+  const dataAttrMatches = html.matchAll(/(?:data-src|data-video|data-url|data-hls|data-file|data-stream|data-video-url|data-mp4)=["']([^"']+\.(?:mp4|mov|m4v|m3u8|webm|mpd)[^"']*)["']/gi);
   for (const dam of dataAttrMatches) {
     try {
       const rawSrc = dam[1].trim();
@@ -4679,7 +5247,7 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
           sources.push({
             url: u,
             quality: 'Original',
-            format: u.includes('.m3u8') ? 'm3u8' : (u.includes('.mpd') ? 'mpd' : (u.includes('.webm') ? 'webm' : 'mp4')),
+            format: u.includes('.m3u8') ? 'm3u8' : (u.includes('.mpd') ? 'mpd' : (u.includes('.webm') ? 'webm' : (u.includes('.mov') ? 'mov' : (u.includes('.m4v') ? 'm4v' : 'mp4')))),
           });
         }
       }
@@ -4691,12 +5259,12 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
   for (const b64m of b64Matches) {
     try {
       const decoded = atob(b64m[1]);
-      if (/^https?:\/\/[^\s"']+\.(?:mp4|m3u8|webm)/i.test(decoded)) {
+      if (/^https?:\/\/[^\s"']+\.(?:mp4|mov|m4v|m3u8|webm)/i.test(decoded)) {
         if (!sources.some(s => s.url === decoded)) {
           sources.push({
             url: decoded,
             quality: 'Original',
-            format: decoded.includes('.m3u8') ? 'm3u8' : 'mp4',
+            format: decoded.includes('.m3u8') ? 'm3u8' : (decoded.includes('.mov') ? 'mov' : (decoded.includes('.m4v') ? 'm4v' : 'mp4')),
           });
         }
       }
@@ -4704,7 +5272,7 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
   }
 
   // 4a-5. Explicit JS media variable declarations
-  const jsVarMatches = html.matchAll(/(?:const|var|let)\s+(?:video_url|videoUrl|hls_url|hlsUrl|stream_url|streamUrl|mediaUrl)\s*=\s*["']([^"']+\.(?:mp4|m3u8|webm)[^"']*)["']/gi);
+  const jsVarMatches = html.matchAll(/(?:const|var|let)\s+(?:video_url|videoUrl|hls_url|hlsUrl|stream_url|streamUrl|mediaUrl)\s*=\s*["']([^"']+\.(?:mp4|mov|m4v|m3u8|webm)[^"']*)["']/gi);
   for (const jvm of jsVarMatches) {
     try {
       const u = new URL(jvm[1].trim(), baseUrl).toString();
@@ -4712,7 +5280,7 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
         sources.push({
           url: u,
           quality: 'Original',
-          format: u.includes('.m3u8') ? 'm3u8' : 'mp4',
+          format: u.includes('.m3u8') ? 'm3u8' : (u.includes('.mov') ? 'mov' : (u.includes('.m4v') ? 'm4v' : 'mp4')),
         });
       }
     } catch (_) {}
@@ -4918,22 +5486,22 @@ function parseUniversalHtmlForWorker(html, baseUrl) {
   }
 
   // 4h. Flashvars & KVS player video_url extractor
-  const kvMatch = html.match(/(?:video_url|video_alt_url|file)\s*:\s*["']([^"']+\.(?:mp4|m3u8)[^"']*)["']/i);
+  const kvMatch = html.match(/(?:video_url|video_alt_url|file)\s*:\s*["']([^"']+\.(?:mp4|mov|m4v|m3u8)[^"']*)["']/i);
   if (kvMatch && !sources.some(s => s.url === kvMatch[1])) {
     sources.push({
       url: new URL(kvMatch[1], baseUrl).toString(),
       quality: 'Original',
-      format: kvMatch[1].includes('.m3u8') ? 'm3u8' : 'mp4',
+      format: kvMatch[1].includes('.m3u8') ? 'm3u8' : (kvMatch[1].includes('.mov') ? 'mov' : (kvMatch[1].includes('.m4v') ? 'm4v' : 'mp4')),
     });
   }
 
-  // 4g. Fallback: Search any progressive MP4 or HLS URLs in script data
+  // 4g. Fallback: Search any progressive MP4/MOV/M4V or HLS URLs in script data
   if (sources.length === 0) {
-    const mp4Matches = html.matchAll(/https?:\/\/[^\s"'<>]+\.mp4(?:\?[^\s"'<>]*)?/gi);
+    const mp4Matches = html.matchAll(/https?:\/\/[^\s"'<>]+\.(?:mp4|mov|m4v)(?:\?[^\s"'<>]*)?/gi);
     for (const m of mp4Matches) {
       const u = m[0];
       if (!u.includes('preview') && !u.includes('trailer') && !sources.some(s => s.url === u)) {
-        sources.push({ url: u, quality: 'Original', format: 'mp4' });
+        sources.push({ url: u, quality: 'Original', format: u.includes('.mov') ? 'mov' : (u.includes('.m4v') ? 'm4v' : 'mp4') });
       }
     }
     const m3u8Matches = html.matchAll(/https?:\/\/[^\s"'<>]+\.m3u8(?:\?[^\s"'<>]*)?/gi);
@@ -6056,6 +6624,7 @@ function buildStandardFetchResult({ title, author, duration, thumbnail, platform
 
   const normalizeExt = (rawExt, urlStr) => {
     const r = String(rawExt || '').toLowerCase().replace(/^\./, '');
+    if (r === 'mov' || r === 'm4v' || r === 'mp4') return r;
     if (isHlsUrlWorker(urlStr, r) || r === 'mpd' || r === 'mkv' || r === 'webm' || r === 'ts') return 'mp4';
     return r || 'mp4';
   };
@@ -7999,6 +8568,14 @@ async function handleNotfansAnalyze(rawUrl) {
 }
 
 async function handleUniversalFetchAnalyze(rawUrl) {
+  // Auto-normalize Inwporn domain and path: e.g. inwporn.com/watch/28952, inwporn.com/28952 -> https://www.inwporn.co/pornid/28952
+  if (isInwpornUrl(rawUrl)) {
+    const inwNumMatch = rawUrl.match(/inwporn\.(?:co|com|net)\/(?:pornid\/|watch\/|video\/)?(\d+)/i);
+    if (inwNumMatch) {
+      rawUrl = `https://www.inwporn.co/pornid/${inwNumMatch[1]}`;
+    }
+  }
+
   let u = null;
   try {
     u = new URL(rawUrl);
@@ -8037,6 +8614,10 @@ async function handleUniversalFetchAnalyze(rawUrl) {
 
   if (isUscinemaUrl(rawUrl)) {
     return await handleUscinemaAnalyze(rawUrl);
+  }
+
+  if (isPikPakUrl(rawUrl)) {
+    return await handlePikPakAnalyzeWorker(rawUrl);
   }
 
   if (isTeraboxUrl(rawUrl)) {
@@ -8941,7 +9522,7 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
 
   let data = null;
 
-  // 1. Primary Attempt: Direct clean request without query bloat or mismatched tokens
+  // 1. Primary Attempt: Direct clean request across TeraBox mirrors without premature 400141 exit
   const cleanQueryParams = [
     'app_id=250528',
     `shorturl=${encodeURIComponent(surl)}`,
@@ -8951,88 +9532,67 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
   ];
   if (pwd) cleanQueryParams.push(`pwd=${encodeURIComponent(pwd)}`);
 
-  try {
-    const cleanUrl = `https://www.1024tera.com/share/list?${cleanQueryParams.join('&')}`;
-    const cleanResp = await fetch(cleanUrl, {
-      headers: {
-        'User-Agent': BROWSER_UA,
-        'Accept': 'application/json, text/plain, */*',
-      },
-    });
-    if (cleanResp.ok) {
-      const json = await cleanResp.json();
-      if (json && json.errno === 0) {
-        data = json;
-      } else if (json && (json.errno === 400141 || json.errno === -9 || json.errno === 2)) {
-        return {
-          success: false,
-          requirePassword: true,
-          provider: 'terabox',
-          surl,
-          error: 'This TeraBox share requires a password or verification.',
-        };
-      }
-    }
-  } catch (_) {}
-
-  // 2. Second Attempt: terabox.app mirror
-  if (!data) {
+  let lastErrno = null;
+  const teraHosts = ['www.1024tera.com', 'dm.1024tera.com', 'terabox.app', 'www.1024terabox.com'];
+  for (const host of teraHosts.slice(0, 3)) {
     try {
-      const altUrl = `https://terabox.app/share/list?${cleanQueryParams.join('&')}`;
-      const altResp = await fetch(altUrl, {
+      const cleanUrl = `https://${host}/share/list?${cleanQueryParams.join('&')}`;
+      const cleanResp = await fetch(cleanUrl, {
         headers: {
           'User-Agent': BROWSER_UA,
           'Accept': 'application/json, text/plain, */*',
         },
       });
-      if (altResp.ok) {
-        const json = await altResp.json();
-        if (json && json.errno === 0) {
+      if (cleanResp.ok) {
+        const json = await cleanResp.json();
+        if (json && json.errno === 0 && (Array.isArray(json.list) || json.share_id || json.shareid)) {
           data = json;
-        } else if (json && (json.errno === 400141 || json.errno === -9 || json.errno === 2)) {
-          return {
-            success: false,
-            requirePassword: true,
-            provider: 'terabox',
-            surl,
-            error: 'This TeraBox share requires a password or verification.',
-          };
+          break;
+        }
+        if (json && json.errno !== undefined) {
+          lastErrno = json.errno;
         }
       }
     } catch (_) {}
   }
 
+  // 2. Always enrich shareid/uk/sign/timestamp (and cookies/jsToken/randsk/ssrFiles if needed)
   let shareid = data?.shareid || data?.share_id || '';
   let uk = data?.uk || '';
   let sign = data?.sign || '';
   let timestamp = data?.timestamp || '';
+  let randsk = '';
   let jsToken = '';
   let cookieHeader = '';
-  const sharePageUrl = `https://www.1024tera.com/wap/share/filelist?surl=${encodeURIComponent(surl)}${dir ? `&path=${encodeURIComponent(dir)}` : ''}`;
+  let ssrFiles = [];
+  let activeShareHost = 'www.1024tera.com';
+  const sharePathQuery = `surl=${encodeURIComponent(surl)}${dir ? `&path=${encodeURIComponent(dir)}` : ''}`;
+  let sharePageUrl = `https://${activeShareHost}/wap/share/filelist?${sharePathQuery}`;
 
-  // 3. Always enrich shareid/uk/sign/timestamp (and cookies/jsToken if needed) from share page SSR state
   if (!data || !(shareid && uk && sign && timestamp)) {
-    try {
-      const pageResp = await fetch(sharePageUrl, {
-        headers: {
-          'User-Agent': BROWSER_UA,
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
-      });
-      if (pageResp.ok) {
+    for (const host of teraHosts) {
+      const candidatePageUrl = `https://${host}/wap/share/filelist?${sharePathQuery}`;
+      try {
+        const pageResp = await fetch(candidatePageUrl, {
+          headers: {
+            'User-Agent': BROWSER_UA,
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+        });
+        if (!pageResp.ok) continue;
         const rawSetCookie = pageResp.headers.get('set-cookie') || '';
-        cookieHeader = rawSetCookie
+        const parsedCookie = rawSetCookie
           .split(/,(?=[a-zA-Z0-9_\-]+=[^;]+)/)
           .map(c => c.split(';')[0].trim())
           .filter(c => c && !c.toLowerCase().startsWith('path=') && !c.toLowerCase().startsWith('domain='))
           .join('; ');
+        if (parsedCookie) cookieHeader = parsedCookie;
 
         const html = await pageResp.text();
         const m = html.match(/fn%28%22([^%]+)%22%29/) || html.match(/"jsToken"[:=]\s*"([^"]+)"/) || html.match(/jsToken\s*=\s*['"]([^'"]+)['"]/);
-        if (m && m[1]) {
-          jsToken = m[1];
-        }
+        if (m && m[1]) jsToken = m[1];
+
         const stateMatch = html.match(/window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\});/);
         if (stateMatch) {
           try {
@@ -9043,10 +9603,42 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
             uk = uk || si?.uk || '';
             sign = sign || si?.sign || '';
             timestamp = timestamp || si?.timestamp || '';
+            randsk = randsk || si?.randsk || '';
+            if (Array.isArray(sh?.shareFiles) && sh.shareFiles.length > 0) {
+              ssrFiles = sh.shareFiles;
+            } else if (Array.isArray(sh?.initialFiles) && sh.initialFiles.length > 0) {
+              ssrFiles = sh.initialFiles;
+            }
           } catch (_) {}
         }
-      }
-    } catch (_) {}
+        if (jsToken || shareid || ssrFiles.length > 0) {
+          activeShareHost = host;
+          sharePageUrl = candidatePageUrl;
+          break;
+        }
+      } catch (_) {}
+    }
+
+    // Fallback to /api/shorturlinfo for shareid/uk/sign/timestamp if still incomplete
+    if (!shareid || !sign || !timestamp) {
+      try {
+        const shortUrlSurl = surl.startsWith('1') ? surl : `1${surl}`;
+        const infoUrl = `https://${activeShareHost}/api/shorturlinfo?app_id=250528&web=1&channel=dubox&clienttype=0&shorturl=${encodeURIComponent(shortUrlSurl)}&root=1`;
+        const infoResp = await fetch(infoUrl, { headers: { 'User-Agent': BROWSER_UA, Referer: sharePageUrl } });
+        if (infoResp.ok) {
+          const infoJson = await infoResp.json();
+          if (infoJson && infoJson.errno === 0) {
+            shareid = shareid || infoJson.shareid || '';
+            uk = uk || infoJson.uk || '';
+            sign = sign || infoJson.sign || '';
+            timestamp = timestamp || infoJson.timestamp || '';
+            if (!data && !dir && Array.isArray(infoJson.list) && infoJson.list.length > 0) {
+              data = infoJson;
+            }
+          }
+        }
+      } catch (_) {}
+    }
   }
 
   if (!data) {
@@ -9061,40 +9653,49 @@ async function browseEdgeTeraBox({ url, surl, dir = '', page = 1, pwd = '' }) {
       'num=100',
     ];
     if (jsToken) queryParams.push(`jsToken=${encodeURIComponent(jsToken)}`);
+    if (randsk) queryParams.push(`randsk=${encodeURIComponent(randsk)}`);
     if (pwd) queryParams.push(`pwd=${encodeURIComponent(pwd)}`);
 
-    const apiUrl = `https://www.1024tera.com/share/list?${queryParams.join('&')}`;
-    const reqHeaders = {
-      'User-Agent': BROWSER_UA,
-      'Referer': sharePageUrl,
-      'Accept': 'application/json, text/plain, */*',
-    };
-    if (cookieHeader) {
-      reqHeaders['Cookie'] = cookieHeader;
+    for (const host of [activeShareHost, ...teraHosts.filter(h => h !== activeShareHost)]) {
+      try {
+        const apiUrl = `https://${host}/share/list?${queryParams.join('&')}`;
+        const reqHeaders = {
+          'User-Agent': BROWSER_UA,
+          'Referer': sharePageUrl,
+          'Accept': 'application/json, text/plain, */*',
+        };
+        if (cookieHeader) reqHeaders['Cookie'] = cookieHeader;
+
+        const resp = await fetch(apiUrl, { headers: reqHeaders });
+        if (resp.ok) {
+          const json = await resp.json();
+          if (json && json.errno === 0) {
+            data = json;
+            shareid = shareid || json.share_id || json.shareid || '';
+            uk = uk || json.uk || '';
+            break;
+          } else if (json && json.errno !== undefined) {
+            lastErrno = json.errno;
+          }
+        }
+      } catch (_) {}
     }
 
-    const resp = await fetch(apiUrl, { headers: reqHeaders });
-    if (resp.ok) {
-      const json = await resp.json();
-      if (json && json.errno === 0) {
-        data = json;
-        shareid = shareid || json.share_id || json.shareid || '';
-        uk = uk || json.uk || '';
-      } else {
-        const errno = json?.errno;
-        if (errno === 400141 || errno === 460030 || errno === -9 || errno === 2) {
-          return {
-            success: false,
-            requirePassword: true,
-            provider: 'terabox',
-            surl,
-            error: 'This TeraBox share requires a password or verification.',
-          };
-        }
-        throw new Error(`TeraBox error: ${errno || resp.status}`);
+    if (!data && ssrFiles.length > 0) {
+      data = { errno: 0, list: ssrFiles, shareid, uk };
+    }
+
+    if (!data) {
+      if (lastErrno === -9 || lastErrno === -12 || lastErrno === 2 || lastErrno === 460030) {
+        return {
+          success: false,
+          requirePassword: true,
+          provider: 'terabox',
+          surl,
+          error: 'This TeraBox share requires a password or verification.',
+        };
       }
-    } else {
-      throw new Error(`TeraBox API HTTP ${resp.status}`);
+      throw new Error(`TeraBox error: ${lastErrno || 'UNAVAILABLE'}`);
     }
   }
 
@@ -10106,8 +10707,10 @@ export default {
         }
 
         const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+        const explicitFmt = (url.searchParams.get('format') || '').toLowerCase().replace(/^\./, '').trim();
+        const reqFormat = resolveWorkerVideoFormat(explicitFmt, fParam);
 
-        // Handle HLS playlist download (even when disguised behind streaming URLs or query params) -> iOS Photos MP4
+        // Handle HLS playlist download (even when disguised behind streaming URLs or query params) -> iOS Photos progressive MP4/MOV/M4V
         if (isHlsUrlWorker(uParam) || ct.includes('mpegurl') || ct.includes('text/plain') || fParam.toLowerCase().endsWith('.m3u8')) {
           const maybeText = await upstream.text();
           if (maybeText.trim().startsWith('#EXTM3U')) {
@@ -10116,7 +10719,8 @@ export default {
               maybeText,
               upstreamReferer,
               candidateReferers,
-              fParam
+              fParam,
+              reqFormat
             );
             if (mp4Resp) return mp4Resp;
             return errorResponse(404, 'NO_MEDIA_FOUND', 'Playlist empty', 'HLS playlist contained no downloadable segments.');
@@ -10138,12 +10742,38 @@ export default {
         else if (ct.includes('image/png')) defaultExt = 'png';
         else if (ct.includes('image/webp')) defaultExt = 'webp';
         else if (ct.includes('video/webm')) defaultExt = 'webm';
+        else if (explicitFmt === 'mov' || explicitFmt === 'm4v' || explicitFmt === 'mp4') defaultExt = explicitFmt;
 
-        const safeFilename = clampWorkerFilename(fParam, fParam.includes('.') ? '' : defaultExt).replace(/"/g, '');
+        const isImage = ['jpg', 'png', 'webp'].includes(defaultExt);
+        const forceVideoExt = !isImage && ['mov', 'm4v', 'mp4'].includes(explicitFmt) ? explicitFmt : '';
+        const safeFilename = clampWorkerFilename(fParam, forceVideoExt || (fParam.includes('.') ? '' : defaultExt)).replace(/"/g, '');
         const asciiFilename = safeFilename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
 
+        // If requesting progressive mp4/mov/m4v for a direct MP4/fMP4 <= 36MB and not a Range request, normalize container cleanly
+        const cLen = Number(upstream.headers.get('content-length') || 0);
+        if (!rangeHdr && !isImage && forceVideoExt && (ct.includes('mp4') || ct.includes('quicktime') || ct.includes('m4v') || ct.includes('octet-stream')) && cLen > 0 && cLen <= 36 * 1024 * 1024) {
+          try {
+            const rawU8 = new Uint8Array(await upstream.arrayBuffer());
+            const convertedU8 = defragmentFmp4ToProgressiveIsoBmffWorker([rawU8], forceVideoExt);
+            const hdrs = new Headers();
+            hdrs.set('Content-Type', resolveWorkerVideoMime(forceVideoExt));
+            hdrs.set('Content-Length', String(convertedU8.byteLength));
+            hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
+            hdrs.set('X-Display-Filename', asciiFilename);
+            hdrs.set('Cache-Control', 'private, no-store');
+            hdrs.set('Accept-Ranges', 'bytes');
+            hdrs.set('Access-Control-Allow-Origin', '*');
+            return new Response(convertedU8, { status: 200, headers: hdrs });
+          } catch (_) {
+            // Fall through if unable to parse as ISO BMFF
+          }
+        }
+
         const hdrs = new Headers();
-        hdrs.set('Content-Type', upstream.headers.get('content-type') || (defaultExt === 'jpg' ? 'image/jpeg' : 'video/mp4'));
+        const resolvedMime = forceVideoExt
+          ? resolveWorkerVideoMime(forceVideoExt)
+          : (upstream.headers.get('content-type') || (defaultExt === 'jpg' ? 'image/jpeg' : 'video/mp4'));
+        hdrs.set('Content-Type', resolvedMime);
         hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
         hdrs.set('X-Display-Filename', asciiFilename);
         hdrs.set('Cache-Control', 'private, no-store');
@@ -10338,12 +10968,30 @@ export default {
 
         const upstreamCt = (upstream.headers.get('content-type') || '').toLowerCase();
 
-        // Rewrite HLS playlists to proxy segments through /api/v1/fetch/stream
+        // Rewrite HLS playlists to proxy segments through /api/v1/fetch/stream (or return raw=1 if caller resolves relative URLs)
         if (isHlsUrlWorker(uParam) || upstreamCt.includes('mpegurl')) {
           const m3u8Text = await upstream.text();
+          if (url.searchParams.get('raw') === '1') {
+            const hdrs = new Headers();
+            hdrs.set('Content-Type', 'application/vnd.apple.mpegurl');
+            hdrs.set('Cache-Control', 'private, no-store');
+            hdrs.set('Access-Control-Allow-Origin', '*');
+            return new Response(m3u8Text, { status: 200, headers: hdrs });
+          }
           const rewritten = m3u8Text.split('\n').map(line => {
             const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith('#')) return line;
+            if (!trimmed) return line;
+            if (trimmed.startsWith('#EXT-X-MAP:') || trimmed.startsWith('#EXT-X-KEY:')) {
+              return line.replace(/URI="([^"]+)"/i, (_, rel) => {
+                try {
+                  const absUri = new URL(rel, uParam).toString();
+                  return `URI="/api/v1/fetch/stream?url=${encodeURIComponent(absUri)}&referer=${encodeURIComponent(upstreamReferer)}"`;
+                } catch (_) {
+                  return `URI="${rel}"`;
+                }
+              });
+            }
+            if (trimmed.startsWith('#')) return line;
             const absUrl = new URL(trimmed, uParam).toString();
             return `/api/v1/fetch/stream?url=${encodeURIComponent(absUrl)}&referer=${encodeURIComponent(upstreamReferer)}`;
           }).join('\n');
@@ -10451,13 +11099,16 @@ export default {
       if (pathname === '/api/v1/terapikpak/stream' || pathname === '/api/v1/terapikpak/download') {
         let mediaUrl = '';
         let targetFilename = '';
+        let explicitFmt = '';
         if (request.method === 'POST') {
           const body = await request.json().catch(() => ({}));
           mediaUrl = body.url;
           targetFilename = body.filename;
+          explicitFmt = String(body.format || '').toLowerCase().replace(/^\./, '').trim();
         } else if (request.method === 'GET' || request.method === 'HEAD') {
           mediaUrl = url.searchParams.get('url') || '';
           targetFilename = url.searchParams.get('filename') || 'download';
+          explicitFmt = String(url.searchParams.get('format') || '').toLowerCase().replace(/^\./, '').trim();
         } else {
           return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Not allowed', 'Method not allowed.');
         }
@@ -10467,6 +11118,7 @@ export default {
         }
 
         const isDownload = pathname.includes('/download');
+        const reqFormat = resolveWorkerVideoFormat(explicitFmt, targetFilename);
         const lowerMedia = mediaUrl.toLowerCase();
         const isTeraboxMedia = lowerMedia.includes('1024tera') || lowerMedia.includes('terabox') || lowerMedia.includes('freeterabox');
         const tpReferer = isTeraboxMedia ? 'https://www.1024tera.com/' : '';
@@ -10485,15 +11137,38 @@ export default {
               mediaUrl,
               plText,
               tpReferer || 'https://www.1024tera.com/',
-              [tpReferer, 'https://www.1024tera.com/', ''],
-              targetFilename || 'terapikpak.mp4'
+              [tpReferer, 'https://www.1024tera.com/', 'https://dm.1024tera.com/', ''],
+              targetFilename || `terapikpak.${reqFormat}`,
+              reqFormat
             );
             if (mp4Resp) return mp4Resp;
           }
         }
 
+        const forceVideoExt = isDownload && ['mov', 'm4v', 'mp4'].includes(explicitFmt) && !/\.(jpg|jpeg|png|webp|gif|pdf|zip)$/i.test(targetFilename || '') ? explicitFmt : '';
+        const cLen = Number(upstream.headers.get('content-length') || 0);
+        if (isDownload && !rangeHdr && forceVideoExt && (ct.includes('mp4') || ct.includes('quicktime') || ct.includes('m4v') || ct.includes('octet-stream')) && cLen > 0 && cLen <= 36 * 1024 * 1024) {
+          try {
+            const rawU8 = new Uint8Array(await upstream.arrayBuffer());
+            const convertedU8 = defragmentFmp4ToProgressiveIsoBmffWorker([rawU8], forceVideoExt);
+            const safeName = clampWorkerFilename(targetFilename || `download.${forceVideoExt}`, forceVideoExt).replace(/"/g, '');
+            const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+            const hdrs = new Headers();
+            hdrs.set('Content-Type', resolveWorkerVideoMime(forceVideoExt));
+            hdrs.set('Content-Length', String(convertedU8.byteLength));
+            hdrs.set('Access-Control-Allow-Origin', '*');
+            hdrs.set('Accept-Ranges', 'bytes');
+            hdrs.set('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+            hdrs.set('X-Display-Filename', asciiName);
+            return new Response(convertedU8, { status: 200, headers: hdrs });
+          } catch (_) {}
+        }
+
         const hdrs = new Headers();
-        hdrs.set('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
+        const outCt = forceVideoExt
+          ? resolveWorkerVideoMime(forceVideoExt)
+          : (upstream.headers.get('content-type') || 'application/octet-stream');
+        hdrs.set('Content-Type', outCt);
         hdrs.set('Access-Control-Allow-Origin', '*');
         hdrs.set('Accept-Ranges', 'bytes');
         if (upstream.headers.has('content-length')) {
@@ -10503,7 +11178,7 @@ export default {
           hdrs.set('Content-Range', upstream.headers.get('content-range'));
         }
         if (isDownload) {
-          const safeName = clampWorkerFilename(targetFilename || 'download.mp4', (targetFilename || '').includes('.') ? '' : 'mp4').replace(/"/g, '');
+          const safeName = clampWorkerFilename(targetFilename || `download.${reqFormat}`, forceVideoExt || ((targetFilename || '').includes('.') ? '' : 'mp4')).replace(/"/g, '');
           const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
           hdrs.set('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
           hdrs.set('X-Display-Filename', asciiName);

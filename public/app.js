@@ -51,6 +51,7 @@
     currentPhotoSlides: [],
     lightboxCurrentIndex: 0,
     selectedFormat: 'mp4',
+    selectedContainerFormat: 'mp4',
     selectedQuality: 'auto',
     activeJobId: null,
     pollTimer: null,
@@ -1617,34 +1618,216 @@
     }
   }
 
-  async function shareVideoToPhotos(downloadUrl, filename, triggerBtn) {
+  function getContainerMime(fmt) {
+    const f = String(fmt || state.selectedContainerFormat || 'mp4').toLowerCase().replace(/^\./, '');
+    if (f === 'mov') return 'video/quicktime';
+    if (f === 'm4v') return 'video/x-m4v';
+    return 'video/mp4';
+  }
+
+  function applyFormatExtension(filename, fmt) {
+    const f = ['mp4', 'mov', 'm4v'].includes(String(fmt || '').toLowerCase())
+      ? String(fmt).toLowerCase()
+      : (state.selectedContainerFormat || 'mp4');
+    const raw = String(filename || `video.${f}`).trim();
+    if (/\.(mp4|mov|m4v|m3u8|mpd|mkv|webm|ts|avi|flv)$/i.test(raw)) {
+      return raw.replace(/\.(mp4|mov|m4v|m3u8|mpd|mkv|webm|ts|avi|flv)$/i, `.${f}`);
+    }
+    if (!/\.[a-zA-Z0-9]{2,5}$/.test(raw)) {
+      return `${raw}.${f}`;
+    }
+    return raw;
+  }
+
+  function isHlsMediaUrl(urlStr, formatHint = '') {
+    const u = String(urlStr || '').toLowerCase();
+    const f = String(formatHint || '').toLowerCase();
+    return (
+      f === 'm3u8' ||
+      f === 'hls' ||
+      u.includes('.m3u8') ||
+      u.includes('/master/') ||
+      u.includes('type=m3u8') ||
+      u.includes('/share/streaming')
+    );
+  }
+
+  function appendFormatToDownloadUrl(dlUrl, fmt, updatedFilename) {
+    try {
+      const u = new URL(dlUrl, window.location.origin);
+      u.searchParams.set('format', fmt);
+      if (updatedFilename) {
+        u.searchParams.set('filename', updatedFilename);
+      }
+      return u.pathname + u.search;
+    } catch (_) {
+      const sep = dlUrl.includes('?') ? '&' : '?';
+      return `${dlUrl}${sep}format=${encodeURIComponent(fmt)}`;
+    }
+  }
+
+  function buildFormatSelectorBar(onFormatChange) {
+    const bar = document.createElement('div');
+    bar.className = 'ios27-format-selector';
+    const formats = [
+      { id: 'mp4', label: 'MP4', sub: 'Universal iOS/Web' },
+      { id: 'mov', label: 'MOV', sub: 'Apple QuickTime' },
+      { id: 'm4v', label: 'M4V', sub: 'iTunes / Photos' },
+    ];
+    const current = state.selectedContainerFormat || 'mp4';
+
+    const leftTitle = document.createElement('div');
+    leftTitle.className = 'ios27-format-label';
+    leftTitle.innerHTML = `
+      <span class="ios27-format-dot"></span>
+      <span>Format Video Output</span>
+      <span class="ios27-format-badge">${current.toUpperCase()} • iOS Photos Ready</span>
+    `;
+
+    const segGroup = document.createElement('div');
+    segGroup.className = 'ios27-format-pills';
+    segGroup.setAttribute('role', 'group');
+    segGroup.setAttribute('aria-label', 'Select video container format');
+
+    formats.forEach((f) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ios27-format-pill${f.id === current ? ' active' : ''}`;
+      btn.setAttribute('data-video-format', f.id);
+      btn.innerHTML = `<span class="pill-ext">.${f.label}</span><span class="pill-sub">${f.sub}</span>`;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        state.selectedContainerFormat = f.id;
+        document.querySelectorAll('.ios27-format-pill').forEach((el) => {
+          el.classList.toggle('active', el.getAttribute('data-video-format') === f.id);
+        });
+        document.querySelectorAll('.ios27-format-badge').forEach((el) => {
+          el.textContent = `${f.id.toUpperCase()} • iOS Photos Ready`;
+        });
+        if (typeof onFormatChange === 'function') {
+          onFormatChange(f.id);
+        }
+      });
+      segGroup.appendChild(btn);
+    });
+
+    bar.appendChild(leftTitle);
+    bar.appendChild(segGroup);
+    return bar;
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+  }
+
+  async function prepareProgressiveVideoBlob({
+    rawMediaUrl = '',
+    downloadUrl = '',
+    refererUrl = '',
+    filename = 'video.mp4',
+    targetFormat = '',
+    isHls = false,
+    onProgress = null,
+  }) {
+    const fmt = ['mp4', 'mov', 'm4v'].includes(String(targetFormat || state.selectedContainerFormat || 'mp4').toLowerCase())
+      ? String(targetFormat || state.selectedContainerFormat || 'mp4').toLowerCase()
+      : 'mp4';
+    const cleanName = applyFormatExtension(filename, fmt);
+    const mime = getContainerMime(fmt);
+    const report = (pct, msg) => {
+      if (typeof onProgress === 'function') {
+        try { onProgress(pct, msg); } catch (_) {}
+      }
+    };
+
+    const effectiveHls = isHls || isHlsMediaUrl(rawMediaUrl);
+
+    if (effectiveHls && rawMediaUrl && window.MDYMediaConverter && typeof window.MDYMediaConverter.convertHlsToProgressiveMedia === 'function') {
+      const converted = await window.MDYMediaConverter.convertHlsToProgressiveMedia(
+        rawMediaUrl,
+        refererUrl || '',
+        fmt,
+        report
+      );
+      return {
+        blob: converted.blob || new Blob([converted.bytes], { type: mime }),
+        filename: cleanName,
+        mime: converted.mime || mime,
+        format: fmt,
+      };
+    }
+
+    const finalDlUrl = appendFormatToDownloadUrl(downloadUrl || rawMediaUrl, fmt, cleanName);
+    report(15, `Fetching ${fmt.toUpperCase()}...`);
+    const res = await fetch(finalDlUrl);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const rawBuf = await res.arrayBuffer();
+    let finalBytes = new Uint8Array(rawBuf);
+
+    // If MDYMediaConverter is loaded, ensure any fragmented MP4 (moof+mdat) is defragmented and ftyp matches .mp4/.mov/.m4v
+    if (window.MDYMediaConverter && typeof window.MDYMediaConverter.defragmentFmp4ToProgressiveIsoBmff === 'function' && finalBytes.byteLength > 32) {
+      try {
+        report(88, `Optimizing ${fmt.toUpperCase()} for Photos...`);
+        finalBytes = window.MDYMediaConverter.defragmentFmp4ToProgressiveIsoBmff([finalBytes], fmt);
+      } catch (_) {}
+    }
+
+    report(100, 'Ready!');
+    return {
+      blob: new Blob([finalBytes], { type: mime }),
+      filename: cleanName,
+      mime,
+      format: fmt,
+    };
+  }
+
+  async function shareVideoToPhotos(downloadUrl, filename, triggerBtn, options = {}) {
     const origHtml = triggerBtn.innerHTML;
     triggerBtn.disabled = true;
-    triggerBtn.innerHTML = `<span class="spin">⏳</span> Preparing...`;
+    const reqFmt = options.format || state.selectedContainerFormat || 'mp4';
+    triggerBtn.innerHTML = `<span class="spin">⏳</span> Preparing ${reqFmt.toUpperCase()}...`;
     try {
-      const res = await fetch(downloadUrl);
-      if (!res.ok) throw new Error('Failed to retrieve video stream');
-      const blob = await res.blob();
-      const cleanName = (filename || 'video.mp4').replace(/\.(m3u8|mpd)$/i, '.mp4');
-      const file = new File([blob], cleanName, { type: 'video/mp4' });
+      const prepared = await prepareProgressiveVideoBlob({
+        rawMediaUrl: options.rawUrl || '',
+        downloadUrl,
+        refererUrl: options.referer || '',
+        filename,
+        targetFormat: reqFmt,
+        isHls: Boolean(options.isHls),
+        onProgress: (pct) => {
+          triggerBtn.innerHTML = `<span class="spin">⏳</span> ${pct}% (${reqFmt.toUpperCase()})`;
+        },
+      });
+      const file = new File([prepared.blob], prepared.filename, { type: prepared.mime });
 
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
-          title: cleanName,
+          title: prepared.filename,
         });
-        triggerBtn.innerHTML = `✓ Shared`;
-      } else if (navigator.share) {
-        await navigator.share({
-          title: cleanName,
-          url: window.location.origin + downloadUrl,
-        });
+        triggerBtn.innerHTML = `✓ Saved (.${prepared.format.toUpperCase()})`;
       } else {
-        alert("iPhone / iPad Photos Tip:\n1. Tap 'Download' to save the video file.\n2. In Safari Downloads, tap the video.\n3. Tap Share icon -> 'Save Video' to add directly to your Photos library.");
+        triggerBlobDownload(prepared.blob, prepared.filename);
+        triggerBtn.innerHTML = `✓ Downloaded (.${prepared.format.toUpperCase()})`;
       }
     } catch (err) {
-      if (err.name !== 'AbortError') {
-        alert("iPhone / iPad Photos Tip:\n1. Tap 'Download' to save the video file.\n2. In Safari Downloads, tap the video.\n3. Tap Share icon -> 'Save Video' to add directly to your Photos library.");
+      if (err && err.name !== 'AbortError') {
+        try {
+          const fallbackName = applyFormatExtension(filename, reqFmt);
+          const fallbackUrl = appendFormatToDownloadUrl(downloadUrl, reqFmt, fallbackName);
+          window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+        } catch (_) {}
       }
     } finally {
       setTimeout(() => {
@@ -1680,22 +1863,29 @@
         return;
       }
 
+      const rowUpdaters = [];
+      const fmtBar = buildFormatSelectorBar((newFmt) => {
+        rowUpdaters.forEach((fn) => fn(newFmt));
+      });
+      els.fetchMediaList.appendChild(fmtBar);
+
       items.forEach(item => {
         const row = document.createElement('div');
-        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px 16px;gap:12px;flex-wrap:wrap;';
+        row.className = 'variant-card-item';
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;border-radius:16px;padding:12px 16px;gap:12px;flex-wrap:wrap;';
 
         const left = document.createElement('div');
         left.style.cssText = 'display:flex;align-items:center;gap:12px;min-width:0;flex:1;';
 
         const badge = document.createElement('span');
         badge.className = 'option-badge';
-        const isHls = item.kind === 'hls' || item.format === 'M3U8';
+        const isHls = item.kind === 'hls' || item.format === 'M3U8' || isHlsMediaUrl(item.url, item.format);
         const isAud = item.kind === 'audio' || item.format === 'MP3' || item.format === 'M4A';
         const badgeColor = isHls ? 'rgba(234,179,8,0.2)' : isAud ? 'rgba(168,85,247,0.2)' : 'rgba(56,189,248,0.2)';
         const badgeBorder = isHls ? 'rgba(234,179,8,0.5)' : isAud ? 'rgba(168,85,247,0.5)' : 'rgba(56,189,248,0.5)';
         const textColor = isHls ? '#eab308' : isAud ? '#a855f7' : '#38bdf8';
         badge.style.cssText = `font-weight:700;background:${badgeColor};color:${textColor};border:1px solid ${badgeBorder};padding:4px 8px;border-radius:6px;font-size:0.75rem;`;
-        badge.textContent = item.format || (isHls ? 'HLS' : 'MP4');
+        badge.textContent = isAud ? (item.format || 'MP3') : (state.selectedContainerFormat || 'mp4').toUpperCase();
         left.appendChild(badge);
 
         const info = document.createElement('div');
@@ -1703,7 +1893,7 @@
 
         const name = document.createElement('div');
         name.style.cssText = 'font-weight:600;font-size:0.9rem;color:var(--text-primary);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;';
-        name.textContent = item.filename || 'media.mp4';
+        name.textContent = isAud ? (item.filename || 'audio.mp3') : applyFormatExtension(item.filename || 'media.mp4', state.selectedContainerFormat);
         info.appendChild(name);
 
         const meta = document.createElement('div');
@@ -1723,7 +1913,7 @@
           const sep = document.createElement('span');
           sep.textContent = '•';
           const hlsSpan = document.createElement('span');
-          hlsSpan.textContent = 'Remux to MP4';
+          hlsSpan.textContent = `Progressive ${(state.selectedContainerFormat || 'mp4').toUpperCase()}`;
           meta.appendChild(sep);
           meta.appendChild(hlsSpan);
         }
@@ -1734,31 +1924,59 @@
         const actions = document.createElement('div');
         actions.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
 
-        const dlUrl = `/api/fetch-media/download?url=${encodeURIComponent(item.url)}&referer=${encodeURIComponent(data.pageUrl)}&filename=${encodeURIComponent(item.filename)}`;
+        const getBaseDlUrl = (fmt) => {
+          const fname = isAud ? (item.filename || 'audio.mp3') : applyFormatExtension(item.filename || 'media.mp4', fmt);
+          return `/api/fetch-media/download?url=${encodeURIComponent(item.url)}&referer=${encodeURIComponent(data.pageUrl || '')}&filename=${encodeURIComponent(fname)}&format=${encodeURIComponent(fmt)}`;
+        };
 
         const dlBtn = document.createElement('button');
         dlBtn.type = 'button';
         dlBtn.className = 'btn-primary';
-        dlBtn.style.cssText = 'padding:6px 14px;font-size:0.82rem;border-radius:8px;white-space:nowrap;cursor:pointer;';
-        dlBtn.textContent = isHls ? 'Download (MP4)' : 'Download';
+        dlBtn.style.cssText = 'padding:7px 14px;font-size:0.82rem;border-radius:10px;white-space:nowrap;cursor:pointer;';
+        dlBtn.textContent = isAud ? 'Download' : `Download .${(state.selectedContainerFormat || 'mp4').toUpperCase()}`;
+
+        if (!isAud) {
+          rowUpdaters.push((newFmt) => {
+            badge.textContent = newFmt.toUpperCase();
+            name.textContent = applyFormatExtension(item.filename || 'media.mp4', newFmt);
+            dlBtn.textContent = `Download .${newFmt.toUpperCase()}`;
+          });
+        }
 
         dlBtn.addEventListener('click', async () => {
+          const fmt = state.selectedContainerFormat || 'mp4';
+          const fname = isAud ? (item.filename || 'audio.mp3') : applyFormatExtension(item.filename || 'media.mp4', fmt);
+          const currentDlUrl = getBaseDlUrl(fmt);
           dlBtn.disabled = true;
           const origText = dlBtn.textContent;
-          dlBtn.textContent = 'Downloading...';
           try {
-            const link = document.createElement('a');
-            link.href = dlUrl;
-            link.download = item.filename;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
+            if (!isAud && (isHls || fmt !== 'mp4')) {
+              const prepared = await prepareProgressiveVideoBlob({
+                rawMediaUrl: item.url,
+                downloadUrl: currentDlUrl,
+                refererUrl: data.pageUrl || '',
+                filename: fname,
+                targetFormat: fmt,
+                isHls,
+                onProgress: (pct) => { dlBtn.textContent = `⏳ ${pct}%`; },
+              });
+              triggerBlobDownload(prepared.blob, prepared.filename);
+              dlBtn.textContent = `✓ .${fmt.toUpperCase()}`;
+            } else {
+              dlBtn.textContent = 'Downloading...';
+              const link = document.createElement('a');
+              link.href = currentDlUrl;
+              link.download = fname;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+            }
           } catch (_) {
-            dlBtn.textContent = 'Failed';
+            window.location.href = currentDlUrl;
           } finally {
             setTimeout(() => {
               dlBtn.disabled = false;
-              dlBtn.textContent = origText;
+              dlBtn.textContent = isAud ? 'Download' : `Download .${(state.selectedContainerFormat || 'mp4').toUpperCase()}`;
             }, 3000);
           }
         });
@@ -1766,12 +1984,19 @@
         const shareBtn = document.createElement('button');
         shareBtn.type = 'button';
         shareBtn.className = 'btn-secondary';
-        shareBtn.style.cssText = 'padding:6px 10px;font-size:0.82rem;border-radius:8px;white-space:nowrap;background:rgba(236,72,153,0.12);border:1px solid rgba(236,72,153,0.35);color:#f472b6;cursor:pointer;';
+        shareBtn.style.cssText = 'padding:7px 11px;font-size:0.82rem;border-radius:10px;white-space:nowrap;background:rgba(236,72,153,0.14);border:1px solid rgba(236,72,153,0.38);color:#f472b6;cursor:pointer;';
         shareBtn.title = 'Save to Photos (iOS) or Share Video';
-        shareBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg> Photos`;
+        shareBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg> Save to Photos`;
 
         shareBtn.addEventListener('click', () => {
-          shareVideoToPhotos(dlUrl, item.filename, shareBtn);
+          const fmt = state.selectedContainerFormat || 'mp4';
+          const fname = applyFormatExtension(item.filename || 'media.mp4', fmt);
+          shareVideoToPhotos(getBaseDlUrl(fmt), fname, shareBtn, {
+            rawUrl: item.url,
+            referer: data.pageUrl || '',
+            isHls,
+            format: fmt,
+          });
         });
 
         actions.appendChild(dlBtn);
@@ -1781,12 +2006,12 @@
       });
 
       const iosGuide = document.createElement('div');
-      iosGuide.style.cssText = 'margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); font-size: 0.78rem; color: #cbd5e1;';
+      iosGuide.style.cssText = 'margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.28); font-size: 0.78rem; color: #cbd5e1;';
       iosGuide.innerHTML = `
         <div style="display: flex; align-items: flex-start; gap: 6px;">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" style="flex-shrink:0;margin-top:1px;"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
           <div>
-            <strong style="color: #93c5fd;">iOS Photos Tip:</strong> Tap <strong style="color:#fff;">Photos</strong> to open the iOS Share Sheet and choose <em style="color:#93c5fd;">"Save Video"</em>, or tap <strong style="color:#fff;">Download</strong> and open in Safari Downloads ➔ Share ➔ <em style="color:#93c5fd;">"Save Video"</em>.
+            <strong style="color: #93c5fd;">iOS Photos Ready (MP4 / MOV / M4V):</strong> Pilih format <strong style="color:#fff;">.MP4</strong>, <strong style="color:#fff;">.MOV</strong>, atau <strong style="color:#fff;">.M4V</strong> di atas lalu tekan <strong style="color:#fff;">Save to Photos</strong> ➔ <em style="color:#93c5fd;">"Save Video"</em> untuk menyimpan langsung ke aplikasi Photos iPhone/iPad.
           </div>
         </div>
       `;
@@ -2866,6 +3091,14 @@
     if (els.fetchVariantsContainer) {
       els.fetchVariantsContainer.innerHTML = '';
 
+      const variantUpdaters = [];
+      if (!isImageMedia) {
+        const formatBar = buildFormatSelectorBar((newFmt) => {
+          variantUpdaters.forEach((fn) => fn(newFmt));
+        });
+        els.fetchVariantsContainer.appendChild(formatBar);
+      }
+
       for (let i = 0; i < variants.length; i++) {
         const v = variants[i];
         const itemEl = document.createElement('div');
@@ -2883,17 +3116,6 @@
         }
 
         const tagText = v.displayTag || (v.id === 'original' ? 'ORIGINAL' : v.quality) || 'MP4';
-
-        const infoLeft = document.createElement('div');
-        infoLeft.innerHTML = `
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="${badgeStyle} font-weight: 700; font-size: 0.75rem; padding: 2px 7px; border-radius: 4px; letter-spacing: 0.3px;">${tagText}</span>
-            <span style="font-size: 0.92rem; font-weight: 600; color: #fff;">${v.label || v.quality || 'Standard Video'}</span>
-          </div>
-          <div style="font-size: 0.8rem; color: rgba(255,255,255,0.65); margin-top: 4px;">
-            ${v.size ? v.size + ' • ' : ''}${v.width && v.height ? v.width + 'x' + v.height + ' • ' : ''}${(v.format || 'mp4').toUpperCase()}
-          </div>
-        `;
 
         const effectiveRef = sourceUrl.includes('filecoster.com')
           ? 'https://filecoster.com/'
@@ -2929,18 +3151,34 @@
           ? ''
           : sourceUrl;
 
-        let outName = (v.filename || `${data.title || 'media'}.mp4`)
+        let baseOutName = (v.filename || `${data.title || 'media'}.mp4`)
           .replace(/[/\\?%*:|"<>]/g, '')
           .replace(/\.(m3u8|mpd|mkv|webm|ts)$/i, '.mp4')
           .trim();
-        if (!/\.[a-zA-Z0-9]{2,5}$/.test(outName)) outName += '.mp4';
-        if (outName.length > 96) {
-          const extM = outName.match(/(\.[a-zA-Z0-9]{2,5})$/);
+        if (!/\.[a-zA-Z0-9]{2,5}$/.test(baseOutName)) baseOutName += '.mp4';
+        if (baseOutName.length > 96) {
+          const extM = baseOutName.match(/(\.[a-zA-Z0-9]{2,5})$/);
           const ePart = extM ? extM[1] : '.mp4';
-          outName = outName.slice(0, 88).trim() + ePart;
+          baseOutName = baseOutName.slice(0, 88).trim() + ePart;
         }
 
-        const dlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(outName)}&referer=${encodeURIComponent(effectiveRef)}`;
+        const isHlsVariant = v.type === 'HLS' || isHlsMediaUrl(v.url, v.format);
+        let currentFmt = isImageMedia ? (v.format || 'jpg') : (state.selectedContainerFormat || 'mp4');
+        let currentOutName = isImageMedia ? baseOutName : applyFormatExtension(baseOutName, currentFmt);
+        const baseDlUrl = v.downloadUrl || `/api/v1/fetch/download?url=${encodeURIComponent(v.url)}&filename=${encodeURIComponent(baseOutName)}&referer=${encodeURIComponent(effectiveRef)}`;
+        let currentDlUrl = isImageMedia ? baseDlUrl : appendFormatToDownloadUrl(baseDlUrl, currentFmt, currentOutName);
+
+        const infoLeft = document.createElement('div');
+        const fmtSpanId = `fetchVariantFmt_${i}`;
+        infoLeft.innerHTML = `
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span style="${badgeStyle} font-weight: 700; font-size: 0.75rem; padding: 2px 7px; border-radius: 4px; letter-spacing: 0.3px;">${tagText}</span>
+            <span style="font-size: 0.92rem; font-weight: 600; color: #fff;">${v.label || v.quality || 'Standard Video'}</span>
+          </div>
+          <div style="font-size: 0.8rem; color: rgba(255,255,255,0.65); margin-top: 4px;">
+            ${v.size ? v.size + ' • ' : ''}${v.width && v.height ? v.width + 'x' + v.height + ' • ' : ''}<span class="variant-fmt-label" id="${fmtSpanId}">${currentFmt.toUpperCase()}${isHlsVariant ? ' (Progressive iOS Photos)' : ''}</span>
+          </div>
+        `;
 
         const actionsWrap = document.createElement('div');
         actionsWrap.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
@@ -2954,14 +3192,53 @@
         dlBtn.style.alignItems = 'center';
         dlBtn.style.gap = '6px';
         dlBtn.style.cursor = 'pointer';
-        dlBtn.href = dlUrl;
-        dlBtn.setAttribute('download', outName);
+        dlBtn.href = currentDlUrl;
+        dlBtn.setAttribute('download', currentOutName);
         dlBtn.setAttribute('target', '_blank');
         dlBtn.setAttribute('rel', 'noopener noreferrer');
-        dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Download`;
+        dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Download .${currentFmt.toUpperCase()}`;
 
-        dlBtn.addEventListener('click', (e) => {
+        dlBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
+          const fmt = isImageMedia ? currentFmt : (state.selectedContainerFormat || 'mp4');
+          const outName = isImageMedia ? baseOutName : applyFormatExtension(baseOutName, fmt);
+          const dlUrl = isImageMedia ? baseDlUrl : appendFormatToDownloadUrl(baseDlUrl, fmt, outName);
+
+          // Use progressive client-side converter for HLS streams or MOV/M4V containers so long streams never truncate and play natively in iOS Photos
+          if (!isImageMedia && (isHlsVariant || fmt !== 'mp4')) {
+            e.preventDefault();
+            if (dlBtn.dataset.busy === '1') return;
+            dlBtn.dataset.busy = '1';
+            const origHtml = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Download .${fmt.toUpperCase()}`;
+            try {
+              dlBtn.innerHTML = `<svg width="14" height="14" class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10" stroke-opacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/></svg> Converting .${fmt.toUpperCase()}...`;
+              const prepared = await prepareProgressiveVideoBlob({
+                rawMediaUrl: v.url,
+                downloadUrl: dlUrl,
+                refererUrl: effectiveRef,
+                filename: outName,
+                targetFormat: fmt,
+                isHls: isHlsVariant,
+                onProgress: (p) => {
+                  const pct = p && typeof p.percent === 'number' ? p.percent : 0;
+                  dlBtn.innerHTML = `<svg width="14" height="14" class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10" stroke-opacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/></svg> ${pct > 0 ? pct + '%' : 'Muxing'} (.${fmt.toUpperCase()})`;
+                },
+              });
+              triggerBlobDownload(prepared.blob, prepared.filename);
+              dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Downloaded .${fmt.toUpperCase()}!`;
+            } catch (convErr) {
+              console.warn('[MDY Download Fallback]', convErr);
+              window.open(dlUrl, '_blank', 'noopener,noreferrer');
+            } finally {
+              dlBtn.dataset.busy = '0';
+              setTimeout(() => {
+                const latestFmt = isImageMedia ? currentFmt : (state.selectedContainerFormat || 'mp4');
+                dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Download .${latestFmt.toUpperCase()}`;
+              }, 2600);
+            }
+            return;
+          }
+
           const orig = dlBtn.innerHTML;
           dlBtn.innerHTML = `<svg width="14" height="14" class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10" stroke-opacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/></svg> Downloading...`;
           setTimeout(() => { dlBtn.innerHTML = orig; }, 4000);
@@ -2977,8 +3254,33 @@
         shareBtn.addEventListener('click', (e) => {
           e.preventDefault();
           e.stopPropagation();
-          shareVideoToPhotos(dlUrl, outName, shareBtn);
+          const fmt = isImageMedia ? currentFmt : (state.selectedContainerFormat || 'mp4');
+          const outName = isImageMedia ? baseOutName : applyFormatExtension(baseOutName, fmt);
+          const dlUrl = isImageMedia ? baseDlUrl : appendFormatToDownloadUrl(baseDlUrl, fmt, outName);
+          shareVideoToPhotos(dlUrl, outName, shareBtn, {
+            rawUrl: v.url,
+            referer: effectiveRef,
+            isHls: isHlsVariant,
+            format: fmt,
+          });
         });
+
+        if (!isImageMedia) {
+          variantUpdaters.push((newFmt) => {
+            currentFmt = newFmt;
+            currentOutName = applyFormatExtension(baseOutName, newFmt);
+            currentDlUrl = appendFormatToDownloadUrl(baseDlUrl, newFmt, currentOutName);
+            dlBtn.href = currentDlUrl;
+            dlBtn.setAttribute('download', currentOutName);
+            if (dlBtn.dataset.busy !== '1') {
+              dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Download .${newFmt.toUpperCase()}`;
+            }
+            const fmtSpan = infoLeft.querySelector('.variant-fmt-label');
+            if (fmtSpan) {
+              fmtSpan.textContent = `${newFmt.toUpperCase()}${isHlsVariant ? ' (Progressive iOS Photos)' : ''}`;
+            }
+          });
+        }
 
         actionsWrap.appendChild(dlBtn);
         actionsWrap.appendChild(shareBtn);
@@ -2989,13 +3291,13 @@
       }
 
       const iosGuide = document.createElement('div');
-      iosGuide.style.cssText = 'margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); font-size: 0.8rem; color: #cbd5e1; line-height: 1.45;';
+      iosGuide.style.cssText = 'margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: linear-gradient(135deg, rgba(56, 189, 248, 0.1), rgba(168, 85, 247, 0.08)); border: 1px solid rgba(56, 189, 248, 0.28); font-size: 0.8rem; color: #cbd5e1; line-height: 1.45;';
       iosGuide.innerHTML = `
         <div style="display: flex; align-items: flex-start; gap: 8px;">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
           <div>
-            <strong style="color: #93c5fd;">iPhone / iPad Save to Photos:</strong>
-            Tap <strong style="color:#fff;">Save to Photos</strong> to open the native iOS Share Sheet and choose <em style="color:#93c5fd;">"Save Video"</em>, or tap <strong style="color:#fff;">Download</strong> ➔ open the file in Safari Downloads ➔ tap Share ➔ <em style="color:#93c5fd;">"Save Video"</em>.
+            <strong style="color: #7dd3fc;">iPhone / iPad Photos Ready (.MP4 • .MOV • .M4V):</strong>
+            Choose <strong style="color:#fff;">MP4</strong>, <strong style="color:#fff;">MOV</strong>, or <strong style="color:#fff;">M4V</strong> above. Tap <strong style="color:#fff;">Save to Photos</strong> to open the native iOS Share Sheet and select <em style="color:#7dd3fc;">"Save Video"</em>, or tap <strong style="color:#fff;">Download</strong> for a progressive H.264/AAC video playable directly in Apple Photos &amp; QuickTime.
           </div>
         </div>
       `;
@@ -3361,6 +3663,15 @@
       tpEls.itemsContainer.appendChild(row);
     });
 
+    const hasVideoFiles = visibleFiles.some((f) => f.mimeType.startsWith('video/') || /\.(mp4|mkv|mov|webm|avi|flv|m4v)$/i.test(f.name));
+    const tpFormatUpdaters = [];
+    if (hasVideoFiles) {
+      const tpFormatBar = buildFormatSelectorBar((newFmt) => {
+        tpFormatUpdaters.forEach((fn) => fn(newFmt));
+      });
+      tpEls.itemsContainer.appendChild(tpFormatBar);
+    }
+
     // Render Files
     visibleFiles.forEach((file) => {
       const row = document.createElement('div');
@@ -3383,6 +3694,7 @@
         : `<div style="width: 44px; height: 44px; border-radius: 6px; background: rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; font-size: 1.3rem; flex-shrink: 0;">${iconDisplay}</div>`;
 
       const isSelected = tpState.selectedFileIds.has(file.id);
+      const currentFmt = (state.selectedContainerFormat || 'mp4').toUpperCase();
 
       row.innerHTML = `
         <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
@@ -3392,14 +3704,14 @@
             <div style="font-weight: 600; color: #fff; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div>
             <div style="display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--color-text-secondary); margin-top: 2px;">
               <span style="font-weight: 500;">${file.sizeFormatted}</span>
-              ${file.extension ? `<span style="background: rgba(255,255,255,0.08); padding: 1px 6px; border-radius: 4px; text-transform: uppercase;">${escapeHtml(file.extension.replace('.', ''))}</span>` : ''}
+              ${file.extension ? `<span class="tp-ext-badge" style="background: rgba(255,255,255,0.08); padding: 1px 6px; border-radius: 4px; text-transform: uppercase;">${isVideo ? currentFmt : escapeHtml(file.extension.replace('.', ''))}</span>` : ''}
             </div>
           </div>
         </div>
         <div class="tp-file-actions" style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
           ${isVideo || isAudio || isImage ? `<button type="button" class="btn-subtle tp-preview-btn" style="padding: 5px 10px; font-size: 0.78rem;">Preview</button>` : ''}
-          <button type="button" class="btn-primary tp-download-btn" style="padding: 5px 12px; font-size: 0.78rem;">Download</button>
-          ${isIOSDevice && isVideo ? `<button type="button" class="btn-primary tp-ios-save-btn" style="padding: 5px 11px; font-size: 0.78rem; background: linear-gradient(135deg, #ec4899, #8b5cf6); border: none;">Save to Photos</button>` : ''}
+          <button type="button" class="btn-primary tp-download-btn" style="padding: 5px 12px; font-size: 0.78rem;">${isVideo ? `Download .${currentFmt}` : 'Download'}</button>
+          ${isVideo ? `<button type="button" class="btn-primary tp-ios-save-btn" style="padding: 5px 11px; font-size: 0.78rem; background: linear-gradient(135deg, #ec4899, #8b5cf6); border: none;">Save to Photos</button>` : ''}
         </div>
       `;
 
@@ -3437,6 +3749,15 @@
         iosBtn.addEventListener('click', (ev) => {
           ev.stopPropagation();
           handleTpIosSave(file, iosBtn);
+        });
+      }
+
+      if (isVideo) {
+        tpFormatUpdaters.push((newFmt) => {
+          const upper = newFmt.toUpperCase();
+          if (dlBtn && !dlBtn.disabled) dlBtn.textContent = `Download .${upper}`;
+          const extBadge = row.querySelector('.tp-ext-badge');
+          if (extBadge) extBadge.textContent = upper;
         });
       }
 
@@ -3518,6 +3839,8 @@
   }
 
   async function handleTpDownload(file, btn) {
+    const isVideo = file.mimeType.startsWith('video/') || /\.(mp4|mkv|mov|webm|avi|flv|m4v)$/i.test(file.name);
+    const fmt = isVideo ? (state.selectedContainerFormat || 'mp4') : '';
     const originalText = btn ? btn.textContent : '';
     if (btn) {
       btn.textContent = 'Resolving...';
@@ -3526,6 +3849,7 @@
 
     try {
       let downloadUrl = file.downloadUrl;
+      let rawStreamUrl = file.streamUrl || '';
 
       // For PikPak, fetch direct high-speed CDN URL
       if (tpState.provider === 'pikpak') {
@@ -3542,28 +3866,51 @@
         const fiData = await fiResp.json();
         if (fiData.success && fiData.downloadUrl) {
           downloadUrl = fiData.downloadUrl;
+          rawStreamUrl = fiData.downloadUrl;
         }
       }
 
+      const outName = isVideo ? applyFormatExtension(file.name || 'video.mp4', fmt) : (file.name || 'download');
       if (!downloadUrl) {
-        // Fallback to server download endpoint
-        downloadUrl = `/api/v1/terapikpak/download?provider=${tpState.provider}&shareId=${encodeURIComponent(tpState.shareId)}&fileId=${encodeURIComponent(file.id)}&filename=${encodeURIComponent(file.name)}`;
+        downloadUrl = `/api/v1/terapikpak/download?provider=${tpState.provider}&shareId=${encodeURIComponent(tpState.shareId)}&fileId=${encodeURIComponent(file.id)}&filename=${encodeURIComponent(outName)}${fmt ? `&format=${fmt}` : ''}`;
+      } else if (isVideo) {
+        downloadUrl = appendFormatToDownloadUrl(downloadUrl, fmt, outName);
       }
 
-      // Trigger browser download via anchor
-      const a = document.createElement('a');
-      a.href = downloadUrl;
-      a.download = file.name || 'download';
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      const isHlsSource = isHlsMediaUrl(rawStreamUrl || downloadUrl);
+      if (isVideo && (isHlsSource || fmt !== 'mp4')) {
+        const prepared = await prepareProgressiveVideoBlob({
+          rawMediaUrl: rawStreamUrl || downloadUrl,
+          downloadUrl,
+          refererUrl: tpState.provider === 'terabox' ? 'https://www.1024tera.com/' : '',
+          filename: outName,
+          targetFormat: fmt,
+          isHls: isHlsSource,
+          onProgress: (p) => {
+            if (btn) {
+              const pct = p && typeof p.percent === 'number' ? p.percent : 0;
+              btn.textContent = pct > 0 ? `${pct}% (.${fmt.toUpperCase()})` : `Muxing .${fmt.toUpperCase()}...`;
+            }
+          },
+        });
+        triggerBlobDownload(prepared.blob, prepared.filename);
+      } else {
+        // Trigger browser download via anchor
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.download = outName;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
 
       if (btn) btn.textContent = 'Downloaded!';
       setTimeout(() => {
         if (btn) {
-          btn.textContent = originalText;
+          const latestFmt = (state.selectedContainerFormat || 'mp4').toUpperCase();
+          btn.textContent = isVideo ? `Download .${latestFmt}` : originalText;
           btn.disabled = false;
         }
       }, 2500);
@@ -3577,14 +3924,15 @@
   }
 
   async function handleTpIosSave(file, btn) {
-    const originalText = btn ? btn.textContent : '';
+    const fmt = state.selectedContainerFormat || 'mp4';
+    const originalText = btn ? btn.textContent : 'Save to Photos';
     if (btn) {
-      btn.textContent = 'Saving...';
+      btn.textContent = `Preparing .${fmt.toUpperCase()}...`;
       btn.disabled = true;
     }
 
     try {
-      let sourceUrl = file.downloadUrl;
+      let sourceUrl = file.streamUrl || file.downloadUrl;
       if (tpState.provider === 'pikpak') {
         const fiResp = await fetch('/api/v1/terapikpak/file', {
           method: 'POST',
@@ -3606,27 +3954,41 @@
         throw new Error('Media URL unavailable for iOS Photos export.');
       }
 
-      // Proxy through server stream to bypass any CORS restrictions for blob creation
-      const streamUrl = `/api/v1/terapikpak/stream?url=${encodeURIComponent(sourceUrl)}&filename=${encodeURIComponent(file.name)}`;
-      const blobResp = await fetch(streamUrl);
-      if (!blobResp.ok) throw new Error(`Stream fetch failed: HTTP ${blobResp.status}`);
-      const blob = await blobResp.blob();
+      const outName = applyFormatExtension(file.name || 'video.mp4', fmt);
+      const serverDlUrl = appendFormatToDownloadUrl(
+        file.downloadUrl || `/api/v1/terapikpak/download?url=${encodeURIComponent(sourceUrl)}&filename=${encodeURIComponent(outName)}`,
+        fmt,
+        outName
+      );
 
-      const safeFilename = (file.name || 'video.mp4').replace(/[^\w\.\-\+]/g, '_');
-      const shareFile = new File([blob], safeFilename, { type: file.mimeType || 'video/mp4' });
+      const prepared = await prepareProgressiveVideoBlob({
+        rawMediaUrl: sourceUrl,
+        downloadUrl: serverDlUrl,
+        refererUrl: tpState.provider === 'terabox' ? 'https://www.1024tera.com/' : '',
+        filename: outName,
+        targetFormat: fmt,
+        isHls: isHlsMediaUrl(sourceUrl),
+        onProgress: (p) => {
+          if (btn) {
+            const pct = p && typeof p.percent === 'number' ? p.percent : 0;
+            btn.textContent = pct > 0 ? `Converting ${pct}%...` : `Preparing .${fmt.toUpperCase()}...`;
+          }
+        },
+      });
+
+      const shareFile = new File([prepared.blob], prepared.filename, {
+        type: prepared.mimeType || getContainerMime(fmt),
+        lastModified: Date.now(),
+      });
 
       if (navigator.canShare && navigator.canShare({ files: [shareFile] })) {
         await navigator.share({
           files: [shareFile],
-          title: file.name,
+          title: prepared.filename,
         });
         if (btn) btn.textContent = 'Saved!';
       } else {
-        // Fallback to downloading file directly
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = safeFilename;
-        a.click();
+        triggerBlobDownload(prepared.blob, prepared.filename);
         if (btn) btn.textContent = 'Downloaded!';
       }
     } catch (err) {
@@ -3867,11 +4229,10 @@
     });
   }
 
-  // iOS 27 Spatial 3D Liquid Glass pointer tilt & caustic light tracking
+  // iOS 27 Spatial 3D Liquid Glass pointer tilt & caustic light tracking (Desktop + Mobile Touch)
   (function initSpatial3DGlass() {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
 
     const TILT_SELECTOR = '.glass-main-card, .home-cat-card, .studio-tool-card, .home-popular-item, .tp-browser-panel, .fetch-result-card';
     let activeCard = null;
@@ -3879,6 +4240,7 @@
 
     function resetCard(card) {
       if (!card) return;
+      card.classList.remove('touch-active');
       card.style.setProperty('--tilt-x', '0deg');
       card.style.setProperty('--tilt-y', '0deg');
       card.style.setProperty('--lift-z', '0px');
@@ -3886,7 +4248,48 @@
       card.style.removeProperty('--my');
     }
 
+    function applyCardTilt(card, clientX, clientY, isTouch) {
+      const rect = card.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const px = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const py = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      const isLargePanel = card.classList.contains('glass-main-card') || card.classList.contains('tp-browser-panel') || card.classList.contains('fetch-result-card');
+      const maxDeg = isLargePanel ? (isTouch ? 1.8 : 2.2) : (isTouch ? 4.2 : 5.5);
+      const rx = ((0.5 - py) * 2 * maxDeg).toFixed(2);
+      const ry = ((px - 0.5) * 2 * maxDeg).toFixed(2);
+      card.style.setProperty('--tilt-x', `${rx}deg`);
+      card.style.setProperty('--tilt-y', `${ry}deg`);
+      card.style.setProperty('--lift-z', isLargePanel ? '6px' : '12px');
+      card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+      card.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+    }
+
+    document.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      const target = e.target && e.target.closest ? e.target.closest(TILT_SELECTOR) : null;
+      if (activeCard && activeCard !== target) resetCard(activeCard);
+      if (!target) return;
+      activeCard = target;
+      activeCard.classList.add('touch-active');
+      applyCardTilt(activeCard, e.clientX, e.clientY, true);
+    }, { passive: true });
+
+    document.addEventListener('pointerup', () => {
+      if (activeCard) {
+        resetCard(activeCard);
+        activeCard = null;
+      }
+    }, { passive: true });
+
+    document.addEventListener('pointercancel', () => {
+      if (activeCard) {
+        resetCard(activeCard);
+        activeCard = null;
+      }
+    }, { passive: true });
+
     document.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
       const target = e.target && e.target.closest ? e.target.closest(TILT_SELECTOR) : null;
       if (activeCard && activeCard !== target) {
         resetCard(activeCard);
@@ -3897,18 +4300,7 @@
       if (rafId) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         if (!activeCard) return;
-        const rect = activeCard.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-        const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-        const maxDeg = activeCard.classList.contains('glass-main-card') || activeCard.classList.contains('tp-browser-panel') ? 2.2 : 5.5;
-        const rx = ((0.5 - py) * 2 * maxDeg).toFixed(2);
-        const ry = ((px - 0.5) * 2 * maxDeg).toFixed(2);
-        activeCard.style.setProperty('--tilt-x', `${rx}deg`);
-        activeCard.style.setProperty('--tilt-y', `${ry}deg`);
-        activeCard.style.setProperty('--lift-z', activeCard.classList.contains('glass-main-card') ? '6px' : '12px');
-        activeCard.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
-        activeCard.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+        applyCardTilt(activeCard, e.clientX, e.clientY, false);
       });
     }, { passive: true });
 

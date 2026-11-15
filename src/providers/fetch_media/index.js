@@ -353,6 +353,19 @@ class FetchMediaService {
     };
   }
 
+  resolveTargetVideoFormat(targetFilename = '', formatParam = '') {
+    const rawFmt = String(formatParam || '').toLowerCase().replace(/^\./, '').trim();
+    if (rawFmt === 'mov' || rawFmt === 'm4v' || rawFmt === 'mp4') return rawFmt;
+    const extM = String(targetFilename || '').toLowerCase().match(/\.(mp4|mov|m4v)$/);
+    return extM ? extM[1] : 'mp4';
+  }
+
+  getVideoMimeType(fmt = 'mp4') {
+    if (fmt === 'mov') return 'video/quicktime';
+    if (fmt === 'm4v') return 'video/x-m4v';
+    return 'video/mp4';
+  }
+
   clampFilename(name, targetExt = 'mp4') {
     const cleaned = String(name || 'mdy_media')
       .replace(/[\r\n\t\x00-\x1f\x7f]/g, '')
@@ -387,13 +400,14 @@ class FetchMediaService {
         const fmtName = String(parsed.format?.format_name || '').toLowerCase();
         const isH264 = !vStream || (vStream.codec_name === 'h264' && String(vStream.pix_fmt || 'yuv420p') === 'yuv420p');
         const isAac = !aStream || aStream.codec_name === 'aac';
-        const isMp4Container = fmtName.includes('mp4') || fmtName.includes('mov') || fmtName.includes('m4a');
+        const isMp4Container = fmtName.includes('mp4') || fmtName.includes('mov') || fmtName.includes('m4a') || fmtName.includes('m4v');
         return {
           hasVideo: Boolean(vStream),
           hasAudio: Boolean(aStream),
           videoCodec: vStream?.codec_name || null,
           audioCodec: aStream?.codec_name || null,
           pixFmt: vStream?.pix_fmt || null,
+          formatName: fmtName,
           isIosCompatible: Boolean(isH264 && isAac && isMp4Container),
         };
       }
@@ -401,17 +415,27 @@ class FetchMediaService {
     return null;
   }
 
-  async ensureIosMp4File(inputPath, outputPath, tools = null, { forceFaststart = true } = {}) {
+  async ensureIosMp4File(inputPath, outputPath, tools = null, { targetFormat = 'mp4' } = {}) {
     if (!tools) tools = detectToolchain();
     if (!tools.ffmpeg || !fs.existsSync(inputPath)) return false;
 
+    const fmt = ['mp4', 'mov', 'm4v'].includes(String(targetFormat || '').toLowerCase())
+      ? String(targetFormat).toLowerCase()
+      : 'mp4';
+    const muxFormatFlags = fmt === 'mov'
+      ? ['-f', 'mov']
+      : fmt === 'm4v'
+      ? ['-f', 'mp4', '-brand', 'M4V ']
+      : ['-f', 'mp4'];
+
     const probe = await this.probeMediaFile(inputPath, tools);
     if (probe && probe.isIosCompatible) {
-      // Lossless remux to ensure moov atom at front (+faststart) and zeroed start timestamps
+      // Lossless remux to ensure moov atom at front (+faststart), zeroed timestamps, and matching brand (mp4/mov/m4v)
       const copyArgs = [
         '-fflags', '+genpts+igndts',
         '-i', inputPath,
         '-c', 'copy',
+        ...muxFormatFlags,
         '-movflags', '+faststart',
         '-avoid_negative_ts', 'make_zero',
         '-y',
@@ -423,7 +447,7 @@ class FetchMediaService {
       }
     }
 
-    // Full transcode to universal iOS Photos / Android Gallery MP4 (H.264 High@4.1 yuv420p + AAC LC 44.1kHz)
+    // Full transcode to universal iOS Photos / QuickTime / Android Gallery container (H.264 High@4.1 yuv420p + AAC LC 44.1kHz)
     const transcodeArgs = [
       '-fflags', '+genpts+igndts',
       '-i', inputPath,
@@ -437,6 +461,7 @@ class FetchMediaService {
       '-b:a', '128k',
       '-ac', '2',
       '-ar', '44100',
+      ...muxFormatFlags,
       '-movflags', '+faststart',
       '-avoid_negative_ts', 'make_zero',
       '-max_muxing_queue_size', '1024',
@@ -447,17 +472,18 @@ class FetchMediaService {
     return transRes.code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 256;
   }
 
-  async downloadAndRemuxHls(mediaUrl, refererUrl = '', targetFilename = null, tools = null) {
+  async downloadAndRemuxHls(mediaUrl, refererUrl = '', targetFilename = null, tools = null, targetFormat = '') {
     if (!tools) tools = detectToolchain();
     if (!tools.ffmpeg) throw new Error('FFmpeg is required for HLS remuxing.');
 
+    const outExt = this.resolveTargetVideoFormat(targetFilename, targetFormat);
     const tempDir = path.join(config.storagePath || os.tmpdir(), 'tmp');
     if (!fs.existsSync(tempDir)) {
       try { fs.mkdirSync(tempDir, { recursive: true }); } catch (_) {}
     }
     const randomId = crypto.randomBytes(4).toString('hex');
-    const tempOutput = path.join(tempDir, `fetch_stream_${randomId}.mp4`);
-    const tempIosOutput = path.join(tempDir, `fetch_ios_${randomId}.mp4`);
+    const tempOutput = path.join(tempDir, `fetch_stream_${randomId}.${outExt}`);
+    const tempIosOutput = path.join(tempDir, `fetch_ios_${randomId}.${outExt}`);
     const tempInput = path.join(tempDir, `fetch_stream_${randomId}.ts`);
     const ref = refererUrl || mediaUrl;
 
@@ -663,10 +689,16 @@ class FetchMediaService {
     fs.writeFileSync(tempInput, combinedInput);
 
     // Step A: Remux cleanly with faststart & normalized zeroed timestamps
+    const muxFormatFlags = outExt === 'mov'
+      ? ['-f', 'mov']
+      : outExt === 'm4v'
+      ? ['-f', 'mp4', '-brand', 'M4V ']
+      : ['-f', 'mp4'];
     const ffmpegArgs = [
       '-fflags', '+genpts+igndts',
       '-i', tempInput,
       '-c', 'copy',
+      ...muxFormatFlags,
       '-movflags', '+faststart',
       '-avoid_negative_ts', 'make_zero',
       ...(initMapBuf ? [] : ['-bsf:a', 'aac_adtstoasc']),
@@ -677,16 +709,16 @@ class FetchMediaService {
     let res = await runProcess(tools.ffmpeg.cmd, ffmpegArgs, { timeoutMs: 120_000 });
     let activeFile = (res.code === 0 && fs.existsSync(tempOutput) && fs.statSync(tempOutput).size > 256) ? tempOutput : null;
 
-    // Step B: Verify iOS Photos / Android Gallery compatibility (H.264 yuv420p + AAC progressive MP4)
+    // Step B: Verify iOS Photos / QuickTime / Gallery compatibility (H.264 yuv420p + AAC progressive)
     if (activeFile) {
       const probe = await this.probeMediaFile(activeFile, tools);
       if (probe && !probe.isIosCompatible) {
-        const ok = await this.ensureIosMp4File(activeFile, tempIosOutput, tools);
+        const ok = await this.ensureIosMp4File(activeFile, tempIosOutput, tools, { targetFormat: outExt });
         if (ok) activeFile = tempIosOutput;
       }
     } else {
       // Fallback transcode directly from concatenated TS/segments
-      const ok = await this.ensureIosMp4File(tempInput, tempIosOutput, tools);
+      const ok = await this.ensureIosMp4File(tempInput, tempIosOutput, tools, { targetFormat: outExt });
       if (ok) activeFile = tempIosOutput;
     }
 
@@ -696,10 +728,10 @@ class FetchMediaService {
       const fileBuf = fs.readFileSync(activeFile);
       try { if (fs.existsSync(tempOutput)) fs.unlinkSync(tempOutput); } catch (_) {}
       try { if (fs.existsSync(tempIosOutput)) fs.unlinkSync(tempIosOutput); } catch (_) {}
-      const fname = this.clampFilename(targetFilename || `media_${randomId}`, 'mp4');
+      const fname = this.clampFilename(targetFilename || `media_${randomId}`, outExt);
       return {
         buffer: fileBuf,
-        contentType: 'video/mp4',
+        contentType: this.getVideoMimeType(outExt),
         filename: fname,
       };
     }
@@ -709,7 +741,7 @@ class FetchMediaService {
     return null;
   }
 
-  async downloadMediaStream(mediaUrl, refererUrl = '', targetFilename = null) {
+  async downloadMediaStream(mediaUrl, refererUrl = '', targetFilename = null, targetFormat = '') {
     if (!isSafeUrl(mediaUrl)) {
       const err = new Error('Invalid or restricted upstream media URL.');
       err.code = 'INVALID_URL';
@@ -717,6 +749,8 @@ class FetchMediaService {
       throw err;
     }
 
+    const outExt = this.resolveTargetVideoFormat(targetFilename, targetFormat);
+    const outMime = this.getVideoMimeType(outExt);
     const isHls =
       mediaUrl.includes('.m3u8') ||
       mediaUrl.includes('type=M3U8') ||
@@ -727,13 +761,13 @@ class FetchMediaService {
     const isDash = mediaUrl.includes('.mpd') || (targetFilename && targetFilename.toLowerCase().endsWith('.mpd'));
     const tools = detectToolchain();
 
-    // 1. If HLS or DASH, download & convert to iOS-Photos-compatible MP4 using FFmpeg
+    // 1. If HLS or DASH, download & convert to iOS-Photos-compatible MP4/MOV/M4V using FFmpeg
     if ((isHls || isDash) && tools.ffmpeg) {
       const ref = refererUrl || mediaUrl;
 
       if (isHls) {
         try {
-          const hlsRes = await this.downloadAndRemuxHls(mediaUrl, ref, targetFilename, tools);
+          const hlsRes = await this.downloadAndRemuxHls(mediaUrl, ref, targetFilename, tools, outExt);
           if (hlsRes && hlsRes.buffer && hlsRes.buffer.length > 0) {
             return hlsRes;
           }
@@ -745,14 +779,20 @@ class FetchMediaService {
       if (!fs.existsSync(tempDir)) {
         try { fs.mkdirSync(tempDir, { recursive: true }); } catch (_) {}
       }
-      const tempOutput = path.join(tempDir, `fetch_stream_${randomId}.mp4`);
-      const tempIosOutput = path.join(tempDir, `fetch_ios_${randomId}.mp4`);
+      const tempOutput = path.join(tempDir, `fetch_stream_${randomId}.${outExt}`);
+      const tempIosOutput = path.join(tempDir, `fetch_ios_${randomId}.${outExt}`);
+      const muxFormatFlags = outExt === 'mov'
+        ? ['-f', 'mov']
+        : outExt === 'm4v'
+        ? ['-f', 'mp4', '-brand', 'M4V ']
+        : ['-f', 'mp4'];
 
       const ffmpegArgs = [
         '-headers', `Referer: ${ref}\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\r\n`,
         '-fflags', '+genpts+igndts',
         '-i', mediaUrl,
         '-c', 'copy',
+        ...muxFormatFlags,
         '-movflags', '+faststart',
         '-avoid_negative_ts', 'make_zero',
         '-y',
@@ -767,7 +807,7 @@ class FetchMediaService {
       if (finalPath) {
         const probe = await this.probeMediaFile(finalPath, tools);
         if (probe && !probe.isIosCompatible) {
-          if (await this.ensureIosMp4File(finalPath, tempIosOutput, tools)) {
+          if (await this.ensureIosMp4File(finalPath, tempIosOutput, tools, { targetFormat: outExt })) {
             finalPath = tempIosOutput;
           }
         }
@@ -776,10 +816,10 @@ class FetchMediaService {
         const fileBuf = fs.readFileSync(finalPath);
         try { if (fs.existsSync(tempOutput)) fs.unlinkSync(tempOutput); } catch (_) {}
         try { if (fs.existsSync(tempIosOutput)) fs.unlinkSync(tempIosOutput); } catch (_) {}
-        const fname = this.clampFilename(targetFilename || `mdy.web.id-media-${randomId}`, 'mp4');
+        const fname = this.clampFilename(targetFilename || `mdy.web.id-media-${randomId}`, outExt);
         return {
           buffer: fileBuf,
-          contentType: 'video/mp4',
+          contentType: outMime,
           filename: fname,
         };
       }
@@ -787,7 +827,7 @@ class FetchMediaService {
       try { if (fs.existsSync(tempIosOutput)) fs.unlinkSync(tempIosOutput); } catch (_) {}
     }
 
-    // 2. Direct progressive download (with content-type / M3U8 detection + iOS MP4 verification)
+    // 2. Direct progressive download (with content-type / M3U8 detection + iOS MP4/MOV/M4V verification)
     const isEporner = mediaUrl.includes('eporner.com') || (refererUrl && refererUrl.includes('eporner.com'));
     const isPikPakCdn = mediaUrl.includes('mypikpak.com') || mediaUrl.includes('mypikpak.net');
     const resolvedReferer = isEporner
@@ -839,7 +879,7 @@ class FetchMediaService {
         const headText = tempBuf.subarray(0, Math.min(256, tempBuf.length)).toString('utf8').trimStart();
         if (ct.includes('mpegurl') || headText.startsWith('#EXTM3U')) {
           if (tools.ffmpeg) {
-            const hlsRes = await this.downloadAndRemuxHls(mediaUrl, resolvedReferer || mediaUrl, targetFilename, tools);
+            const hlsRes = await this.downloadAndRemuxHls(mediaUrl, resolvedReferer || mediaUrl, targetFilename, tools, outExt);
             if (hlsRes && hlsRes.buffer && hlsRes.buffer.length > 0) {
               return hlsRes;
             }
@@ -885,8 +925,8 @@ class FetchMediaService {
             const outPath = path.join(tempDir, files[0]);
             fileBuf = fs.readFileSync(outPath);
             try { fs.unlinkSync(outPath); } catch (_) {}
-            const outExt = path.extname(outPath).slice(1) || 'mp4';
-            ct = outExt === 'mp3' ? 'audio/mpeg' : 'video/mp4';
+            const outPathExt = path.extname(outPath).slice(1) || 'mp4';
+            ct = outPathExt === 'mp3' ? 'audio/mpeg' : 'video/mp4';
           }
         }
       } catch (_) {}
@@ -901,9 +941,9 @@ class FetchMediaService {
 
     const isImg = ct && ct.startsWith('image/');
     const isAud = !isImg && ((ct && ct.includes('audio')) || mediaUrl.includes('.mp3') || (targetFilename && targetFilename.toLowerCase().endsWith('.mp3')));
-    const isVid = !isImg && !isAud && ((ct && ct.includes('video')) || /\.(mp4|webm|mkv|mov|m4v|ts)(\?|$)/i.test(mediaUrl) || (targetFilename && /\.(mp4|webm|mkv|mov|m4v)$/i.test(targetFilename)));
+    const isVid = !isImg && !isAud && ((ct && (ct.includes('video') || ct.includes('quicktime'))) || /\.(mp4|webm|mkv|mov|m4v|ts|avi|flv)(\?|$)/i.test(mediaUrl) || (targetFilename && /\.(mp4|webm|mkv|mov|m4v|avi|flv|ts)$/i.test(targetFilename)));
 
-    // 4. For any video buffer, verify iOS Photos / Gallery compatibility (H.264/AAC progressive MP4 with +faststart)
+    // 4. For any video buffer, verify iOS Photos / Gallery compatibility (H.264/AAC progressive MP4/MOV/M4V with +faststart)
     if (isVid && tools.ffmpeg && fileBuf.length > 512) {
       const randomId = crypto.randomBytes(4).toString('hex');
       const tempDir = path.join(config.storagePath || os.tmpdir(), 'tmp');
@@ -911,16 +951,19 @@ class FetchMediaService {
         try { fs.mkdirSync(tempDir, { recursive: true }); } catch (_) {}
       }
       const rawTmp = path.join(tempDir, `raw_vid_${randomId}.bin`);
-      const convTmp = path.join(tempDir, `ios_vid_${randomId}.mp4`);
+      const convTmp = path.join(tempDir, `ios_vid_${randomId}.${outExt}`);
       try {
         fs.writeFileSync(rawTmp, fileBuf);
         const probe = await this.probeMediaFile(rawTmp, tools);
         const isWebmOrMkv = (ct && (ct.includes('webm') || ct.includes('matroska') || ct.includes('mp2t'))) || /\.(webm|mkv|ts|flv|avi)(\?|$)/i.test(mediaUrl);
-        if (!probe || !probe.isIosCompatible || isWebmOrMkv) {
-          const ok = await this.ensureIosMp4File(rawTmp, convTmp, tools);
+        const requestedFormatConversion =
+          (outExt === 'mov' && (!probe || !String(probe.formatName || '').includes('mov') || !mediaUrl.toLowerCase().includes('.mov'))) ||
+          outExt === 'm4v';
+        if (!probe || !probe.isIosCompatible || isWebmOrMkv || requestedFormatConversion) {
+          const ok = await this.ensureIosMp4File(rawTmp, convTmp, tools, { targetFormat: outExt });
           if (ok && fs.existsSync(convTmp)) {
             fileBuf = fs.readFileSync(convTmp);
-            ct = 'video/mp4';
+            ct = outMime;
           }
         }
       } catch (_) {
@@ -930,7 +973,7 @@ class FetchMediaService {
       }
     }
 
-    const ext = isVid ? 'mp4' : (isAud ? 'mp3' : (isImg ? (ct.split('/')[1]?.split(';')[0] || 'jpg') : 'bin'));
+    const ext = isVid ? outExt : (isAud ? 'mp3' : (isImg ? (ct.split('/')[1]?.split(';')[0] || 'jpg') : 'bin'));
     const fname = this.clampFilename(
       targetFilename || `mdy.web.id-${new URL(mediaUrl).hostname}-${crypto.randomBytes(4).toString('hex')}`,
       ext
@@ -938,7 +981,7 @@ class FetchMediaService {
 
     return {
       buffer: fileBuf,
-      contentType: isVid ? 'video/mp4' : (ct || (isAud ? 'audio/mpeg' : 'application/octet-stream')),
+      contentType: isVid ? outMime : (ct || (isAud ? 'audio/mpeg' : 'application/octet-stream')),
       filename: fname,
     };
   }

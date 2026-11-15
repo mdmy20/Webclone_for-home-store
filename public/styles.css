@@ -5155,22 +5155,27 @@ html[data-theme="light"] {
   }
 }
 
-/* Floating iOS 27 Liquid Glass Topbar & Docked Pill Nav */
+/* /* Floating iOS 27 Liquid Glass Topbar & Docked Pill Nav (Desktop + Mobile) */
+.topbar {
+  top: 10px;
+  width: calc(100% - 20px);
+  max-width: 1380px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.14) 0%, rgba(12, 16, 30, 0.72) 100%);
+  backdrop-filter: blur(44px) saturate(235%) brightness(1.06);
+  -webkit-backdrop-filter: blur(44px) saturate(235%) brightness(1.06);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    0 18px 44px -10px rgba(0, 0, 0, 0.58),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.48),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.1);
+}
+
 @media (min-width: 860px) {
   .topbar {
     top: 12px;
     width: calc(100% - 28px);
-    max-width: 1380px;
-    margin: 0 auto;
-    border-radius: 999px;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(12, 16, 30, 0.68) 100%);
-    backdrop-filter: blur(42px) saturate(230%) brightness(1.06);
-    -webkit-backdrop-filter: blur(42px) saturate(230%) brightness(1.06);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    box-shadow:
-      0 18px 44px -10px rgba(0, 0, 0, 0.55),
-      inset 0 1.5px 1px rgba(255, 255, 255, 0.45),
-      inset 0 -1px 1px rgba(255, 255, 255, 0.08);
   }
 
   .topbar-inner {
@@ -5178,6 +5183,20 @@ html[data-theme="light"] {
     min-height: 60px;
     padding: 0 18px 0 22px;
     box-shadow: none;
+  }
+}
+
+@media (max-width: 859px) {
+  .topbar-inner {
+    height: 54px;
+    min-height: 54px;
+    padding: 0 14px 0 16px;
+    box-shadow: none;
+  }
+
+  .mobile-cat-strip {
+    margin-top: 8px;
+    padding: 6px 12px;
   }
 }
 
@@ -5275,7 +5294,12 @@ html[data-theme="light"] {
 .home-cat-card:hover::after,
 .studio-tool-card:hover::after,
 .tp-browser-panel:hover::after,
-.fetch-result-card:hover::after {
+.fetch-result-card:hover::after,
+.glass-main-card.touch-active::after,
+.home-cat-card.touch-active::after,
+.studio-tool-card.touch-active::after,
+.tp-browser-panel.touch-active::after,
+.fetch-result-card.touch-active::after {
   opacity: 1;
 }
 
@@ -5291,24 +5315,141 @@ html[data-theme="light"] {
 
 /* 3D Liquid Glass Variant Rows, TerapikPak File Rows & Slide Cards */
 .variant-item,
+.variant-card-item,
 .tp-item-row,
 .slide-item {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.035) 100%) !important;
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.105) 0%, rgba(255, 255, 255, 0.038) 100%) !important;
+  backdrop-filter: blur(26px) saturate(195%);
+  -webkit-backdrop-filter: blur(26px) saturate(195%);
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
   border-radius: 18px !important;
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.28), 0 8px 20px -8px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.3), 0 8px 20px -8px rgba(0, 0, 0, 0.45);
   transition: transform 0.3s var(--ios27-spring), border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease !important;
 }
 
 .variant-item:hover,
+.variant-card-item:hover,
 .tp-item-row:hover,
 .slide-item:hover {
   transform: translate3d(0, -3px, 10px) scale(1.008) !important;
-  border-color: rgba(255, 255, 255, 0.38) !important;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.06) 100%) !important;
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), 0 16px 32px -10px rgba(0, 0, 0, 0.62) !important;
+  border-color: rgba(255, 255, 255, 0.4) !important;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.065) 100%) !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.48), 0 16px 32px -10px rgba(0, 0, 0, 0.62) !important;
+}
+
+/* iOS 27 Container Format Selector (.MP4 / .MOV / .M4V) */
+.ios27-format-selector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.12) 0%, rgba(168, 85, 247, 0.1) 55%, rgba(255, 255, 255, 0.05) 100%);
+  backdrop-filter: blur(28px) saturate(210%);
+  -webkit-backdrop-filter: blur(28px) saturate(210%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1.2px 0.8px rgba(255, 255, 255, 0.38),
+    0 10px 26px -10px rgba(0, 0, 0, 0.45);
+}
+
+.ios27-format-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  letter-spacing: 0.2px;
+}
+
+.ios27-format-label svg {
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.ios27-format-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #6ee7b7;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+}
+
+.ios27-format-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(10, 14, 26, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.ios27-format-pill {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  transition: transform 0.28s var(--ios27-spring), background 0.24s ease, color 0.2s ease, box-shadow 0.24s ease;
+}
+
+.ios27-format-pill .fmt-ext {
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.ios27-format-pill .fmt-sub {
+  font-size: 0.68rem;
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+.ios27-format-pill:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ios27-format-pill.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.42) 0%, rgba(168, 85, 247, 0.42) 100%);
+  border-color: rgba(255, 255, 255, 0.44);
+  transform: translate3d(0, -1px, 6px) scale(1.03);
+  box-shadow:
+    0 6px 16px -3px rgba(56, 189, 248, 0.45),
+    inset 0 1px 0.8px rgba(255, 255, 255, 0.6);
+}
+
+@media (max-width: 540px) {
+  .ios27-format-selector {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ios27-format-pills {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .ios27-format-pill {
+    flex: 1;
+    justify-content: center;
+    padding: 6px 8px;
+  }
 }
 
 /* iOS 27 Glass Pill Inputs & Capsule Controls */
@@ -5385,6 +5526,7 @@ html[data-theme="light"] {
   .home-cat-card,
   .studio-tool-card,
   .variant-item,
+  .variant-card-item,
   .tp-item-row,
   .btn-glass,
   .btn-primary {

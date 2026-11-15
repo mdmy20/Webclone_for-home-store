@@ -1553,16 +1553,19 @@ function createAppServer(options = {}) {
         let mediaUrl = '';
         let refererUrl = '';
         let targetFilename = '';
+        let targetFormat = '';
 
         if (req.method === 'POST') {
           const body = await readJsonBody(req);
           mediaUrl = body.url;
           refererUrl = body.referer;
           targetFilename = body.filename;
+          targetFormat = body.format || '';
         } else if (req.method === 'GET' || req.method === 'HEAD') {
           mediaUrl = parsedUrl.searchParams.get('url');
           refererUrl = parsedUrl.searchParams.get('referer');
           targetFilename = parsedUrl.searchParams.get('filename');
+          targetFormat = parsedUrl.searchParams.get('format') || '';
         } else {
           throw new AppError('METHOD_NOT_ALLOWED');
         }
@@ -1648,9 +1651,10 @@ function createAppServer(options = {}) {
           } catch (_) {}
         }
 
-        logFetch('info', 'Download stream requested', { url: mediaUrl, filename: targetFilename });
+        logFetch('info', 'Download stream requested', { url: mediaUrl, filename: targetFilename, format: targetFormat });
 
-        if (isEporner && !mediaUrl.includes('.m3u8')) {
+        const reqFmtLower = String(targetFormat || '').toLowerCase().trim();
+        if (isEporner && !mediaUrl.includes('.m3u8') && (!reqFmtLower || reqFmtLower === 'mp4')) {
           const dlHeaders = {
             'User-Agent':
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -1688,7 +1692,7 @@ function createAppServer(options = {}) {
           return Readable.fromWeb(upstreamRes.body).pipe(res);
         }
 
-        const dlResult = await fetchMediaService.downloadMediaStream(mediaUrl, refererUrl, targetFilename);
+        const dlResult = await fetchMediaService.downloadMediaStream(mediaUrl, refererUrl, targetFilename, targetFormat);
         res.statusCode = 200;
         res.setHeader('Content-Type', dlResult.contentType || 'video/mp4');
         const safeName = (dlResult.filename || 'media.mp4').replace(/"/g, '');
@@ -1878,13 +1882,16 @@ function createAppServer(options = {}) {
       if (pathname === '/api/v1/terapikpak/stream' || pathname === '/api/v1/terapikpak/download') {
         let mediaUrl = '';
         let targetFilename = '';
+        let targetFormat = '';
         if (req.method === 'POST') {
           const body = await readJsonBody(req);
           mediaUrl = body.url;
           targetFilename = body.filename;
+          targetFormat = body.format || '';
         } else if (req.method === 'GET' || req.method === 'HEAD') {
           mediaUrl = parsedUrl ? parsedUrl.searchParams.get('url') : '';
           targetFilename = (parsedUrl ? parsedUrl.searchParams.get('filename') : '') || 'download';
+          targetFormat = (parsedUrl ? parsedUrl.searchParams.get('format') : '') || '';
         } else {
           throw new AppError('METHOD_NOT_ALLOWED');
         }
@@ -1894,6 +1901,7 @@ function createAppServer(options = {}) {
         const isDownload = pathname.includes('/download');
         const lowerMedia = String(mediaUrl).toLowerCase();
         const lowerFile = String(targetFilename).toLowerCase();
+        const reqFmtLower = String(targetFormat || '').toLowerCase().trim();
         const isTeraboxMedia = lowerMedia.includes('1024tera') || lowerMedia.includes('terabox') || lowerMedia.includes('freeterabox');
         const isHlsOrConvertible =
           lowerMedia.includes('.m3u8') ||
@@ -1901,12 +1909,18 @@ function createAppServer(options = {}) {
           lowerMedia.includes('/share/streaming') ||
           /\.(mkv|webm|ts|avi|flv)$/i.test(lowerMedia.split('?')[0]) ||
           /\.(mkv|webm|ts|avi|flv)$/i.test(lowerFile);
+        const isVideoTarget = !lowerFile.includes('.') || /\.(mp4|m4v|mov|mkv|webm|ts|avi|flv)$/i.test(lowerFile);
 
         const refererForTp = isTeraboxMedia ? 'https://www.1024tera.com/' : '';
 
-        // Convert HLS / container videos to genuine iOS Photos compatible MP4 on download
-        if (isDownload && (isHlsOrConvertible || (isTeraboxMedia && /\.(mp4|m4v|mov)$/i.test(lowerFile)))) {
-          const dlResult = await fetchMediaService.downloadMediaStream(mediaUrl, refererForTp, targetFilename || 'terapikpak.mp4');
+        // Convert HLS / container videos to genuine iOS Photos compatible MP4/MOV/M4V on download
+        if (
+          isDownload &&
+          (isHlsOrConvertible ||
+            (isTeraboxMedia && /\.(mp4|m4v|mov)$/i.test(lowerFile)) ||
+            (['mp4', 'mov', 'm4v'].includes(reqFmtLower) && isVideoTarget))
+        ) {
+          const dlResult = await fetchMediaService.downloadMediaStream(mediaUrl, refererForTp, targetFilename || 'terapikpak.mp4', targetFormat);
           res.statusCode = 200;
           res.setHeader('Content-Type', dlResult.contentType || 'video/mp4');
           const safeName = (dlResult.filename || 'download.mp4').replace(/"/g, '');

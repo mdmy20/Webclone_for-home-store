@@ -124,7 +124,7 @@ async function getCdndlapMapping() {
 }
 
 async function parseHlsMasterSourcesWorkerOrNode(masterUrl, headers) {
-  const sources = [];
+  const candidates = [];
   try {
     const plRes = await fetch(masterUrl, {
       headers,
@@ -143,7 +143,7 @@ async function parseHlsMasterSourcesWorkerOrNode(masterUrl, headers) {
           const nextLine = lines[k];
           if (nextLine) {
             const subUrl = new URL(nextLine, masterUrl).toString();
-            sources.push({
+            candidates.push({
               url: subUrl,
               quality: qualityLabel,
               label: `MP4 ${qualityLabel} (${height >= 1080 ? 'Full HD' : height >= 720 ? 'High Definition' : 'Standard Definition'})`,
@@ -153,10 +153,36 @@ async function parseHlsMasterSourcesWorkerOrNode(masterUrl, headers) {
           }
         }
       }
-      sources.sort((a, b) => (b.height || 0) - (a.height || 0));
     }
   } catch (_) {}
-  return sources;
+
+  if (candidates.length <= 1) {
+    return candidates;
+  }
+
+  // Filter out dead 404 sub-playlists (e.g. Inwporn 360p endpoints that return 404)
+  const verified = [];
+  await Promise.all(
+    candidates.map(async (c) => {
+      try {
+        const subRes = await fetch(c.url, {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(4000),
+        });
+        if (subRes.ok) {
+          const subText = await subRes.text();
+          if (subText && subText.includes('#EXT')) {
+            verified.push(c);
+          }
+        }
+      } catch (_) {}
+    })
+  );
+
+  const finalList = verified.length > 0 ? verified : candidates;
+  finalList.sort((a, b) => (b.height || 0) - (a.height || 0));
+  return finalList;
 }
 
 async function resolveInwpornCode(code, pageTitle, pagePoster, originUrl) {
@@ -4046,6 +4072,14 @@ async function analyzeNotfans(rawUrl) {
 // ============================================================================
 
 async function analyzeUniversalFetch(targetUrl, options = {}) {
+  // Auto-normalize Inwporn domain and path: e.g. inwporn.com/watch/28952, inwporn.com/28952 -> https://www.inwporn.co/pornid/28952
+  if (isInwpornUrl(targetUrl)) {
+    const inwNumMatch = targetUrl.match(/inwporn\.(?:co|com|net)\/(?:pornid\/|watch\/|video\/)?(\d+)/i);
+    if (inwNumMatch) {
+      targetUrl = `https://www.inwporn.co/pornid/${inwNumMatch[1]}`;
+    }
+  }
+
   if (!isSafeUrl(targetUrl)) {
     const err = new Error('Please enter a valid, safe public HTTP or HTTPS webpage URL.');
     err.code = 'INVALID_URL';
