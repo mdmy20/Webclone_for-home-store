@@ -373,4 +373,48 @@ test('MDY Video Editor Pro — Complete Test Suite', async (t) => {
     assert.ok(cssContent.length > 5000, `video-editor.css must contain rich styles, got ${cssContent.length} bytes`);
   });
 
+  // ========================================================
+  // 9. LOCAL-FIRST STORAGE USAGE & MEDIA CLEARING
+  // ========================================================
+  await t.test('9. Storage usage estimation and media clearing', async () => {
+    assert.equal(typeof storage.getStorageUsage, 'function', 'getStorageUsage must be exposed');
+    assert.equal(typeof storage.clearAllMediaBlobs, 'function', 'clearAllMediaBlobs must be exposed');
+
+    const usage = await storage.getStorageUsage();
+    assert.ok(usage && typeof usage.usage === 'number', 'Usage must report numeric bytes');
+    assert.ok(usage && typeof usage.mediaCount === 'number', 'MediaCount must report numeric count');
+
+    const clearRes = await storage.clearAllMediaBlobs();
+    assert.equal(clearRes, true, 'clearAllMediaBlobs must return true');
+  });
+
+  // ========================================================
+  // 10. MEDIA IMPORT & DRAG-AND-DROP WORKSPACE INTEGRITY
+  // ========================================================
+  await t.test('10. Workspace import engine and drag-and-drop UI elements', () => {
+    const wsPath = path.resolve(__dirname, '../public/js/video-editor/components/editor-workspace.js');
+    const wsContent = fs.readFileSync(wsPath, 'utf8');
+
+    // Supported media format detections
+    const expectedFormats = ['mp4', 'mov', 'webm', 'mp3', 'wav', 'aac', 'm4a', 'jpg', 'jpeg', 'png', 'webp'];
+    expectedFormats.forEach(fmt => {
+      const reg = new RegExp(`\\b${fmt}\\b`, 'i');
+      assert.ok(
+        reg.test(wsContent),
+        `Workspace must support media format extension .${fmt}`
+      );
+    });
+
+    // Essential UI IDs and classes for local-first import and drag-and-drop
+    assert.ok(wsContent.includes('veBtnImportMedia'), 'Import button ID must be present');
+    assert.ok(wsContent.includes('veMediaDropZone'), 'Drop zone ID must be present');
+    assert.ok(wsContent.includes('veMediaFileInput'), 'File input ID must be present');
+    assert.ok(wsContent.includes('veImportProgressBox'), 'Import progress box ID must be present');
+    assert.ok(wsContent.includes('veStorageIndicator'), 'Storage indicator must be present');
+    assert.ok(wsContent.includes('removeMediaAsset'), 'Asset removal action must be present');
+    assert.ok(wsContent.includes('data-media-id'), 'Media cards must support data-media-id');
+    assert.ok(wsContent.includes('ve-lane-drag-over'), 'Timeline tracks must support dragover highlighting');
+  });
+
 });
+

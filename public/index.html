@@ -1915,58 +1915,7 @@
         </div>
 
         <!-- Video Tool 3: Timeline Video Editor -->
-        <div class="studio-tool-workspace hidden surface-card" data-category="video" data-tool="editor" id="tool_video_editor">
-          <div class="studio-workspace-header">
-            <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('video')">← Back to Video Studio</button>
-            <span class="studio-tag studio-tag-blue">TIMELINE VIDEO EDITOR</span>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div class="lg:col-span-2 space-y-3">
-              <div class="relative aspect-video bg-black rounded-xl overflow-hidden border border-white/10 shadow-2xl">
-                <video id="editorPreviewVideo" controls class="w-full h-full object-contain"></video>
-                <div id="editorTextOverlay" class="absolute inset-0 pointer-events-none flex items-center justify-center p-4"></div>
-              </div>
-
-              <!-- Multi-track Timeline -->
-              <div class="timeline-container">
-                <div class="flex items-center justify-between mb-2">
-                  <span class="text-xs font-bold text-white/60">TRACKS TIMELINE</span>
-                  <div class="flex gap-2">
-                    <button type="button" class="action-btn action-btn-secondary !p-1 text-xs" id="editorBtnSplit">Cut / Split</button>
-                    <button type="button" class="action-btn action-btn-secondary !p-1 text-xs" id="editorBtnAddText">+ Text</button>
-                  </div>
-                </div>
-                <div class="timeline-track relative">
-                  <span class="timeline-track-label">VIDEO</span>
-                  <div class="timeline-clip" id="editorVideoClip" style="left: 0%; width: 100%;">Video Clip</div>
-                </div>
-                <div class="timeline-track relative">
-                  <span class="timeline-track-label">AUDIO</span>
-                  <div class="timeline-clip !bg-cyan-500/30 !border-cyan-400" id="editorAudioClip" style="left: 0%; width: 100%;">Audio Track</div>
-                </div>
-                <div class="timeline-track relative">
-                  <span class="timeline-track-label">TEXT</span>
-                  <div class="timeline-clip !bg-pink-500/30 !border-pink-400" id="editorTextClip" style="left: 10%; width: 50%;">Title Overlay</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Controls Panel -->
-            <div class="space-y-3 p-3 rounded-xl bg-white/5 border border-white/10">
-              <h4 class="font-bold text-white text-sm">Editor Controls</h4>
-              <div>
-                <label class="text-xs text-white/50 block">Load Main Video</label>
-                <input type="file" id="editorFileInput" accept="video/*" class="w-full text-xs text-white/70 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-white/10 file:text-white" />
-              </div>
-              <div>
-                <label class="text-xs text-white/50 block">Overlay Text</label>
-                <input type="text" id="editorTextInput" class="url-input !py-1 text-xs" placeholder="Headline text..." />
-              </div>
-              <button type="button" class="action-btn action-btn-primary w-full mt-2" id="editorBtnExport">Export Edited Video</button>
-            </div>
-          </div>
-        </div>
+        <div class="studio-tool-workspace hidden" data-category="video" data-tool="editor" id="tool_video_editor"></div>
       </section>
 
       <!-- ==========================================

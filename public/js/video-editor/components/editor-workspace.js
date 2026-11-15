@@ -63,10 +63,12 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     setupTextLibrary();
     setupTransitionsLibrary();
     setupFiltersLibrary();
+    setupStorageTab();
     setupPreviewTransport();
     setupInspector();
     setupTimeline();
     setupExportModal();
+    updateStorageIndicator();
 
     // 6. Timeline and Playback synchronization
     timeline.on('change', onProjectChanged);
@@ -165,6 +167,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
             <span class="ve-badge">MDY VIDEO PRO</span>
             <input type="text" id="veProjectNameInput" class="ve-project-name" value="MDY Project" title="Click to rename project" />
             <span id="veAutosaveIndicator" class="text-xs text-white/40 ml-2">✓ Saved</span>
+            <span id="veStorageIndicator" class="text-xs text-white/40 ml-2" title="Local browser storage">💾 0 MB</span>
           </div>
 
           <div class="ve-center-actions">
@@ -216,17 +219,36 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
               <button type="button" class="ve-tab-btn" data-tab="filters">
                 <span>🎨</span><span>Filters</span>
               </button>
+              <button type="button" class="ve-tab-btn" data-tab="storage">
+                <span>⚙️</span><span>Storage</span>
+              </button>
             </nav>
 
             <div class="ve-sidebar-content">
               <!-- Media Tab -->
               <div id="veTabPane_media" class="ve-tab-pane">
+                <button type="button" class="action-btn action-btn-primary w-full mb-2 flex items-center justify-center gap-2 py-2.5 text-xs font-bold" id="veBtnImportMedia">
+                  <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                  <span>Import Media Files</span>
+                </button>
                 <div class="ve-upload-zone" id="veMediaDropZone">
-                  <input type="file" id="veMediaFileInput" multiple accept="video/*,audio/*,image/*" class="hidden" />
                   <div class="text-2xl mb-1">📤</div>
-                  <div class="font-bold text-xs text-white">Import Media Files</div>
-                  <div class="text-[10px] text-white/50">MP4, MOV, WebM, MP3, WAV, JPG, PNG</div>
+                  <div class="font-bold text-xs text-white">Drag & Drop Media</div>
+                  <div class="text-[10px] text-white/50">MP4, MOV, WebM, MP3, WAV, AAC, M4A, JPG, PNG, WebP</div>
                 </div>
+                <input type="file" id="veMediaFileInput" multiple accept="video/*,audio/*,image/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.mp3,.wav,.aac,.m4a,.ogg,.flac,.jpg,.jpeg,.png,.webp,.gif" class="hidden" />
+
+                <!-- Import Progress Box -->
+                <div id="veImportProgressBox" class="hidden my-2 p-2.5 rounded-xl bg-white/5 border border-white/10">
+                  <div class="flex justify-between text-[11px] text-white/80 mb-1">
+                    <span id="veImportProgressStatus" class="truncate">Importing...</span>
+                    <span id="veImportProgressPct" class="font-bold">0%</span>
+                  </div>
+                  <div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div id="veImportProgressBar" class="h-full bg-gradient-to-r from-orange-500 to-pink-500 transition-all duration-150" style="width: 0%"></div>
+                  </div>
+                </div>
+
                 <div class="ve-media-grid" id="veMediaLibraryGrid"></div>
               </div>
 
@@ -261,6 +283,27 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
               <div id="veTabPane_filters" class="ve-tab-pane hidden">
                 <div class="text-[11px] text-white/60 mb-2">Select a video or image clip to apply color grade preset:</div>
                 <div class="ve-preset-grid" id="veFiltersGrid"></div>
+              </div>
+
+              <!-- Storage Tab -->
+              <div id="veTabPane_storage" class="ve-tab-pane hidden">
+                <div class="text-xs font-bold text-white mb-1">Local-First Storage</div>
+                <p class="text-[11px] text-white/60 mb-3">Your media stays strictly on this device. No uploads to servers or cloud APIs.</p>
+                <div class="p-3 rounded-lg bg-white/5 border border-white/10 mb-3 space-y-1.5 text-xs">
+                  <div class="flex justify-between text-white/80">
+                    <span>Estimated Storage:</span>
+                    <span id="veStorageUsageText" class="font-bold">Calculating...</span>
+                  </div>
+                  <div class="flex justify-between text-white/80">
+                    <span>Project Assets:</span>
+                    <span id="veStorageMediaCount" class="font-bold">0 files</span>
+                  </div>
+                </div>
+                <div class="space-y-2">
+                  <button type="button" class="action-btn action-btn-secondary w-full text-xs justify-center" id="veBtnExportProjectJson">💾 Backup Project (.mdyproj)</button>
+                  <button type="button" class="action-btn action-btn-secondary w-full text-xs justify-center text-rose-300 border-rose-500/30" id="veBtnClearStorageMedia">🗑 Clear Cached Media</button>
+                  <button type="button" class="action-btn action-btn-secondary w-full text-xs justify-center text-rose-300 border-rose-500/30" id="veBtnResetProject">🔄 Reset / New Project</button>
+                </div>
               </div>
             </div>
           </aside>
@@ -537,89 +580,237 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     });
   }
 
+  function detectMediaType(file) {
+    if (!file) return null;
+    const name = (file.name || '').toLowerCase();
+    const type = (file.type || '').toLowerCase();
+
+    if (type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|avi|3gp|flv)$/i.test(name)) {
+      return 'video';
+    }
+    if (type.startsWith('audio/') || /\.(mp3|wav|aac|m4a|ogg|flac|m4r|wma)$/i.test(name)) {
+      return 'audio';
+    }
+    if (type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|svg|bmp|avif)$/i.test(name)) {
+      return 'image';
+    }
+    return null;
+  }
+
+  function formatFileSize(bytes) {
+    if (!bytes || bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+    return `${(bytes / Math.pow(1024, idx)).toFixed(1)} ${units[idx]}`;
+  }
+
+  function generateFallbackThumbnail(type, name) {
+    const isVid = type === 'video';
+    const isAud = type === 'audio';
+    const color = isVid ? '#ff7248' : isAud ? '#06b6d4' : '#ff6b9d';
+    const icon = isVid ? '🎬' : isAud ? '🎵' : '🖼️';
+    const label = (name || type).slice(0, 18);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90" viewBox="0 0 160 90">
+      <defs>
+        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#2d0d1a" />
+          <stop offset="100%" stop-color="#140b10" />
+        </linearGradient>
+      </defs>
+      <rect width="160" height="90" fill="url(#g)" />
+      <circle cx="80" cy="38" r="20" fill="${color}" opacity="0.25" />
+      <text x="80" y="44" font-family="sans-serif" font-size="18" text-anchor="middle" fill="#ffffff">${icon}</text>
+      <text x="80" y="72" font-family="sans-serif" font-size="9" text-anchor="middle" fill="rgba(255,255,255,0.7)">${label}</text>
+    </svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
   function setupMediaLibrary() {
     const dropZone = document.getElementById('veMediaDropZone');
     const fileInput = document.getElementById('veMediaFileInput');
+    const importBtn = document.getElementById('veBtnImportMedia');
 
-    if (dropZone && fileInput) {
-      dropZone.addEventListener('click', () => fileInput.click());
-      dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('border-blue-500'); });
-      dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-blue-500'));
-      dropZone.addEventListener('drop', (e) => {
-        e.preventDefault();
-        dropZone.classList.remove('border-blue-500');
-        if (e.dataTransfer.files) {
-          handleIncomingFiles(e.dataTransfer.files);
-        }
-      });
+    if (fileInput) {
+      if (importBtn) {
+        importBtn.addEventListener('click', () => fileInput.click());
+      }
+      if (dropZone) {
+        dropZone.addEventListener('click', (e) => {
+          if (e.target !== fileInput) fileInput.click();
+        });
+        dropZone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+          dropZone.classList.add('ve-drop-over');
+        });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('ve-drop-over'));
+        dropZone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('ve-drop-over');
+          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            handleIncomingFiles(e.dataTransfer.files);
+          }
+        });
+      }
 
+      fileInput.addEventListener('click', (e) => e.stopPropagation());
       fileInput.addEventListener('change', () => {
-        if (fileInput.files) {
-          handleIncomingFiles(fileInput.files);
+        if (fileInput.files && fileInput.files.length > 0) {
+          const files = Array.from(fileInput.files);
+          fileInput.value = ''; // Reset so the same file can be selected again
+          handleIncomingFiles(files);
         }
       });
     }
+
     renderMediaLibraryGrid();
   }
 
   async function handleIncomingFiles(fileList) {
-    for (const file of fileList) {
-      await importMediaFile(file);
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    const progressBox = document.getElementById('veImportProgressBox');
+    const progressStatus = document.getElementById('veImportProgressStatus');
+    const progressBar = document.getElementById('veImportProgressBar');
+    const progressPct = document.getElementById('veImportProgressPct');
+
+    if (progressBox) progressBox.classList.remove('hidden');
+
+    let successCount = 0;
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const pct = Math.round((i / files.length) * 100);
+      if (progressStatus) progressStatus.textContent = `Importing (${i + 1}/${files.length}): ${file.name}`;
+      if (progressBar) progressBar.style.width = `${pct}%`;
+      if (progressPct) progressPct.textContent = `${pct}%`;
+
+      const result = await importMediaFile(file);
+      if (result) successCount++;
+      await new Promise(r => setTimeout(r, 25));
     }
+
+    if (progressBar) progressBar.style.width = '100%';
+    if (progressPct) progressPct.textContent = '100%';
+    if (progressStatus) progressStatus.textContent = `Imported ${successCount} of ${files.length} files`;
+
+    setTimeout(() => {
+      if (progressBox) progressBox.classList.add('hidden');
+    }, 1200);
+
+    updateStorageIndicator();
   }
 
   async function importMediaFile(file) {
-    const isVideo = file.type.startsWith('video');
-    const isAudio = file.type.startsWith('audio');
-    const isImage = file.type.startsWith('image');
-    if (!isVideo && !isAudio && !isImage) return;
+    const mediaType = detectMediaType(file);
+    if (!mediaType) {
+      if (window.MDY_STUDIO && typeof window.MDY_STUDIO.showToast === 'function') {
+        window.MDY_STUDIO.showToast(`Format file tidak didukung: ${file.name}`, 'error');
+      }
+      return null;
+    }
 
     const mediaId = tc.generateId('med');
     const url = URL.createObjectURL(file);
 
-    // Save Blob in IndexedDB
-    await storage.saveMediaBlob(mediaId, file);
+    // Save Blob in IndexedDB (local-first storage)
+    try {
+      await storage.saveMediaBlob(mediaId, file);
+    } catch (err) {
+      console.warn('Storage saveMediaBlob notice:', err);
+    }
 
     let duration = 5;
+    let width = 0;
+    let height = 0;
     let thumbUrl = '';
 
-    if (isVideo) {
+    if (mediaType === 'video') {
       const v = document.createElement('video');
       v.src = url;
       v.muted = true;
-      v.preload = 'metadata';
+      v.playsInline = true;
+      v.preload = 'auto';
+
       await new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (!done) {
+            done = true;
+            clearTimeout(safetyTimer);
+            resolve();
+          }
+        };
+        const safetyTimer = setTimeout(finish, 3200);
+
         v.onloadedmetadata = () => {
-          duration = v.duration || 5;
-          v.currentTime = Math.min(1, duration / 2);
+          duration = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 5;
+          width = v.videoWidth || 1280;
+          height = v.videoHeight || 720;
+          try {
+            v.currentTime = Math.min(0.5, Math.max(0.05, duration / 4));
+          } catch (_) {
+            finish();
+          }
         };
+
         v.onseeked = () => {
-          const c = document.createElement('canvas');
-          c.width = 160;
-          c.height = 90;
-          c.getContext('2d').drawImage(v, 0, 0, 160, 90);
-          thumbUrl = c.toDataURL('image/jpeg', 0.6);
-          resolve();
+          try {
+            const c = document.createElement('canvas');
+            c.width = 160;
+            c.height = 90;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(v, 0, 0, 160, 90);
+            thumbUrl = c.toDataURL('image/jpeg', 0.65);
+          } catch (_) {}
+          finish();
         };
-        v.onerror = resolve;
+
+        v.onerror = finish;
       });
+
+      if (!thumbUrl) {
+        thumbUrl = generateFallbackThumbnail('video', file.name);
+      }
       playback.registerMediaElement(mediaId, v);
-    } else if (isImage) {
-      thumbUrl = url;
+    } else if (mediaType === 'image') {
       const img = new Image();
       img.src = url;
+      await new Promise((resolve) => {
+        img.onload = () => {
+          width = img.naturalWidth || 800;
+          height = img.naturalHeight || 600;
+          duration = 5;
+          thumbUrl = url;
+          resolve();
+        };
+        img.onerror = () => {
+          thumbUrl = generateFallbackThumbnail('image', file.name);
+          resolve();
+        };
+        setTimeout(resolve, 1500);
+      });
       playback.registerMediaElement(mediaId, img);
-    } else if (isAudio) {
-      const buf = await file.arrayBuffer();
-      const decoded = await audio.decodeAudioData(mediaId, buf);
-      if (decoded) duration = decoded.duration;
+    } else if (mediaType === 'audio') {
+      try {
+        const buf = await file.arrayBuffer();
+        const decoded = await audio.decodeAudioData(mediaId, buf);
+        if (decoded) {
+          duration = decoded.duration || 10;
+        }
+      } catch (_) {
+        duration = 10;
+      }
+      thumbUrl = generateFallbackThumbnail('audio', file.name);
     }
 
     const item = {
       id: mediaId,
       name: file.name,
-      type: isVideo ? 'video' : isAudio ? 'audio' : 'image',
-      duration,
+      type: mediaType,
+      duration: Math.max(0.5, duration),
+      width,
+      height,
       size: file.size,
       url,
       thumbUrl,
@@ -627,12 +818,14 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     const project = timeline.getProject();
     if (project) {
+      if (!Array.isArray(project.mediaLibrary)) project.mediaLibrary = [];
       project.mediaLibrary.push(item);
       renderMediaLibraryGrid();
       scheduleAutosave();
 
-      // Auto-add first imported video to main timeline track V1
-      if (isVideo && project.tracks[1].clips.length === 0) {
+      // Auto-add first imported video to main timeline track V1 if empty
+      const mainTrack = project.tracks.find(t => t.id === 'track_v1');
+      if (mediaType === 'video' && mainTrack && mainTrack.clips.length === 0) {
         timeline.addClipToTrack('track_v1', {
           mediaId: item.id,
           name: item.name,
@@ -644,6 +837,35 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         });
       }
     }
+
+    if (window.MDY_STUDIO && typeof window.MDY_STUDIO.showToast === 'function') {
+      window.MDY_STUDIO.showToast(`Imported ${file.name}`, 'success');
+    }
+    return item;
+  }
+
+  function removeMediaAsset(mediaId) {
+    const project = timeline.getProject();
+    if (!project || !project.mediaLibrary) return;
+
+    const idx = project.mediaLibrary.findIndex(m => m.id === mediaId);
+    if (idx === -1) return;
+
+    const item = project.mediaLibrary[idx];
+    if (item && item.url && item.url.startsWith('blob:')) {
+      try { URL.revokeObjectURL(item.url); } catch (_) {}
+    }
+
+    project.mediaLibrary.splice(idx, 1);
+    try { storage.deleteMediaBlob(mediaId); } catch (_) {}
+
+    renderMediaLibraryGrid();
+    scheduleAutosave();
+    updateStorageIndicator();
+
+    if (window.MDY_STUDIO && typeof window.MDY_STUDIO.showToast === 'function') {
+      window.MDY_STUDIO.showToast(`Removed ${item.name}`, 'info');
+    }
   }
 
   function renderMediaLibraryGrid() {
@@ -652,41 +874,143 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     grid.innerHTML = '';
 
     const project = timeline.getProject();
-    if (!project || !project.mediaLibrary) return;
+    if (!project || !project.mediaLibrary || project.mediaLibrary.length === 0) {
+      grid.innerHTML = `
+        <div class="ve-media-empty-state">
+          <span class="text-xs text-white/40">No media imported yet. Click "Import Media Files" or drag files above.</span>
+        </div>
+      `;
+      return;
+    }
 
     project.mediaLibrary.forEach((item) => {
       const card = document.createElement('div');
       card.className = 've-media-item';
+      card.setAttribute('draggable', 'true');
+      card.setAttribute('data-media-id', item.id);
+      card.dataset.mediaId = item.id;
 
-      const thumbImg = item.thumbUrl || '/assets/tiksavegram-logo.gif';
+      // Allow dragging from media library to timeline
+      card.addEventListener('dragstart', (e) => {
+        const payload = {
+          mediaId: item.id,
+          name: item.name,
+          type: item.type,
+          duration: item.duration,
+        };
+        e.dataTransfer.setData('application/json', JSON.stringify(payload));
+        e.dataTransfer.setData('text/plain', JSON.stringify(payload));
+        e.dataTransfer.effectAllowed = 'copy';
+        card.classList.add('opacity-50');
+      });
+
+      card.addEventListener('dragend', () => {
+        card.classList.remove('opacity-50');
+      });
+
+      const thumbImg = item.thumbUrl || generateFallbackThumbnail(item.type, item.name);
+      const metaText = item.type === 'image'
+        ? `${item.width ? `${item.width}x${item.height} • ` : ''}${formatFileSize(item.size)}`
+        : `${tc.secondsToDisplayTime(item.duration)} • ${formatFileSize(item.size)}`;
+
       card.innerHTML = `
-        <img src="${thumbImg}" class="ve-media-thumb" alt="${item.name}" />
+        <div class="ve-media-thumb-box">
+          <img src="${thumbImg}" class="ve-media-thumb" alt="${item.name}" loading="lazy" />
+          <span class="ve-media-badge badge-${item.type}">${item.type.toUpperCase()}</span>
+          <button type="button" class="ve-media-remove-btn" title="Remove from Media Library">✕</button>
+        </div>
         <div class="ve-media-info">
           <span class="ve-media-title" title="${item.name}">${item.name}</span>
-          <span class="ve-media-dur">${item.type.toUpperCase()} • ${tc.secondsToDisplayTime(item.duration)}</span>
+          <span class="ve-media-dur">${metaText}</span>
         </div>
         <button type="button" class="ve-media-add-btn" title="Add to Timeline">+</button>
       `;
 
+      // Remove asset button
+      const removeBtn = card.querySelector('.ve-media-remove-btn');
+      if (removeBtn) {
+        removeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeMediaAsset(item.id);
+        });
+      }
+
       // Add to timeline button
       const addBtn = card.querySelector('.ve-media-add-btn');
-      addBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const targetTrackId = item.type === 'audio' ? 'track_a1' : 'track_v1';
-        const playheadTime = playback.getCurrentTime();
-        timeline.addClipToTrack(targetTrackId, {
-          mediaId: item.id,
-          name: item.name,
-          type: item.type,
-          start: playheadTime,
-          duration: Math.min(item.duration, 10),
-          inPoint: 0,
-          outPoint: Math.min(item.duration, 10),
+      if (addBtn) {
+        addBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const targetTrackId = item.type === 'audio' ? 'track_a1' : 'track_v1';
+          const playheadTime = playback.getCurrentTime();
+          timeline.addClipToTrack(targetTrackId, {
+            mediaId: item.id,
+            name: item.name,
+            type: item.type,
+            start: playheadTime,
+            duration: Math.min(item.duration, 30),
+            inPoint: 0,
+            outPoint: Math.min(item.duration, 30),
+          });
         });
-      });
+      }
 
       grid.appendChild(card);
     });
+  }
+
+  async function updateStorageIndicator() {
+    const topInd = document.getElementById('veStorageIndicator');
+    const usageTxt = document.getElementById('veStorageUsageText');
+    const countTxt = document.getElementById('veStorageMediaCount');
+    if (!topInd && !usageTxt) return;
+
+    try {
+      const info = await storage.getStorageUsage();
+      const usageFormatted = formatFileSize(info.usage);
+      if (topInd) topInd.textContent = `💾 ${usageFormatted}`;
+      if (usageTxt) usageTxt.textContent = `${usageFormatted}${info.quota ? ` / ${formatFileSize(info.quota)}` : ''}`;
+      if (countTxt) countTxt.textContent = `${info.mediaCount} files`;
+    } catch (_) {}
+  }
+
+  function setupStorageTab() {
+    const exportBtn = document.getElementById('veBtnExportProjectJson');
+    const clearBtn = document.getElementById('veBtnClearStorageMedia');
+    const resetBtn = document.getElementById('veBtnResetProject');
+
+    if (exportBtn) {
+      exportBtn.addEventListener('click', () => {
+        const project = timeline.getProject();
+        if (project) {
+          storage.exportProjectJson(project);
+          window.MDY_STUDIO.showToast('Downloaded project backup (.mdyproj)', 'success');
+        }
+      });
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', async () => {
+        if (!confirm('Are you sure you want to clear cached media blobs from local storage? Original timeline clips will remain.')) return;
+        await storage.clearAllMediaBlobs();
+        await updateStorageIndicator();
+        window.MDY_STUDIO.showToast('Cleared cached local media storage', 'info');
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener('click', async () => {
+        if (!confirm('Start a new empty project? Current unsaved changes will be cleared.')) return;
+        const fresh = timeline.createDefaultProject('MDY Edit Pro', '16:9');
+        timeline.setProject(fresh);
+        playback.setProject(fresh);
+        renderTimelineUI();
+        renderMediaLibraryGrid();
+        updateInspectorUI(null);
+        await storage.saveProject(fresh);
+        await updateStorageIndicator();
+        window.MDY_STUDIO.showToast('New project created', 'success');
+      });
+    }
   }
 
   function setupAudioLibrary() {
@@ -1387,6 +1711,44 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       const lane = document.createElement('div');
       lane.className = 've-track-lane';
 
+      // Drag & drop media from library onto track lane
+      lane.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        lane.classList.add('ve-lane-drag-over');
+      });
+      lane.addEventListener('dragleave', () => {
+        lane.classList.remove('ve-lane-drag-over');
+      });
+      lane.addEventListener('drop', (e) => {
+        e.preventDefault();
+        lane.classList.remove('ve-lane-drag-over');
+        try {
+          const raw = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain');
+          if (!raw) return;
+          const data = JSON.parse(raw);
+          if (!data || !data.mediaId) return;
+
+          const scrollable = document.getElementById('veTracksScrollable');
+          const rect = scrollable.getBoundingClientRect();
+          const dropX = e.clientX - rect.left + scrollable.scrollLeft;
+          const dropTime = Math.max(0, dropX / pxPerSec);
+
+          timeline.addClipToTrack(track.id, {
+            mediaId: data.mediaId,
+            name: data.name,
+            type: data.type || (track.type === 'audio' ? 'audio' : 'video'),
+            start: dropTime,
+            duration: Math.min(data.duration || 5, 30),
+            inPoint: 0,
+            outPoint: Math.min(data.duration || 5, 30),
+          });
+          if (window.MDY_STUDIO && typeof window.MDY_STUDIO.showToast === 'function') {
+            window.MDY_STUDIO.showToast(`Placed ${data.name} on ${track.name}`, 'success');
+          }
+        } catch (_) {}
+      });
+
       track.clips.forEach((clip) => {
         const leftPx = clip.start * pxPerSec;
         const widthPx = Math.max(12, clip.duration * pxPerSec);
@@ -1593,9 +1955,16 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
             startBtn.disabled = false;
           }, 1000);
         } catch (err) {
-          window.MDY_STUDIO.showToast(`Export error: ${err.message}`, 'error');
-          if (stageLabel) stageLabel.textContent = `Error: ${err.message}`;
+          if (err.message && err.message.includes('cancelled')) {
+            window.MDY_STUDIO.showToast('Export cancelled by user', 'info');
+          } else {
+            window.MDY_STUDIO.showToast(`Export error: ${err.message}`, 'error');
+          }
+          if (stageLabel) stageLabel.textContent = `Status: ${err.message}`;
           startBtn.disabled = false;
+          setTimeout(() => {
+            if (progressBox) progressBox.classList.add('hidden');
+          }, 1500);
         }
       });
     }
