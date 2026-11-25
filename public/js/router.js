@@ -352,6 +352,18 @@
       category: 'history',
       title: 'Download History — MDY'
     },
+    '/ai-clip-studio': {
+      view: 'ai-clip-studio',
+      category: 'ai-clip-studio',
+      title: 'AI Clip Studio — MDY.web.id',
+      description: 'AI-powered short-form video clipping, Auto Hook, Auto Clip, Auto Subtitle, smart 9:16 reframing, and multi-track editor.'
+    },
+    '/settings/ai': {
+      view: 'ai-settings',
+      category: 'ai-settings',
+      title: 'AI Provider Settings (BYOK) — MDY.web.id',
+      description: 'Configure your own Google Gemini, OpenAI, Anthropic Claude, DeepSeek, or Custom OpenAI-compatible API keys.'
+    },
     '/settings': {
       view: 'settings',
       category: 'settings',
@@ -484,7 +496,10 @@
       let route = ROUTES[cleanPath];
       if (!route) {
         // Fallback checks
-        if (cleanPath.startsWith('/video')) route = ROUTES['/video'];
+        if (cleanPath.startsWith('/ai-clip-studio')) route = ROUTES['/ai-clip-studio'];
+        else if (cleanPath.startsWith('/settings/ai')) route = ROUTES['/settings/ai'];
+        else if (cleanPath.startsWith('/settings')) route = ROUTES['/settings'];
+        else if (cleanPath.startsWith('/video')) route = ROUTES['/video'];
         else if (cleanPath.startsWith('/audio')) route = ROUTES['/audio'];
         else if (cleanPath.startsWith('/image')) route = ROUTES['/image'];
         else if (cleanPath.startsWith('/media-tools')) route = ROUTES['/media-tools'];
@@ -576,11 +591,17 @@
         let isActive = false;
         if (p === path) {
           isActive = true;
-        } else if (category === 'downloader' && (p === '/downloader' || p === '/' || v === 'home' || v === 'downloader')) {
+        } else if (path === '/' && p === '/') {
+          isActive = true;
+        } else if (path === '/downloader' && p === '/downloader') {
           isActive = true;
         } else if (category === 'fetch' && (p === '/fetch-media' || v === 'fetch')) {
           isActive = true;
-        } else if (c && c === category) {
+        } else if (category === 'ai-clip-studio' && (p === '/ai-clip-studio' || v === 'ai-clip-studio')) {
+          isActive = true;
+        } else if (category === 'ai-settings' && (p === '/settings/ai' || v === 'ai-settings')) {
+          isActive = true;
+        } else if (c && c === category && category !== 'downloader') {
           isActive = true;
         }
 
@@ -599,6 +620,8 @@
         let isTarget = false;
         if (view === 'home' && sec.id === 'viewHome') isTarget = true;
         else if (view === 'fetch' && sec.id === 'viewFetch') isTarget = true;
+        else if (view === 'ai-clip-studio' && sec.id === 'viewAiClipStudio') isTarget = true;
+        else if (view === 'ai-settings' && sec.id === 'viewAiSettings') isTarget = true;
         else if (view === 'downloader' && (sec.id === 'viewDownloader' || sec.id === 'viewHome')) isTarget = true;
         else if (view === 'history' && sec.id === 'viewHistory') isTarget = true;
         else if (view === 'settings' && sec.id === 'viewSettings') isTarget = true;
@@ -623,7 +646,16 @@
         }
       }
 
-      // 5. Special View Initializers
+      // 5. Special View Initializers & Cleanup
+      if (view !== 'ai-clip-studio' && window.MDY_AI_CLIP_STUDIO && typeof window.MDY_AI_CLIP_STUDIO.suspend === 'function') {
+        window.MDY_AI_CLIP_STUDIO.suspend();
+      }
+      if (view === 'ai-clip-studio' && window.MDY_AI_CLIP_STUDIO) {
+        window.MDY_AI_CLIP_STUDIO.init();
+      }
+      if (view === 'ai-settings' && window.MDY_AI_SETTINGS_UI) {
+        window.MDY_AI_SETTINGS_UI.init();
+      }
       if (view === 'workspace' && window.MDY_WORKSPACE) {
         window.MDY_WORKSPACE.refresh();
       }

@@ -51,6 +51,7 @@ const { sharedStreamRegistry, getExtractorForUrl } = require('./extractors');
 const { Readable } = require('node:stream');
 const studioHandlers = require('./media-studio/api-handlers');
 const editorGateway = require('./video_editor_gateway');
+const aiClipHandlers = require('./ai-clip-studio/api-handlers');
 const terapikpakProvider = require('./providers/terapikpakProvider');
 
 const PUBLIC_DIR = path.join(config.rootDir, 'public');
@@ -2388,6 +2389,57 @@ function createAppServer(options = {}) {
       if (pathname === '/api/v1/editor/ftp') {
         if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
         return await editorGateway.handleFtpGateway(req, res, readJsonBody, sendJson);
+      }
+
+      // ==========================================
+      // MDY AI Clip Studio — BYOK AI & Clip Render API
+      // ==========================================
+      if (pathname === '/api/v1/ai/providers') {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        return aiClipHandlers.handleListProviders(req, res, sendJson);
+      }
+
+      if (pathname === '/api/v1/ai/test') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await aiClipHandlers.handleAiTest(req, res, clientHash, readJsonBody, sendJson);
+      }
+
+      if (pathname === '/api/v1/ai/complete') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await aiClipHandlers.handleAiComplete(req, res, clientHash, readJsonBody, sendJson);
+      }
+
+      if (pathname === '/api/v1/ai/transcribe') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await aiClipHandlers.handleAiTranscribe(req, res, clientHash, sendJson);
+      }
+
+      if (pathname === '/api/v1/clips/render') {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return await aiClipHandlers.handleStartClipRender(req, res, clientHash, sendJson);
+      }
+
+      if (pathname === '/api/v1/clips/renders') {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        return aiClipHandlers.handleListClipRenders(req, res, clientHash, sendJson);
+      }
+
+      const clipRenderDlMatch = pathname.match(/^\/api\/v1\/clips\/render\/([^/]+)\/download$/);
+      if (clipRenderDlMatch) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') throw new AppError('METHOD_NOT_ALLOWED');
+        return aiClipHandlers.handleDownloadClipRender(req, res, decodeURIComponent(clipRenderDlMatch[1]));
+      }
+
+      const clipRenderCancelMatch = pathname.match(/^\/api\/v1\/clips\/render\/([^/]+)\/cancel$/);
+      if (clipRenderCancelMatch) {
+        if (req.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED');
+        return aiClipHandlers.handleCancelClipRender(req, res, decodeURIComponent(clipRenderCancelMatch[1]), sendJson);
+      }
+
+      const clipRenderGetMatch = pathname.match(/^\/api\/v1\/clips\/render\/([^/]+)$/);
+      if (clipRenderGetMatch) {
+        if (req.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED');
+        return aiClipHandlers.handleGetClipRender(req, res, decodeURIComponent(clipRenderGetMatch[1]), sendJson);
       }
 
       if (pathname.startsWith('/api/')) {

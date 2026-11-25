@@ -12417,6 +12417,171 @@ export default {
         }, 501);
       }
 
+      // ==========================================
+      // MDY AI Clip Studio — Stateless BYOK AI Edge Proxy
+      // ==========================================
+      if (pathname === '/api/v1/ai/providers' && method === 'GET') {
+        return jsonResponse({
+          ok: true,
+          byokNotice: 'Bring Your Own API Key (BYOK): you connect and pay your own AI provider account directly. MDY never charges for AI usage and never stores your API keys on our servers.',
+          providers: [
+            { id: 'gemini', name: 'Google Gemini', defaultModel: 'gemini-2.5-flash', models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'], capabilities: { text: true, json: true, audioTranscription: true, videoUnderstanding: true, wordTimestamps: false } },
+            { id: 'openai', name: 'OpenAI', defaultModel: 'gpt-4o-mini', models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'whisper-1'], capabilities: { text: true, json: true, audioTranscription: true, videoUnderstanding: false, wordTimestamps: true } },
+            { id: 'anthropic', name: 'Anthropic Claude', defaultModel: 'claude-sonnet-4-20250514', models: ['claude-sonnet-4-20250514', 'claude-3-5-sonnet-latest', 'claude-3-5-haiku-latest'], capabilities: { text: true, json: true, audioTranscription: false, videoUnderstanding: false, wordTimestamps: false } },
+            { id: 'deepseek', name: 'DeepSeek', defaultModel: 'deepseek-chat', models: ['deepseek-chat', 'deepseek-reasoner'], capabilities: { text: true, json: true, audioTranscription: false, videoUnderstanding: false, wordTimestamps: false } },
+            { id: 'custom', name: 'Custom OpenAI-Compatible', defaultModel: 'gpt-4o-mini', models: [], capabilities: { text: true, json: true, audioTranscription: true, videoUnderstanding: false, wordTimestamps: true } },
+          ],
+        });
+      }
+
+      if ((pathname === '/api/v1/ai/test' || pathname === '/api/v1/ai/complete') && method === 'POST') {
+        const apiKey = String(request.headers.get('x-ai-api-key') || '').trim();
+        if (!apiKey) return jsonResponse({ ok: false, error: 'Missing X-AI-Api-Key header.' }, 400);
+        const body = await request.json().catch(() => ({}));
+        const provider = String(body.provider || 'openai').toLowerCase().trim();
+        const isTest = pathname === '/api/v1/ai/test';
+        const redactKey = (msg) => String(msg || '').split(apiKey).join('[REDACTED_KEY]').replace(/sk-[A-Za-z0-9_-]{10,}/g, '[REDACTED_KEY]');
+        const validateCustomBase = (rawUrl) => {
+          const parsed = new URL(String(rawUrl || '').trim());
+          if (parsed.protocol !== 'https:') throw new Error('Custom API endpoints must use HTTPS.');
+          if (parsed.username || parsed.password) throw new Error('Credentials in URL are not allowed.');
+          const h = parsed.hostname.toLowerCase();
+          if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|::1|fc|fd|fe80)/.test(h)) {
+            throw new Error('Blocked internal or private endpoint (SSRF protection).');
+          }
+          return parsed.toString().replace(/\/+$/, '');
+        };
+        try {
+          const startedAt = Date.now();
+          const sysPrompt = isTest ? 'Respond with JSON {"status":"ok"} only.' : String(body.systemPrompt || '');
+          const usrPrompt = isTest ? 'Connection check.' : String(body.userPrompt || '');
+          const maxTokens = isTest ? 32 : Math.min(8192, Math.max(128, Number(body.maxTokens) || 2048));
+          const temp = isTest ? 0 : (Number(body.temperature) || 0.4);
+          let text = '';
+          let usage = null;
+          let targetModel = String(body.model || '').trim();
+
+          if (provider === 'gemini') {
+            targetModel = targetModel || 'gemini-2.5-flash';
+            const gBody = { contents: [{ role: 'user', parts: [{ text: usrPrompt }] }], generationConfig: { temperature: temp, maxOutputTokens: maxTokens } };
+            if (sysPrompt) gBody.systemInstruction = { parts: [{ text: sysPrompt }] };
+            if (body.jsonMode !== false) gBody.generationConfig.responseMimeType = 'application/json';
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+              body: JSON.stringify(gBody),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d?.error?.message || `Gemini HTTP ${r.status}`);
+            text = (d?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+            if (d?.usageMetadata) usage = { promptTokens: d.usageMetadata.promptTokenCount || 0, completionTokens: d.usageMetadata.candidatesTokenCount || 0, totalTokens: d.usageMetadata.totalTokenCount || 0 };
+          } else if (provider === 'anthropic') {
+            targetModel = targetModel || 'claude-sonnet-4-20250514';
+            const aBody = { model: targetModel, max_tokens: maxTokens, temperature: temp, messages: [{ role: 'user', content: usrPrompt }] };
+            if (sysPrompt) aBody.system = sysPrompt;
+            const r = await fetch('https://api.anthropic.com/v1/messages', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+              body: JSON.stringify(aBody),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d?.error?.message || `Anthropic HTTP ${r.status}`);
+            text = (d?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('').trim();
+            if (d?.usage) usage = { promptTokens: d.usage.input_tokens || 0, completionTokens: d.usage.output_tokens || 0, totalTokens: (d.usage.input_tokens || 0) + (d.usage.output_tokens || 0) };
+          } else {
+            const base = provider === 'deepseek' ? 'https://api.deepseek.com/v1' : provider === 'custom' ? validateCustomBase(body.baseUrl) : 'https://api.openai.com/v1';
+            targetModel = targetModel || (provider === 'deepseek' ? 'deepseek-chat' : 'gpt-4o-mini');
+            const msgs = [];
+            if (sysPrompt) msgs.push({ role: 'system', content: sysPrompt });
+            msgs.push({ role: 'user', content: usrPrompt });
+            const oBody = { model: targetModel, messages: msgs, temperature: temp, max_tokens: maxTokens };
+            if (body.jsonMode !== false && provider !== 'custom') oBody.response_format = { type: 'json_object' };
+            const r = await fetch(`${base}/chat/completions`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+              body: JSON.stringify(oBody),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d?.error?.message || `Provider HTTP ${r.status}`);
+            text = String(d?.choices?.[0]?.message?.content || '').trim();
+            if (d?.usage) usage = { promptTokens: d.usage.prompt_tokens || 0, completionTokens: d.usage.completion_tokens || 0, totalTokens: d.usage.total_tokens || 0 };
+          }
+
+          let parsedJson = null;
+          if (body.jsonMode !== false) {
+            try { parsedJson = JSON.parse(text); } catch (_) {
+              const f = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+              if (f && f[1]) { try { parsedJson = JSON.parse(f[1].trim()); } catch (_) {} }
+            }
+          }
+          const latencyMs = Date.now() - startedAt;
+          return jsonResponse({
+            ok: true,
+            provider,
+            model: targetModel,
+            text,
+            parsedJson,
+            usage,
+            latencyMs,
+            message: isTest ? `Connected to ${provider} (${targetModel}) in ${latencyMs}ms.` : undefined,
+          });
+        } catch (err) {
+          return jsonResponse({ ok: false, error: redactKey(err.message || 'AI request failed') }, 400);
+        }
+      }
+
+      if (pathname === '/api/v1/ai/transcribe' && method === 'POST') {
+        const apiKey = String(request.headers.get('x-ai-api-key') || '').trim();
+        if (!apiKey) return jsonResponse({ ok: false, error: 'Missing X-AI-Api-Key header.' }, 400);
+        const provider = String(request.headers.get('x-ai-provider') || 'openai').toLowerCase().trim();
+        const model = String(request.headers.get('x-ai-model') || (provider === 'gemini' ? 'gemini-2.5-flash' : 'whisper-1')).trim();
+        const language = String(request.headers.get('x-ai-language') || '').trim();
+        const mimeType = String(request.headers.get('content-type') || 'audio/mp4').split(';')[0].trim();
+        const filename = String(request.headers.get('x-file-name') || 'audio.m4a').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const redactKey = (msg) => String(msg || '').split(apiKey).join('[REDACTED_KEY]');
+        try {
+          const buf = await request.arrayBuffer();
+          if (!buf || buf.byteLength === 0) throw new Error('Audio payload is empty.');
+          if (buf.byteLength > 24 * 1024 * 1024) throw new Error('Audio payload exceeds 24 MB limit.');
+          if (provider === 'openai' || provider === 'custom') {
+            let base = 'https://api.openai.com/v1';
+            if (provider === 'custom') {
+              const rawBase = String(request.headers.get('x-ai-base-url') || '').trim();
+              const parsed = new URL(rawBase);
+              if (parsed.protocol !== 'https:') throw new Error('Custom endpoint must use HTTPS.');
+              base = parsed.toString().replace(/\/+$/, '');
+            }
+            const form = new FormData();
+            form.append('file', new Blob([buf], { type: mimeType }), filename);
+            form.append('model', model);
+            form.append('response_format', 'verbose_json');
+            form.append('timestamp_granularities[]', 'segment');
+            form.append('timestamp_granularities[]', 'word');
+            if (language) form.append('language', language);
+            const r = await fetch(`${base}/audio/transcriptions`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${apiKey}` },
+              body: form,
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d?.error?.message || `Transcription HTTP ${r.status}`);
+            const words = Array.isArray(d.words) ? d.words.map((w) => ({ word: String(w.word || '').trim(), start: Number(w.start) || 0, end: Number(w.end) || 0 })) : [];
+            const segments = (Array.isArray(d.segments) ? d.segments : []).map((s, idx) => ({
+              id: `seg_${idx + 1}`,
+              start: Math.max(0, Number(s.start) || 0),
+              end: Math.max(0.1, Number(s.end) || 0),
+              speaker: 'Speaker 1',
+              text: String(s.text || '').trim(),
+              words: words.filter((w) => w.start >= (Number(s.start) || 0) - 0.08 && w.end <= (Number(s.end) || 0) + 0.08),
+            }));
+            return jsonResponse({ ok: true, provider, model, language: d.language || language || 'auto', text: d.text || '', segments, words });
+          }
+          return jsonResponse({ ok: false, error: 'Use OpenAI Whisper or Custom Whisper-compatible provider on Edge Worker, or upload on Node.js server for Gemini audio.' }, 400);
+        } catch (err) {
+          return jsonResponse({ ok: false, error: redactKey(err.message || 'Transcription failed') }, 400);
+        }
+      }
+
         return errorResponse(404, 'NOT_FOUND', 'Not found', 'Endpoint not found.');
       }
 

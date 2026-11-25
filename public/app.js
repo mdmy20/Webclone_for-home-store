@@ -16,7 +16,7 @@
     preferredFormat: 'mp4',
     autoDownload: false,
     language: 'en',
-    theme: 'dark',
+    theme: 'light',
   };
 
   const I18N = {
@@ -293,10 +293,10 @@
   }
 
   function applySettingsToDocument() {
-    if (state.settings.theme !== 'light') state.settings.theme = 'dark';
+    if (state.settings.theme !== 'dark') state.settings.theme = 'light';
     document.documentElement.setAttribute('data-theme', state.settings.theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', state.settings.theme === 'light' ? '#fcf8f5' : '#140b10');
+    if (metaTheme) metaTheme.setAttribute('content', state.settings.theme === 'light' ? '#F7F5F0' : '#17181D');
     const dict = I18N[state.settings.language] || I18N.en;
     els.heroHeadline.textContent = dict.heroHeadline;
     els.heroSubheadline.textContent = dict.heroSubheadline;
