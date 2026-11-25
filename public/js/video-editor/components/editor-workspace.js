@@ -52,6 +52,10 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   let isTrackingCancelRequested = false;
   let isStabCancelRequested = false;
   let sourceState = { mediaId: null, inPoint: 0, outPoint: 5, duration: 5 };
+  let sourceLoadSeq = 0;
+  let activeDraggedMedia = null;
+  let selectedMediaId = null;
+  let suppressMediaClickUntil = 0;
   let refMatchState = { refName: '', refStats: null, targetStats: null, generated: null, intensity: 100 };
   let activeFileHandle = null;
   let autosaveTimer = null;
@@ -232,9 +236,90 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     syncColorDeckFromClip(timeline.getSelectedClip());
   }
 
+  function isSourceMonitorPlayable() {
+    const vid = document.getElementById('veSourceVideo');
+    return Boolean(vid && !vid.classList.contains('hidden') && (vid.currentSrc || vid.getAttribute('src')));
+  }
+
+  function pauseSourceMonitorVideo() {
+    const vid = document.getElementById('veSourceVideo');
+    if (vid && !vid.paused) {
+      try { vid.pause(); } catch (_) {}
+    }
+  }
+
   function syncPlayPauseButton() {
     const ppBtn = document.getElementById('veBtnPlayPause');
-    if (ppBtn) ppBtn.innerHTML = playback.getIsPlaying() ? ico('pause', 13) : ico('play', 13);
+    if (!ppBtn) return;
+    const vid = document.getElementById('veSourceVideo');
+    const playing = (activeMonitorTab === 'source' && isSourceMonitorPlayable())
+      ? Boolean(vid && !vid.paused && !vid.ended)
+      : playback.getIsPlaying();
+    ppBtn.innerHTML = playing ? ico('pause', 13) : ico('play', 13);
+  }
+
+  function toggleActiveMonitorPlay() {
+    const vid = document.getElementById('veSourceVideo');
+    if (activeMonitorTab === 'source' && isSourceMonitorPlayable()) {
+      if (playback.getIsPlaying()) playback.pause();
+      if (vid.paused || vid.ended) {
+        if (vid.ended) {
+          try { vid.currentTime = 0; } catch (_) {}
+        }
+        vid.play().catch((err) => {
+          vid.muted = true;
+          vid.play().catch(() => {
+            notify(`Cannot play source video: ${err?.message || 'format unsupported'}`, 'warn');
+          });
+        });
+      } else {
+        vid.pause();
+      }
+      syncPlayPauseButton();
+      return;
+    }
+    pauseSourceMonitorVideo();
+    playback.togglePlay();
+    syncPlayPauseButton();
+  }
+
+  function ensureOffscreenMediaPool() {
+    let pool = document.getElementById('veOffscreenMediaPool');
+    if (!pool) {
+      pool = document.createElement('div');
+      pool.id = 'veOffscreenMediaPool';
+      pool.setAttribute('aria-hidden', 'true');
+      pool.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:2px;height:2px;opacity:0.001;overflow:hidden;pointer-events:none;z-index:-1;';
+      const host = document.getElementById('veWorkspaceRoot') || document.body;
+      host.appendChild(pool);
+    }
+    return pool;
+  }
+
+  function attachVideoToMediaPool(v, mediaId, thumbUrl) {
+    if (!v) return;
+    v.dataset.veMediaId = mediaId;
+    v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', 'true');
+    v.playsInline = true;
+    v.muted = true;
+    v.preload = 'auto';
+    if (thumbUrl) {
+      const tImg = new Image();
+      tImg.src = thumbUrl;
+      tImg.onload = () => { try { playback.renderCurrentFrame(); } catch (_) {} };
+      v._thumbImg = tImg;
+    }
+    if (!v._veFrameHooksBound) {
+      v._veFrameHooksBound = true;
+      const rerender = () => { try { playback.renderCurrentFrame(); } catch (_) {} };
+      v.addEventListener('loadedmetadata', rerender);
+      v.addEventListener('loadeddata', rerender);
+      v.addEventListener('canplay', rerender);
+      v.addEventListener('seeked', rerender);
+    }
+    const pool = ensureOffscreenMediaPool();
+    if (v.parentNode !== pool) pool.appendChild(v);
   }
 
   async function restoreProjectMediaElements(project) {
@@ -246,30 +331,31 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         const url = URL.createObjectURL(blob);
         item.url = url;
         item.missing = false;
-        createAndRegisterMediaElement(item.id, item.type, url);
+        createAndRegisterMediaElement(item.id, item.type, url, item.thumbUrl);
       } else if (item.url && !item.url.startsWith('blob:')) {
         item.missing = false;
-        createAndRegisterMediaElement(item.id, item.type, item.url);
+        createAndRegisterMediaElement(item.id, item.type, item.url, item.thumbUrl);
       } else {
         item.missing = true;
       }
     }
   }
 
-  function createAndRegisterMediaElement(mediaId, type, url) {
+  function createAndRegisterMediaElement(mediaId, type, url, thumbUrl = '') {
     if (type === 'video') {
       const v = document.createElement('video');
       v.src = url;
       v.muted = true;
       v.playsInline = true;
       v.preload = 'auto';
-      v.crossOrigin = 'anonymous';
-      v.addEventListener('loadedmetadata', () => playback.renderCurrentFrame());
+      if (url && !url.startsWith('blob:')) v.crossOrigin = 'anonymous';
+      attachVideoToMediaPool(v, mediaId, thumbUrl);
+      try { v.load(); } catch (_) {}
       playback.registerMediaElement(mediaId, v);
     } else if (type === 'image') {
       const img = new Image();
       img.src = url;
-      img.crossOrigin = 'anonymous';
+      if (url && !url.startsWith('blob:')) img.crossOrigin = 'anonymous';
       img.onload = () => playback.renderCurrentFrame();
       playback.registerMediaElement(mediaId, img);
     } else if (type === 'audio') {
@@ -544,16 +630,17 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
                   <span id="veSourceClipTitle" class="truncate">No clip loaded</span>
                 </div>
                 <div class="ve-source-stage" id="veSourceStage">
-                  <div class="ve-source-media-wrap">
-                    <video id="veSourceVideo" class="ve-source-video hidden" controls playsinline></video>
-                    <img id="veSourceImg" class="ve-source-video hidden" alt="Source Preview" />
-                    <span id="veSourceEmptyHint" class="text-[11px] opacity-55">Double-click any bin asset or click S to preview</span>
+                  <div class="ve-source-media-wrap" id="veSourceMediaWrap">
+                    <video id="veSourceVideo" class="ve-source-video hidden" controls playsinline webkit-playsinline="true" preload="auto"></video>
+                    <img id="veSourceImg" class="ve-source-video hidden" alt="Source Preview" draggable="false" />
+                    <span id="veSourceEmptyHint" class="text-[11px] opacity-55 px-3 text-center">Click any media item to preview, or drag it onto the timeline</span>
                   </div>
                   <div class="ve-source-bar">
-                    <button type="button" class="ve-btn-sm" id="veBtnSourceMarkIn" title="Mark In (I)">Mark In (<span id="veSourceInLabel">00:00</span>)</button>
-                    <button type="button" class="ve-btn-sm" id="veBtnSourceMarkOut" title="Mark Out (O)">Mark Out (<span id="veSourceOutLabel">00:05</span>)</button>
+                    <button type="button" class="ve-btn-sm" id="veBtnSourceMarkIn" title="Mark In (I)">In (<span id="veSourceInLabel">00:00</span>)</button>
+                    <button type="button" class="ve-btn-sm" id="veBtnSourceMarkOut" title="Mark Out (O)">Out (<span id="veSourceOutLabel">00:05</span>)</button>
                     <button type="button" class="ve-btn-sm" id="veBtnSourceInsert" title="Insert Edit (,)">Insert</button>
                     <button type="button" class="ve-btn-sm" id="veBtnSourceOverwrite" title="Overwrite Edit (.)">Overwrite</button>
+                    <button type="button" class="ve-btn-sm ve-source-drag-handle" id="veBtnSourceDragTimeline" title="Drag or click to add source clip to timeline">+ Drag to Timeline</button>
                   </div>
                 </div>
               </section>
@@ -916,14 +1003,14 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         playback.setDirection(1);
         playback.setPlaybackRate(1);
         updateShuttleBadge();
-        playback.togglePlay();
-        syncPlayPauseButton();
+        toggleActiveMonitorPlay();
       } else if (e.code === 'KeyJ') {
         e.preventDefault();
         applyShuttleStep(-1);
       } else if (e.code === 'KeyK') {
         e.preventDefault();
         shuttleSpeedIdx = 0;
+        pauseSourceMonitorVideo();
         playback.pause();
         playback.setDirection(1);
         playback.setPlaybackRate(1);
@@ -990,10 +1077,10 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         commitSourceEdit('overwrite');
       } else if (e.code === 'ArrowLeft') {
         e.preventDefault();
-        playback.stepFrame(-1);
+        stepActiveMonitorFrame(-1);
       } else if (e.code === 'ArrowRight') {
         e.preventDefault();
-        playback.stepFrame(1);
+        stepActiveMonitorFrame(1);
       } else if (e.code === 'Delete' || e.code === 'Backspace') {
         e.preventDefault();
         if (e.shiftKey) rippleDeleteSelectedClip();
@@ -1333,30 +1420,62 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       v.src = url;
       v.muted = true;
       v.playsInline = true;
+      v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', 'true');
       v.preload = 'auto';
+      // Mount inside offscreen DOM pool BEFORE loading so mobile Safari/Chrome hardware-decode frames
+      const pool = ensureOffscreenMediaPool();
+      pool.appendChild(v);
+      try { v.load(); } catch (_) {}
 
       await new Promise((resolve) => {
         let done = false;
-        const finish = () => { if (!done) { done = true; clearTimeout(t); resolve(); } };
-        const t = setTimeout(finish, 3000);
+        let captured = false;
+        const captureThumb = () => {
+          if (captured || v.readyState < 2 || !v.videoWidth) return false;
+          try {
+            const c = document.createElement('canvas');
+            c.width = 160; c.height = 90;
+            c.getContext('2d').drawImage(v, 0, 0, 160, 90);
+            thumbUrl = c.toDataURL('image/jpeg', 0.65);
+            captured = true;
+            return true;
+          } catch (_) {
+            return false;
+          }
+        };
+        const finish = () => {
+          if (!done) {
+            done = true;
+            clearTimeout(t);
+            v.onloadedmetadata = null;
+            v.onloadeddata = null;
+            v.onseeked = null;
+            v.onerror = null;
+            resolve();
+          }
+        };
+        const t = setTimeout(() => { captureThumb(); finish(); }, 3500);
         v.onloadedmetadata = () => {
           duration = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 5;
           width = v.videoWidth || 1280;
           height = v.videoHeight || 720;
           try { v.currentTime = Math.min(0.5, Math.max(0.05, duration / 4)); } catch (_) { finish(); }
         };
+        v.onloadeddata = () => {
+          if (!captured && v.currentTime > 0) {
+            if (captureThumb()) finish();
+          }
+        };
         v.onseeked = () => {
-          try {
-            const c = document.createElement('canvas');
-            c.width = 160; c.height = 90;
-            c.getContext('2d').drawImage(v, 0, 0, 160, 90);
-            thumbUrl = c.toDataURL('image/jpeg', 0.65);
-          } catch (_) {}
+          captureThumb();
           finish();
         };
         v.onerror = finish;
       });
       if (!thumbUrl) thumbUrl = generateFallbackThumbnail('video', file.name);
+      try { v.currentTime = 0; } catch (_) {}
+      attachVideoToMediaPool(v, mediaId, thumbUrl);
       playback.registerMediaElement(mediaId, v);
     } else if (mediaType === 'image') {
       const img = new Image();
@@ -1398,6 +1517,10 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       refreshMissingMediaBanner();
       scheduleAutosave();
 
+      if (!sourceState.mediaId) {
+        loadIntoSourceMonitor(item, { autoSwitchMobile: false });
+      }
+
       const mainTrack = project.tracks.find(t => t.id === 'track_v1');
       if (mediaType === 'video' && mainTrack && mainTrack.clips.length === 0) {
         timeline.addClipToTrack('track_v1', {
@@ -1409,6 +1532,8 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
           inPoint: 0,
           outPoint: item.duration,
         });
+        playback.seek(0);
+        setTimeout(() => playback.renderCurrentFrame(), 80);
       }
     }
 
@@ -1425,6 +1550,13 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     if (item?.url?.startsWith('blob:')) {
       try { URL.revokeObjectURL(item.url); } catch (_) {}
     }
+    const pool = document.getElementById('veOffscreenMediaPool');
+    const pooledEl = pool?.querySelector(`[data-ve-media-id="${CSS.escape ? CSS.escape(mediaId) : mediaId}"]`);
+    if (pooledEl) {
+      try { pooledEl.pause(); pooledEl.removeAttribute('src'); pooledEl.load(); } catch (_) {}
+      pooledEl.remove();
+    }
+    if (selectedMediaId === mediaId) selectedMediaId = null;
     project.mediaLibrary.splice(idx, 1);
     try { storage.deleteMediaBlob(mediaId); } catch (_) {}
     renderMediaLibraryGrid();
@@ -1432,6 +1564,267 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     scheduleAutosave();
     updateStorageIndicator();
     notify(`Removed ${item.name}`, 'info');
+  }
+
+  // ========================================================================
+  // UNIFIED DESKTOP + TOUCH DRAG-TO-TIMELINE ENGINE
+  // ========================================================================
+  function clearTimelineDropHighlights() {
+    document.querySelectorAll('.ve-track-lane.ve-lane-drag-over').forEach((el) => el.classList.remove('ve-lane-drag-over'));
+    document.getElementById('veTracksScrollable')?.classList.remove('ve-timeline-drop-active');
+    document.getElementById('veTimelinePanel')?.classList.remove('ve-timeline-drop-active');
+  }
+
+  function resolveTargetTrackForMedia(mediaType, preferredTrackId) {
+    const project = timeline.getProject();
+    if (!project || !Array.isArray(project.tracks)) return null;
+    const isAudio = mediaType === 'audio';
+    if (preferredTrackId) {
+      const pref = project.tracks.find(t => t.id === preferredTrackId);
+      if (pref && !pref.locked) {
+        if (isAudio && pref.type === 'audio') return pref;
+        if (!isAudio && (pref.type === 'video' || pref.type === 'overlay')) return pref;
+      }
+    }
+    if (isAudio) {
+      return project.tracks.find(t => t.id === 'track_a1' && !t.locked)
+        || project.tracks.find(t => t.type === 'audio' && !t.locked)
+        || timeline.addTrack('audio');
+    }
+    return project.tracks.find(t => t.id === 'track_v1' && !t.locked)
+      || project.tracks.find(t => (t.type === 'video' || t.type === 'overlay') && !t.locked)
+      || timeline.addTrack('video');
+  }
+
+  function computeTimelineTimeFromClientX(clientX) {
+    const scrollable = document.getElementById('veTracksScrollable');
+    const pxPerSec = 40 * timelineZoom;
+    if (!scrollable || typeof clientX !== 'number') return playback.getCurrentTime();
+    const rect = scrollable.getBoundingClientRect();
+    const rawTime = Math.max(0, (clientX - rect.left + scrollable.scrollLeft) / pxPerSec);
+    return isSnappingEnabled ? timeline.calculateSnapping(rawTime, null) : rawTime;
+  }
+
+  function extractDraggedMediaPayload(e) {
+    if (e && e.dataTransfer) {
+      const raw = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain');
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.mediaId) return parsed;
+        } catch (_) {}
+      }
+    }
+    return activeDraggedMedia;
+  }
+
+  function addDroppedMediaToTimeline(data, preferredTrackId = null, clientX = null) {
+    if (!data || !data.mediaId) return null;
+    const project = timeline.getProject();
+    if (!project) return null;
+    const asset = (project.mediaLibrary || []).find(m => m.id === data.mediaId);
+    const mediaType = data.type || asset?.type || 'video';
+    const targetTrack = resolveTargetTrackForMedia(mediaType, preferredTrackId);
+    if (!targetTrack) {
+      notify('No unlocked compatible track available', 'warn');
+      return null;
+    }
+
+    const inPt = Math.max(0, Number(data.inPoint || 0));
+    const fullDur = Math.max(0.5, Number(data.duration || asset?.duration || 5));
+    const outPt = data.outPoint ? Math.max(inPt + 0.2, Number(data.outPoint)) : inPt + fullDur;
+    const clipDur = Math.max(0.2, outPt - inPt);
+    const dropTime = clientX !== null ? computeTimelineTimeFromClientX(clientX) : playback.getCurrentTime();
+
+    const added = timeline.addClipToTrack(targetTrack.id, {
+      mediaId: data.mediaId,
+      name: data.name || asset?.name || 'Clip',
+      type: mediaType,
+      start: dropTime,
+      duration: clipDur,
+      inPoint: inPt,
+      outPoint: outPt,
+    });
+
+    if (added) {
+      timeline.selectClip(added.id);
+      activeMonitorTab = 'program';
+      pauseSourceMonitorVideo();
+      if (window.innerWidth <= 900) {
+        setMobileDrawer('none');
+        setMonitorLayout('program');
+      } else {
+        setMonitorLayout(monitorLayout);
+      }
+      playback.seek(dropTime);
+      setTimeout(() => playback.renderCurrentFrame(), 60);
+      notify(`Added "${added.name}" to ${targetTrack.name} (${tc.secondsToDisplayTime(dropTime)})`, 'success');
+    }
+    return added;
+  }
+
+  function findTimelineDropTargetAt(clientX, clientY) {
+    const els = document.elementsFromPoint ? document.elementsFromPoint(clientX, clientY) : [];
+    let laneEl = null;
+    let overTimeline = false;
+    for (const el of els) {
+      if (!laneEl && el.classList && el.classList.contains('ve-track-lane')) {
+        laneEl = el;
+        overTimeline = true;
+      }
+      if (el.id === 'veTracksScrollable' || el.id === 'veTimelinePanel' || el.id === 'veTrackLanesContainer') {
+        overTimeline = true;
+      }
+    }
+    if (!overTimeline) {
+      const panel = document.getElementById('veTimelinePanel');
+      if (panel) {
+        const r = panel.getBoundingClientRect();
+        if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+          overTimeline = true;
+        }
+      }
+    }
+    return { laneEl, overTimeline };
+  }
+
+  function bindMediaPointerDrag(el, getPayloadFn) {
+    if (!el) return;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target.closest('.ve-media-mini-btn')) return;
+
+      const payload = getPayloadFn();
+      if (!payload || !payload.mediaId) return;
+
+      const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let dragging = false;
+      let cancelled = false;
+      let ghost = null;
+      let holdTimer = null;
+      let lastX = startX;
+      let lastY = startY;
+
+      const updateGhostAndTarget = (cx, cy) => {
+        if (!ghost) return;
+        ghost.style.transform = `translate3d(${Math.round(cx + 12)}px, ${Math.round(cy - 18)}px, 0)`;
+        clearTimelineDropHighlights();
+        const { laneEl, overTimeline } = findTimelineDropTargetAt(cx, cy);
+        const sub = ghost.querySelector('.ve-drag-ghost-sub');
+        if (overTimeline) {
+          document.getElementById('veTracksScrollable')?.classList.add('ve-timeline-drop-active');
+          if (laneEl) laneEl.classList.add('ve-lane-drag-over');
+          const track = resolveTargetTrackForMedia(payload.type, laneEl?.dataset?.trackId || null);
+          const dropT = computeTimelineTimeFromClientX(cx);
+          ghost.classList.add('over-timeline');
+          if (sub) sub.textContent = `Drop on ${track ? track.name : 'Timeline'} @ ${tc.secondsToDisplayTime(dropT)}`;
+        } else {
+          ghost.classList.remove('over-timeline');
+          if (sub) sub.textContent = 'Drag down onto Timeline';
+        }
+      };
+
+      const activateDrag = (cx, cy) => {
+        if (dragging || cancelled) return;
+        dragging = true;
+        activeDraggedMedia = payload;
+        el.classList.add('is-dragging');
+        document.body.classList.add('ve-media-dragging');
+
+        // On mobile, collapse sidebar drawer once drag starts so Timeline underneath is visible
+        if (window.innerWidth <= 900 && mobileDrawer !== 'none') {
+          setMobileDrawer('none');
+        }
+        if (isTouch && navigator.vibrate) {
+          try { navigator.vibrate(15); } catch (_) {}
+        }
+
+        ghost = document.createElement('div');
+        ghost.className = 've-drag-ghost';
+        ghost.innerHTML = `
+          <div class="ve-drag-ghost-title">${escHtml(payload.name || 'Media Clip')}</div>
+          <div class="ve-drag-ghost-sub">Drag onto Timeline</div>
+        `;
+        document.body.appendChild(ghost);
+        updateGhostAndTarget(cx, cy);
+      };
+
+      const blockTouchScroll = (ev) => {
+        if (dragging) ev.preventDefault();
+      };
+
+      const cleanup = () => {
+        if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+        window.removeEventListener('touchmove', blockTouchScroll, { passive: false });
+        el.classList.remove('is-dragging');
+        document.body.classList.remove('ve-media-dragging');
+        if (ghost) { ghost.remove(); ghost = null; }
+        clearTimelineDropHighlights();
+      };
+
+      const onMove = (ev) => {
+        lastX = ev.clientX;
+        lastY = ev.clientY;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const dist = Math.hypot(dx, dy);
+
+        if (!dragging) {
+          if (isTouch) {
+            // Allow normal vertical scrolling in media bin before long-press activates
+            if (dist > 14 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+              cancelled = true;
+              cleanup();
+              return;
+            }
+            if (dist > 16 && Math.abs(dx) >= Math.abs(dy)) {
+              activateDrag(ev.clientX, ev.clientY);
+            }
+          } else if (dist > 7) {
+            activateDrag(ev.clientX, ev.clientY);
+          }
+        }
+        if (dragging) {
+          ev.preventDefault();
+          updateGhostAndTarget(ev.clientX, ev.clientY);
+        }
+      };
+
+      const onUp = (ev) => {
+        const wasDragging = dragging;
+        cleanup();
+        if (wasDragging) {
+          suppressMediaClickUntil = Date.now() + 260;
+          const { laneEl, overTimeline } = findTimelineDropTargetAt(ev.clientX, ev.clientY);
+          if (overTimeline) {
+            addDroppedMediaToTimeline(payload, laneEl?.dataset?.trackId || null, ev.clientX);
+          }
+          activeDraggedMedia = null;
+        }
+      };
+
+      const onCancel = () => {
+        cancelled = true;
+        cleanup();
+        activeDraggedMedia = null;
+      };
+
+      if (isTouch) {
+        holdTimer = setTimeout(() => {
+          if (!cancelled) activateDrag(lastX, lastY);
+        }, 200);
+      }
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+      window.addEventListener('touchmove', blockTouchScroll, { passive: false });
+    });
   }
 
   function renderMediaLibraryGrid() {
@@ -1455,17 +1848,10 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     items.forEach((item) => {
       const card = document.createElement('div');
-      card.className = `ve-media-item ${item.missing ? 'missing' : ''}`;
-      card.setAttribute('draggable', 'true');
+      card.className = `ve-media-item ${item.missing ? 'missing' : ''} ${selectedMediaId === item.id ? 'selected-media' : ''}`;
+      card.setAttribute('draggable', 'false');
       card.setAttribute('data-media-id', item.id);
       card.dataset.mediaId = item.id;
-
-      card.addEventListener('dragstart', (e) => {
-        const payload = { mediaId: item.id, name: item.name, type: item.type, duration: item.duration };
-        e.dataTransfer.setData('application/json', JSON.stringify(payload));
-        e.dataTransfer.setData('text/plain', JSON.stringify(payload));
-        e.dataTransfer.effectAllowed = 'copy';
-      });
 
       const thumbImg = item.thumbUrl || generateFallbackThumbnail(item.type, item.name);
       const srcTag = item.missing ? 'MISSING' : ((item.source?.type || 'local').toUpperCase());
@@ -1475,13 +1861,13 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
       card.innerHTML = `
         <div class="ve-media-thumb-box">
-          <img src="${escHtml(thumbImg)}" class="ve-media-thumb" alt="${escHtml(item.name)}" loading="lazy" />
+          <img src="${escHtml(thumbImg)}" class="ve-media-thumb" alt="${escHtml(item.name)}" loading="lazy" draggable="false" />
           <span class="ve-media-badge badge-${escHtml(item.type)}">${escHtml(item.type.toUpperCase())}</span>
           <span class="ve-source-badge">${escHtml(srcTag)}</span>
           <div class="ve-media-actions-top">
             <button type="button" class="ve-media-mini-btn remove" title="Remove">${ico('close', 10)}</button>
             <div class="flex gap-1">
-              <button type="button" class="ve-media-mini-btn source" title="Load in Source Monitor">S</button>
+              <button type="button" class="ve-media-mini-btn source" title="Preview in Source Monitor">S</button>
               <button type="button" class="ve-media-mini-btn add" title="Add to Timeline">+</button>
             </div>
           </div>
@@ -1496,18 +1882,32 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       card.querySelector('.source').addEventListener('click', (e) => { e.stopPropagation(); loadIntoSourceMonitor(item); });
       card.querySelector('.add').addEventListener('click', (e) => {
         e.stopPropagation();
-        const targetTrack = item.type === 'audio' ? 'track_a1' : 'track_v1';
-        timeline.addClipToTrack(targetTrack, {
+        addDroppedMediaToTimeline({
           mediaId: item.id,
           name: item.name,
           type: item.type,
-          start: playback.getCurrentTime(),
-          duration: Math.min(item.duration, 30),
-          inPoint: 0,
-          outPoint: Math.min(item.duration, 30),
-        });
+          duration: item.duration,
+        }, null, null);
       });
-      card.addEventListener('dblclick', () => loadIntoSourceMonitor(item));
+
+      // Single-click previews immediately in Source Monitor; double-click also starts playback
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.ve-media-mini-btn')) return;
+        if (Date.now() < suppressMediaClickUntil) return;
+        loadIntoSourceMonitor(item);
+      });
+      card.addEventListener('dblclick', (e) => {
+        if (e.target.closest('.ve-media-mini-btn')) return;
+        loadIntoSourceMonitor(item, { autoPlay: true });
+      });
+
+      // Unified Pointer Drag-to-Timeline (works on Desktop Mouse + Mobile Touch/Pen)
+      bindMediaPointerDrag(card, () => ({
+        mediaId: item.id,
+        name: item.name,
+        type: item.type,
+        duration: item.duration,
+      }));
 
       grid.appendChild(card);
     });
@@ -1534,13 +1934,47 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     const srcPane = document.getElementById('veSourceMonitorPane');
     const prgPane = document.getElementById('veProgramMonitorPane');
-    if (srcPane) srcPane.classList.toggle('hidden', monitorLayout === 'program');
-    if (prgPane) prgPane.classList.toggle('hidden', monitorLayout === 'source');
+    if (srcPane) {
+      srcPane.classList.toggle('hidden', monitorLayout === 'program');
+      srcPane.classList.toggle('active-pane', activeMonitorTab === 'source');
+    }
+    if (prgPane) {
+      prgPane.classList.toggle('hidden', monitorLayout === 'source');
+      prgPane.classList.toggle('active-pane', activeMonitorTab === 'program');
+    }
 
     document.querySelectorAll('.ve-monitor-tab').forEach((t) => {
       if (monitorLayout === 'dual') t.classList.toggle('active', t.dataset.monitor === activeMonitorTab);
       else t.classList.toggle('active', t.dataset.monitor === monitorLayout);
     });
+    syncPlayPauseButton();
+  }
+
+  function updateSourceTimecodeDisplay() {
+    if (activeMonitorTab !== 'source') return;
+    const vid = document.getElementById('veSourceVideo');
+    const tcDisplay = document.getElementById('veTimecodeDisplay');
+    const project = timeline.getProject();
+    const fps = project?.fps || 30;
+    if (!tcDisplay || !vid) return;
+    const cur = Number.isFinite(vid.currentTime) ? vid.currentTime : 0;
+    const dur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : (sourceState.duration || 0);
+    tcDisplay.textContent = `SRC ${tc.secondsToTimecode(cur, fps)} / ${tc.secondsToTimecode(dur, fps)}`;
+  }
+
+  function stepActiveMonitorFrame(dir) {
+    const project = timeline.getProject();
+    const fps = project?.fps || 30;
+    const vid = document.getElementById('veSourceVideo');
+    if (activeMonitorTab === 'source' && isSourceMonitorPlayable()) {
+      vid.pause();
+      const maxDur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : (sourceState.duration || 0);
+      vid.currentTime = Math.max(0, Math.min(maxDur, (vid.currentTime || 0) + (dir / fps)));
+      updateSourceTimecodeDisplay();
+      syncPlayPauseButton();
+      return;
+    }
+    playback.stepFrame(dir);
   }
 
   function setupMonitorArea() {
@@ -1548,13 +1982,56 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     monTabs.forEach((btn) => {
       btn.addEventListener('click', () => {
         activeMonitorTab = btn.dataset.monitor;
+        if (activeMonitorTab === 'program') {
+          pauseSourceMonitorVideo();
+          updatePlayheadUI(playback.getCurrentTime());
+        } else {
+          if (playback.getIsPlaying()) playback.pause();
+          updateSourceTimecodeDisplay();
+        }
         if (window.innerWidth <= 900 || monitorLayout !== 'dual') {
           setMonitorLayout(activeMonitorTab);
         } else {
-          monTabs.forEach(t => t.classList.toggle('active', t.dataset.monitor === activeMonitorTab));
+          setMonitorLayout(monitorLayout);
         }
       });
     });
+
+    document.getElementById('veSourceMonitorPane')?.addEventListener('pointerdown', () => {
+      if (activeMonitorTab !== 'source') {
+        activeMonitorTab = 'source';
+        setMonitorLayout(monitorLayout);
+        updateSourceTimecodeDisplay();
+      }
+    });
+
+    document.getElementById('veProgramMonitorPane')?.addEventListener('pointerdown', () => {
+      if (activeMonitorTab !== 'program') {
+        activeMonitorTab = 'program';
+        setMonitorLayout(monitorLayout);
+        updatePlayheadUI(playback.getCurrentTime());
+      }
+    });
+
+    const srcVid = document.getElementById('veSourceVideo');
+    if (srcVid) {
+      srcVid.addEventListener('play', () => {
+        activeMonitorTab = 'source';
+        if (playback.getIsPlaying()) playback.pause();
+        setMonitorLayout(monitorLayout);
+        syncPlayPauseButton();
+      });
+      srcVid.addEventListener('pause', () => syncPlayPauseButton());
+      srcVid.addEventListener('ended', () => syncPlayPauseButton());
+      srcVid.addEventListener('timeupdate', () => updateSourceTimecodeDisplay());
+      srcVid.addEventListener('loadedmetadata', () => updateSourceTimecodeDisplay());
+      srcVid.addEventListener('error', () => {
+        const errCode = srcVid.error?.code;
+        if (srcVid.getAttribute('src')) {
+          notify(`Source video failed to decode (error ${errCode || 'unknown'}). Try H.264 MP4.`, 'warn');
+        }
+      });
+    }
 
     document.getElementById('veMonitorLayoutSelect')?.addEventListener('change', (e) => {
       setMonitorLayout(e.target.value);
@@ -1600,12 +2077,11 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
     if (playBtn) {
       playBtn.addEventListener('click', () => {
-        playback.togglePlay();
-        syncPlayPauseButton();
+        toggleActiveMonitorPlay();
       });
     }
-    if (backBtn) backBtn.addEventListener('click', () => playback.stepFrame(-1));
-    if (fwdBtn) fwdBtn.addEventListener('click', () => playback.stepFrame(1));
+    if (backBtn) backBtn.addEventListener('click', () => stepActiveMonitorFrame(-1));
+    if (fwdBtn) fwdBtn.addEventListener('click', () => stepActiveMonitorFrame(1));
     if (fsBtn) {
       fsBtn.addEventListener('click', () => {
         const w = document.getElementById('veCanvasWrapper');
@@ -1639,23 +2115,80 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       });
     }
 
-    // Source Monitor Mark In/Out & Insert/Overwrite
+    // Source Monitor Mark In/Out, Insert/Overwrite, and Drag/Click to Timeline
     document.getElementById('veBtnSourceMarkIn')?.addEventListener('click', () => markSourcePoint('in'));
     document.getElementById('veBtnSourceMarkOut')?.addEventListener('click', () => markSourcePoint('out'));
     document.getElementById('veBtnSourceInsert')?.addEventListener('click', () => commitSourceEdit('insert'));
     document.getElementById('veBtnSourceOverwrite')?.addEventListener('click', () => commitSourceEdit('overwrite'));
 
+    const dragSourceBtn = document.getElementById('veBtnSourceDragTimeline');
+    if (dragSourceBtn) {
+      const getSourcePayload = () => {
+        const project = timeline.getProject();
+        const item = project?.mediaLibrary?.find(m => m.id === sourceState.mediaId);
+        if (!item) return null;
+        return {
+          mediaId: item.id,
+          name: item.name,
+          type: item.type,
+          duration: Math.max(0.2, sourceState.outPoint - sourceState.inPoint),
+          inPoint: sourceState.inPoint,
+          outPoint: sourceState.outPoint,
+        };
+      };
+      bindMediaPointerDrag(dragSourceBtn, getSourcePayload);
+      dragSourceBtn.addEventListener('click', () => {
+        if (Date.now() < suppressMediaClickUntil) return;
+        const payload = getSourcePayload();
+        if (!payload) {
+          notify('Click a media item first to load it in Source Monitor', 'warn');
+          return;
+        }
+        addDroppedMediaToTimeline(payload, null, null);
+      });
+    }
+
     setMonitorLayout(monitorLayout);
     setupProgramOverlayInteractions();
   }
 
-  function loadIntoSourceMonitor(item) {
+  async function loadIntoSourceMonitor(item, options = {}) {
     if (!item) return;
+    const loadSeq = ++sourceLoadSeq;
+    const autoPlay = Boolean(options.autoPlay);
+    const autoSwitchMobile = options.autoSwitchMobile !== false;
+
+    selectedMediaId = item.id;
+    document.querySelectorAll('.ve-media-item').forEach((card) => {
+      card.classList.toggle('selected-media', card.dataset.mediaId === item.id);
+    });
+
+    // Resolve valid playable URL even after page reload or restored project
+    let resolvedUrl = item.url || '';
+    if (!resolvedUrl) {
+      const regEl = playback.getMediaElement(item.id);
+      if (regEl && regEl.src) resolvedUrl = regEl.src;
+    }
+    if (!resolvedUrl || item.missing) {
+      try {
+        const blob = await storage.getMediaBlob(item.id);
+        if (blob) {
+          resolvedUrl = URL.createObjectURL(blob);
+          item.url = resolvedUrl;
+          item.missing = false;
+          if (!playback.getMediaElement(item.id)) {
+            createAndRegisterMediaElement(item.id, item.type, resolvedUrl, item.thumbUrl);
+          }
+        }
+      } catch (_) {}
+    }
+    if (loadSeq !== sourceLoadSeq) return;
+
     sourceState = {
       mediaId: item.id,
       inPoint: 0,
-      outPoint: Math.min(item.duration || 5, 30),
-      duration: item.duration || 5,
+      outPoint: Math.max(0.5, item.duration || 5),
+      duration: Math.max(0.5, item.duration || 5),
     };
 
     const title = document.getElementById('veSourceClipTitle');
@@ -1668,22 +2201,68 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     if (item.type === 'video' || item.type === 'audio') {
       img?.classList.add('hidden');
       if (vid) {
-        vid.src = item.url || '';
+        try { vid.pause(); } catch (_) {}
+        vid.setAttribute('playsinline', '');
+        vid.setAttribute('webkit-playsinline', 'true');
+        vid.playsInline = true;
+        vid.preload = 'auto';
+        vid.muted = false;
+        vid.poster = item.thumbUrl || '';
         vid.classList.remove('hidden');
+
+        if (!resolvedUrl) {
+          notify(`Media file "${item.name}" is offline. Please re-import or relink it.`, 'warn');
+        } else {
+          const onMetaReady = () => {
+            if (loadSeq !== sourceLoadSeq) return;
+            if (Number.isFinite(vid.duration) && vid.duration > 0) {
+              sourceState.duration = vid.duration;
+              sourceState.outPoint = vid.duration;
+              item.duration = vid.duration;
+              if (title) title.textContent = `${item.name} (${tc.secondsToDisplayTime(vid.duration)})`;
+              const outLbl = document.getElementById('veSourceOutLabel');
+              if (outLbl) outLbl.textContent = tc.secondsToDisplayTime(sourceState.outPoint);
+            }
+            // Nudge to 0.01s so iOS Safari / Chrome immediately paints first video frame instead of black
+            if (!autoPlay && vid.currentTime === 0 && (vid.duration || 0) > 0.05) {
+              try { vid.currentTime = 0.01; } catch (_) {}
+            }
+            if (autoPlay) {
+              vid.play().catch(() => {
+                vid.muted = true;
+                vid.play().catch(() => {});
+              });
+            }
+            updateSourceTimecodeDisplay();
+            syncPlayPauseButton();
+          };
+          vid.addEventListener('loadedmetadata', onMetaReady, { once: true });
+          vid.src = resolvedUrl;
+          try { vid.load(); } catch (_) {}
+        }
       }
     } else {
+      pauseSourceMonitorVideo();
       vid?.classList.add('hidden');
       if (img) {
-        img.src = item.url || item.thumbUrl || '';
+        img.src = resolvedUrl || item.thumbUrl || '';
         img.classList.remove('hidden');
       }
     }
 
-    document.getElementById('veSourceInLabel').textContent = tc.secondsToDisplayTime(sourceState.inPoint);
-    document.getElementById('veSourceOutLabel').textContent = tc.secondsToDisplayTime(sourceState.outPoint);
-    activeMonitorTab = 'source';
-    if (window.innerWidth <= 900) setMonitorLayout('source');
-    else if (monitorLayout === 'program') setMonitorLayout('dual');
+    const inLbl = document.getElementById('veSourceInLabel');
+    const outLbl = document.getElementById('veSourceOutLabel');
+    if (inLbl) inLbl.textContent = tc.secondsToDisplayTime(sourceState.inPoint);
+    if (outLbl) outLbl.textContent = tc.secondsToDisplayTime(sourceState.outPoint);
+
+    if (autoSwitchMobile || window.innerWidth > 900) {
+      activeMonitorTab = 'source';
+      if (window.innerWidth <= 900) setMonitorLayout('source');
+      else if (monitorLayout === 'program') setMonitorLayout('dual');
+      else setMonitorLayout(monitorLayout);
+      updateSourceTimecodeDisplay();
+    }
+    syncPlayPauseButton();
   }
 
   function markSourcePoint(which) {
@@ -1708,19 +2287,27 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     }
     const item = project.mediaLibrary.find(m => m.id === sourceState.mediaId);
     if (!item) return;
-    const trackId = item.type === 'audio' ? 'track_a1' : 'track_v1';
+    const track = resolveTargetTrackForMedia(item.type, null);
+    if (!track) return;
     const dur = Math.max(0.2, sourceState.outPoint - sourceState.inPoint);
+    const dropTime = playback.getCurrentTime();
     const clipPayload = {
       mediaId: item.id,
       name: item.name,
       type: item.type,
-      start: playback.getCurrentTime(),
+      start: dropTime,
       duration: dur,
       inPoint: sourceState.inPoint,
       outPoint: sourceState.outPoint,
     };
-    if (mode === 'insert') timeline.insertClipAt(trackId, clipPayload);
-    else timeline.overwriteClipAt(trackId, clipPayload);
+    if (mode === 'insert') timeline.insertClipAt(track.id, clipPayload);
+    else timeline.overwriteClipAt(track.id, clipPayload);
+    activeMonitorTab = 'program';
+    pauseSourceMonitorVideo();
+    if (window.innerWidth <= 900) setMonitorLayout('program');
+    else setMonitorLayout(monitorLayout);
+    playback.seek(dropTime);
+    setTimeout(() => playback.renderCurrentFrame(), 60);
     notify(`${mode === 'insert' ? 'Inserted' : 'Overwrote'} ${item.name} at playhead`, 'success');
   }
 
@@ -3577,6 +4164,68 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     });
 
     const scrollable = document.getElementById('veTracksScrollable');
+    const timelinePanel = document.getElementById('veTimelinePanel');
+
+    const handleTimelineDragOver = (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      scrollable?.classList.add('ve-timeline-drop-active');
+      const hoveredLane = e.target?.closest?.('.ve-track-lane');
+      document.querySelectorAll('.ve-track-lane.ve-lane-drag-over').forEach((el) => {
+        if (el !== hoveredLane) el.classList.remove('ve-lane-drag-over');
+      });
+      if (hoveredLane) hoveredLane.classList.add('ve-lane-drag-over');
+    };
+
+    const handleTimelineDrop = async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearTimelineDropHighlights();
+      const laneEl = e.target?.closest?.('.ve-track-lane');
+      const preferredTrackId = laneEl?.dataset?.trackId || null;
+
+      // Support dropping OS files directly from Finder / Explorer onto timeline
+      if (e.dataTransfer?.files?.length) {
+        const files = Array.from(e.dataTransfer.files);
+        for (const f of files) {
+          const imported = await importMediaFile(f);
+          if (imported) {
+            addDroppedMediaToTimeline({
+              mediaId: imported.id,
+              name: imported.name,
+              type: imported.type,
+              duration: imported.duration,
+            }, preferredTrackId, e.clientX);
+          }
+        }
+        return;
+      }
+
+      const data = extractDraggedMediaPayload(e);
+      if (data && data.mediaId) {
+        addDroppedMediaToTimeline(data, preferredTrackId, e.clientX);
+      }
+      activeDraggedMedia = null;
+    };
+
+    [scrollable, timelinePanel].forEach((zone) => {
+      if (!zone) return;
+      zone.addEventListener('dragover', handleTimelineDragOver);
+      zone.addEventListener('dragleave', (e) => {
+        if (!zone.contains(e.relatedTarget)) clearTimelineDropHighlights();
+      });
+      zone.addEventListener('drop', handleTimelineDrop);
+    });
+
+    timelinePanel?.addEventListener('pointerdown', () => {
+      if (activeMonitorTab !== 'program') {
+        activeMonitorTab = 'program';
+        pauseSourceMonitorVideo();
+        setMonitorLayout(monitorLayout);
+        updatePlayheadUI(playback.getCurrentTime());
+      }
+    });
+
     scrollable?.addEventListener('pointerdown', (e) => {
       if (activeTool === 'zoom') {
         const factor = e.altKey ? 0.75 : 1.35;
@@ -3618,6 +4267,11 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     const scrollable = document.getElementById('veTracksScrollable');
     const project = timeline.getProject();
     if (!scrollable || !project) return;
+    if (activeMonitorTab !== 'program') {
+      activeMonitorTab = 'program';
+      pauseSourceMonitorVideo();
+      setMonitorLayout(monitorLayout);
+    }
     const rect = scrollable.getBoundingClientRect();
     const clickX = e.clientX - rect.left + scrollable.scrollLeft;
     playback.seek(Math.max(0, Math.min(project.duration, clickX / (40 * timelineZoom))));
@@ -3718,28 +4372,18 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
       lane.dataset.trackId = track.id;
       lane.style.height = `${thHeight}px`;
 
-      lane.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; lane.classList.add('ve-lane-drag-over'); });
+      lane.addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; lane.classList.add('ve-lane-drag-over'); });
       lane.addEventListener('dragleave', () => lane.classList.remove('ve-lane-drag-over'));
       lane.addEventListener('drop', (e) => {
+        if (e.dataTransfer?.files?.length) return; // handled by timeline container OS file drop
         e.preventDefault();
-        lane.classList.remove('ve-lane-drag-over');
-        try {
-          const raw = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain');
-          const data = JSON.parse(raw || '{}');
-          if (!data.mediaId) return;
-          const scrollable = document.getElementById('veTracksScrollable');
-          const rect = scrollable.getBoundingClientRect();
-          const dropTime = Math.max(0, (e.clientX - rect.left + scrollable.scrollLeft) / pxPerSec);
-          timeline.addClipToTrack(track.id, {
-            mediaId: data.mediaId,
-            name: data.name,
-            type: data.type || (track.type === 'audio' ? 'audio' : 'video'),
-            start: dropTime,
-            duration: Math.min(data.duration || 5, 30),
-            inPoint: 0,
-            outPoint: Math.min(data.duration || 5, 30),
-          });
-        } catch (_) {}
+        e.stopPropagation();
+        clearTimelineDropHighlights();
+        const data = extractDraggedMediaPayload(e);
+        if (data && data.mediaId) {
+          addDroppedMediaToTimeline(data, track.id, e.clientX);
+        }
+        activeDraggedMedia = null;
       });
 
       track.clips.forEach((clip) => {
@@ -3751,13 +4395,14 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
         clipEl.style.width = `${widthPx}px`;
 
         const asset = mediaMap.get(clip.mediaId);
-        const showThumb = (clip.type === 'video' || clip.type === 'image') && widthPx >= 64 && asset?.thumbnailUrl;
+        const thumbSrc = asset?.thumbUrl || asset?.thumbnailUrl || '';
+        const showThumb = (clip.type === 'video' || clip.type === 'image') && widthPx >= 64 && Boolean(thumbSrc);
         const hasFx = hasActiveFxOnClip(clip);
         const linkGlyph = (clip.groupId || clip.linkedClipId) ? ico('link', 9) : '';
 
         clipEl.innerHTML = `
           <div class="ve-clip-trim-left"></div>
-          ${showThumb ? `<img class="ve-clip-thumb-strip" src="${escHtml(asset.thumbnailUrl)}" alt="" />` : ''}
+          ${showThumb ? `<img class="ve-clip-thumb-strip" src="${escHtml(thumbSrc)}" alt="" draggable="false" />` : ''}
           <div class="ve-clip-label-row" style="${showThumb ? 'padding-left:42px;' : ''}">
             ${hasFx ? '<span class="ve-clip-fx-badge">fx</span>' : ''}
             ${linkGlyph}
@@ -3845,10 +4490,12 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
   }
 
   function suspend() {
+    pauseSourceMonitorVideo();
     if (playback && playback.getIsPlaying && playback.getIsPlaying()) {
       try { playback.pause(); } catch (_) {}
     }
     stopVuMeterLoop();
+    syncPlayPauseButton();
   }
 
   function startVuMeterLoop() {

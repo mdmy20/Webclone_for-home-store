@@ -286,13 +286,24 @@ _rcScope.MDY_RENDER_COMPOSITOR = (function () {
             drawW = height * mediaAspect;
           }
 
-          if (mediaEl.tagName === 'VIDEO' && Math.abs(mediaEl.currentTime - clipTime) > 0.08) {
-            if (!mediaEl.seeking) {
-              try { mediaEl.currentTime = Math.max(0, clipTime); } catch (_) {}
+          if (mediaEl.tagName === 'VIDEO') {
+            const isPlayingNow = Boolean(renderOptions.isPlaying);
+            const driftThreshold = isPlayingNow ? 0.35 : 0.04;
+            const targetT = Math.max(0, Math.min(mediaEl.duration || clipTime, clipTime));
+            if (Math.abs((mediaEl.currentTime || 0) - targetT) > driftThreshold && !mediaEl.seeking) {
+              try { mediaEl.currentTime = targetT; } catch (_) {}
             }
+            if (isPlayingNow && mediaEl.paused && mediaEl.readyState >= 2) {
+              mediaEl.play().catch(() => {});
+            }
+            if (mediaEl.readyState >= 2 && mediaEl.videoWidth > 0) {
+              drawCtx.drawImage(mediaEl, -drawW / 2, -drawH / 2, drawW, drawH);
+            } else if (mediaEl._thumbImg && mediaEl._thumbImg.complete && mediaEl._thumbImg.naturalWidth > 0) {
+              drawCtx.drawImage(mediaEl._thumbImg, -drawW / 2, -drawH / 2, drawW, drawH);
+            }
+          } else {
+            drawCtx.drawImage(mediaEl, -drawW / 2, -drawH / 2, drawW, drawH);
           }
-
-          drawCtx.drawImage(mediaEl, -drawW / 2, -drawH / 2, drawW, drawH);
         }
       }
 

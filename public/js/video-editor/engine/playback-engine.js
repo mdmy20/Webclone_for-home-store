@@ -83,10 +83,51 @@ _pbScope.MDY_PLAYBACK_ENGINE = (function () {
     return mediaElements.get(mediaId) || null;
   }
 
+  function syncVideoElementsForTime(time, shouldPlay) {
+    if (!currentProject || !Array.isArray(currentProject.tracks)) return;
+    const activeVideoTargets = new Map();
+    for (const track of currentProject.tracks) {
+      if (track.type === 'audio' || !track.visible) continue;
+      for (const clip of (track.clips || [])) {
+        if (clip.type === 'video' && time >= clip.start && time < clip.start + clip.duration) {
+          const clipTime = Math.max(0, (time - clip.start) * (clip.speed || 1.0) + (clip.inPoint || 0));
+          activeVideoTargets.set(clip.mediaId, { clipTime, speed: (clip.speed || 1.0) * playbackRate });
+        }
+      }
+    }
+
+    mediaElements.forEach((el, mediaId) => {
+      if (!el || el.tagName !== 'VIDEO') return;
+      const target = activeVideoTargets.get(mediaId);
+      if (target) {
+        const clampedT = Number.isFinite(el.duration) && el.duration > 0
+          ? Math.min(el.duration - 0.01, Math.max(0, target.clipTime))
+          : Math.max(0, target.clipTime);
+        if (Math.abs((el.currentTime || 0) - clampedT) > (shouldPlay ? 0.25 : 0.03) && !el.seeking) {
+          try { el.currentTime = clampedT; } catch (_) {}
+        }
+        if (shouldPlay && playbackDirection > 0) {
+          el.playbackRate = Math.max(0.25, Math.min(4, target.speed || playbackRate));
+          if (el.paused) el.play().catch(() => {});
+        } else if (!el.paused) {
+          el.pause();
+        }
+      } else if (!el.paused) {
+        el.pause();
+      }
+    });
+  }
+
   function renderCurrentFrame() {
     if (!canvasCtx || !canvasEl || !currentProject) return;
     const w = canvasEl.width;
     const h = canvasEl.height;
+
+    const opts = {
+      ...renderOptions,
+      isPlaying,
+      luts: currentProject.luts || [],
+    };
 
     if (previewScale < 1.0 && typeof document !== 'undefined') {
       const sw = Math.max(160, Math.round(w * previewScale));
@@ -97,17 +138,11 @@ _pbScope.MDY_PLAYBACK_ENGINE = (function () {
         scratchCanvas.height = sh;
         scratchCtx = scratchCanvas.getContext('2d');
       }
-      compositor.renderFrame(scratchCtx, sw, sh, currentProject.tracks, currentTime, mediaElements, {
-        ...renderOptions,
-        luts: currentProject.luts || [],
-      });
+      compositor.renderFrame(scratchCtx, sw, sh, currentProject.tracks, currentTime, mediaElements, opts);
       canvasCtx.clearRect(0, 0, w, h);
       canvasCtx.drawImage(scratchCanvas, 0, 0, w, h);
     } else {
-      compositor.renderFrame(canvasCtx, w, h, currentProject.tracks, currentTime, mediaElements, {
-        ...renderOptions,
-        luts: currentProject.luts || [],
-      });
+      compositor.renderFrame(canvasCtx, w, h, currentProject.tracks, currentTime, mediaElements, opts);
     }
     notify('framerender', { canvas: canvasEl, ctx: canvasCtx, time: currentTime });
   }
@@ -128,17 +163,8 @@ _pbScope.MDY_PLAYBACK_ENGINE = (function () {
       audioEngine.playActiveClips(currentProject.tracks, currentTime);
     }
 
-    // Synchronize HTML5 video elements for forward live preview
-    mediaElements.forEach((el) => {
-      if (el.tagName === 'VIDEO') {
-        if (playbackDirection > 0) {
-          el.playbackRate = playbackRate;
-          el.play().catch(() => {});
-        } else {
-          el.pause();
-        }
-      }
-    });
+    // Synchronize active HTML5 video elements to their exact clip offset before playing
+    syncVideoElementsForTime(currentTime, true);
 
     notify('play');
     loop(lastTimestamp);
@@ -173,6 +199,7 @@ _pbScope.MDY_PLAYBACK_ENGINE = (function () {
     const prevTime = currentTime;
     currentTime = Math.max(0, Math.min(duration, time));
 
+    syncVideoElementsForTime(currentTime, isPlaying);
     renderCurrentFrame();
 
     if (isPlaying && currentProject && playbackDirection > 0) {

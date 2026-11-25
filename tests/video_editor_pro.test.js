@@ -895,6 +895,57 @@ test('MDY Video Editor Pro — Complete Test Suite', async (t) => {
     assert.equal(typeof pb.setRenderOptions, 'function', 'Playback engine must expose setRenderOptions');
   });
 
+  // ========================================================
+  // 22. DRAG-TO-TIMELINE & SOURCE / PROGRAM VIDEO PREVIEW FIXES
+  // ========================================================
+  await t.test('22. Unified desktop+touch drag-to-timeline and Source/Program video preview reliability', () => {
+    const rootDir = path.resolve(__dirname, '..');
+    const rcJs = fs.readFileSync(path.join(rootDir, 'public/js/video-editor/engine/render-compositor.js'), 'utf8');
+    const pbJs = fs.readFileSync(path.join(rootDir, 'public/js/video-editor/engine/playback-engine.js'), 'utf8');
+    const wsJs = fs.readFileSync(path.join(rootDir, 'public/js/video-editor/components/editor-workspace.js'), 'utf8');
+    const cssText = fs.readFileSync(path.join(rootDir, 'public/css/video-editor.css'), 'utf8');
+
+    // Render compositor: avoid aggressive 0.08s re-seek loop during live playback & guard readyState >= 2
+    assert.ok(rcJs.includes('isPlayingNow ? 0.35 : 0.04'), 'Compositor must use relaxed drift threshold during playback');
+    assert.ok(rcJs.includes('mediaEl.readyState >= 2 && mediaEl.videoWidth > 0'), 'Compositor must guard drawImage on decoded video frame');
+    assert.ok(rcJs.includes('mediaEl._thumbImg'), 'Compositor must support thumbnail fallback while seeking');
+
+    // Playback engine: sync video elements to clip offset & pass isPlaying to compositor
+    assert.ok(pbJs.includes('function syncVideoElementsForTime'), 'Playback engine must sync video elements to exact clip time');
+    assert.ok(pbJs.includes('isPlaying,'), 'Playback engine must pass isPlaying into compositor render options');
+
+    // Workspace: offscreen DOM pool, active monitor play/pause, source preview loading, unified drag-to-timeline
+    [
+      'function ensureOffscreenMediaPool',
+      'function attachVideoToMediaPool',
+      'function toggleActiveMonitorPlay',
+      'function bindMediaPointerDrag',
+      'function addDroppedMediaToTimeline',
+      'function findTimelineDropTargetAt',
+      've-drag-ghost',
+      've-timeline-drop-active',
+      'veBtnSourceDragTimeline',
+      'handleTimelineDrop',
+      'vid.load()',
+      'vid.currentTime = 0.01',
+      'draggable="false"',
+    ].forEach((token) => {
+      assert.ok(wsJs.includes(token), `editor-workspace.js must implement ${token}`);
+    });
+
+    // CSS: explicit .ve-source-video.hidden, drag ghost, drop highlight, touch-visible actions
+    [
+      '.ve-source-video.hidden',
+      '.ve-drag-ghost',
+      '.ve-tracks-scrollable.ve-timeline-drop-active',
+      '@media (hover: none), (max-width: 900px)',
+      '.ve-source-drag-handle',
+    ].forEach((rule) => {
+      assert.ok(cssText.includes(rule), `video-editor.css must define ${rule}`);
+    });
+  });
+
 });
+
 
 
