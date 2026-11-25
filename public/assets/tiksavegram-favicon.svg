@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="fgGlass" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EEF4FC"/>
+      <stop offset="50%" stop-color="#EFE8F9"/>
+      <stop offset="100%" stop-color="#FCEAF2"/>
+    </linearGradient>
+    <linearGradient id="fgMark" x1="12%" y1="88%" x2="90%" y2="14%">
+      <stop offset="0%" stop-color="#6DA6F3"/>
+      <stop offset="48%" stop-color="#A56CE6"/>
+      <stop offset="100%" stop-color="#EE6BA9"/>
+    </linearGradient>
+    <linearGradient id="fgRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#89B9F0"/>
+      <stop offset="50%" stop-color="#B99EE3"/>
+      <stop offset="100%" stop-color="#EB94BC"/>
+    </linearGradient>
+  </defs>
+  <!-- Liquid Glass Squircle Tile -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#fgGlass)" stroke="url(#fgRim)" stroke-width="2.2"/>
+  <path d="M12 8 C24 5, 42 5, 52 9" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/>
+  <!-- Rounded-Square Play + Download Sketch Mark -->
+  <rect x="11" y="11" width="38" height="38" rx="11" fill="url(#fgMark)" stroke="#2C2E38" stroke-width="1.8"/>
+  <path d="M13 33 C19 22, 31 17, 48 19" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.5"/>
+  <path d="M25 22 L37.5 29.5 L25 37 Z" fill="#FFFFFF" stroke="#2C2E38" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M40 34 H46 V43 H51 L43 52.5 L35 43 H40 Z" fill="#FFFFFF" stroke="#2C2E38" stroke-width="1.8" stroke-linejoin="round"/>
+</svg>

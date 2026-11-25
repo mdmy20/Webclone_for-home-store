@@ -6,19 +6,29 @@
   <meta name="description" content="MDY.web.id — Media Downloader, Fetch Media, and AI Clip Studio with Bring Your Own API Key (BYOK)." />
   <meta name="theme-color" content="#F7F5F0" />
   <meta name="google-adsense-account" content="ca-pub-4173955114890278">
-  <title>MDY.web.id — Media Downloader &amp; AI Clip Studio</title>
+  <title>tiksavegram — MDY.web.id</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/tiksavegram-favicon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/tiksavegram-icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/assets/tiksavegram-icon-192.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="preload" as="image" href="/assets/tiksavegram-logo.webp" type="image/webp" fetchpriority="high" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css?v=20261125-wc1" />
   <link rel="stylesheet" href="/css/watercolor-theme.css?v=20261125-wc1" />
+  <link rel="stylesheet" href="/css/tiksavegram-brand.css?v=20261125-tsg1" />
   <link rel="stylesheet" href="/css/video-editor.css?v=20261125-nle-fix2" />
   <!-- Google AdSense Policy-Compliant Script -->
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4173955114890278"
      crossorigin="anonymous"></script>
 </head>
 <body>
+  <!-- Subtle Liquid Glass x Hand-Drawn Sketch Boot Loader -->
+  <div class="tsg-boot-loader" id="tsgBootLoader" aria-hidden="true">
+    <span data-tsg-logo data-size="lg" data-interactive="false">tiksavegram</span>
+    <div class="tsg-boot-bar"><div class="tsg-boot-bar-fill"></div></div>
+  </div>
+
   <!-- Global Abstract Watercolor Texture — Anime Concept Art Paper Background (Static & Thermal-Safe) -->
   <div class="liquid-bg-container wc-paper-bg" aria-hidden="true">
     <div class="wc-wash-layer"></div>
@@ -35,19 +45,8 @@
   <div class="app-shell">
         <header class="topbar" role="banner">
       <div class="topbar-inner">
-        <a href="/" class="brand" id="brandLink" aria-label="MDY Home" data-route="/">
-          <picture>
-            <source srcset="/assets/tiksavegram-logo.webp" type="image/webp" />
-            <img
-              src="/assets/tiksavegram-logo.gif"
-              alt="MDY"
-              class="brand-logo-gif"
-              width="720"
-              height="237"
-              fetchpriority="high"
-              decoding="async"
-            />
-          </picture>
+        <a href="/" class="brand" id="brandLink" aria-label="tiksavegram home" data-route="/">
+          <span data-tsg-logo data-size="md" data-interactive="true">tiksavegram</span>
         </a>
 
         <!-- Desktop Navigation Bar: Home, Downloader, Fetch Media, AI Clip Studio -->
@@ -303,10 +302,9 @@
       <div class="mobile-nav-backdrop" id="mobileNavBackdrop"></div>
       <div class="mobile-nav-content">
         <div class="mobile-nav-header">
-          <picture>
-            <source srcset="/assets/tiksavegram-logo.webp" type="image/webp" />
-            <img src="/assets/tiksavegram-logo.gif" alt="MDY" class="brand-logo-gif" style="width: 135px; height: auto;" />
-          </picture>
+          <a href="/" class="brand" data-route="/" aria-label="tiksavegram home">
+            <span data-tsg-logo data-size="sm" data-interactive="true">tiksavegram</span>
+          </a>
           <button type="button" class="icon-btn" id="mobileNavCloseBtn" aria-label="Close Menu">
             <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
@@ -410,7 +408,9 @@
       <section class="view-section active" id="viewHome" aria-labelledby="heroHeadline">
         <div class="hero-block glass-main-card">
           <div class="glass-specular-ray" aria-hidden="true"></div>
-          <h1 class="hero-title" id="heroHeadline">tiksavegram</h1>
+          <h1 class="hero-title hero-brand-heading" id="heroHeadline" aria-label="tiksavegram">
+            <span data-tsg-logo data-size="lg" data-interactive="true">tiksavegram</span>
+          </h1>
           <p class="hero-subtitle" id="heroSubheadline">Download your media in the quality you want.</p>
 
           <form class="url-form" id="analyzeForm" novalidate onsubmit="return false;">
@@ -524,7 +524,7 @@
         <!-- ANALYZING SKELETON / STATUS -->
         <div class="surface-card status-panel hidden" id="analyzingPanel" role="status" aria-live="polite">
           <div class="status-row">
-            <span class="spinner" aria-hidden="true"></span>
+            <span data-tsg-loader aria-hidden="true"></span>
             <div class="status-text-group">
               <p class="status-title" id="analyzingTitle">Analyzing media streams...</p>
               <p class="status-subtitle">Inspecting available resolutions, codecs, and formats from source.</p>
@@ -549,6 +549,10 @@
 
         <!-- TIKTOK SAVETIK WORKSPACE -->
         <div class="surface-card media-workspace hidden" id="tiktokWorkspace" aria-live="polite">
+          <div class="tsg-downloader-badge-row">
+            <span data-tsg-logo data-size="sm" data-interactive="false">tiksavegram</span>
+            <span style="font-size:0.75rem;color:var(--wc-text-secondary);font-weight:600;">Fast Media Downloader</span>
+          </div>
           <div class="media-summary">
             <div class="media-thumb-wrap" id="ttThumbWrap">
               <img id="ttThumbImg" class="media-thumb hidden" alt="TikTok thumbnail" />
@@ -2525,7 +2529,9 @@
 
     <footer class="footer" role="contentinfo">
       <div class="footer-inner">
-        <span class="footer-brand">Tiksavegram</span>
+        <a href="/" data-route="/" class="footer-brand" aria-label="tiksavegram">
+          <span data-tsg-logo data-size="sm" data-interactive="true">tiksavegram</span>
+        </a>
         <span class="footer-note">Processes publicly accessible media only. Temporary files expire automatically.</span>
       </div>
     </footer>
@@ -2580,6 +2586,8 @@
     </aside>
   </div>
 
+  <!-- tiksavegram Liquid Glass x Hand-Drawn Sketch Reusable Brand Component -->
+  <script src="/js/tiksavegram-brand.js?v=20261125-tsg1"></script>
   <!-- MDY AI Clip Studio & BYOK AI Provider Modules -->
   <script src="/js/ai-clip-studio/vault.js?v=20261125-wc1"></script>
   <script src="/js/ai-clip-studio/project-store.js?v=20261125-wc1"></script>
@@ -2587,7 +2595,7 @@
   <script src="/js/ai-clip-studio/ai-engine.js?v=20261125-wc1"></script>
   <script src="/js/ai-clip-studio/settings-ui.js?v=20261125-wc1"></script>
   <script src="/js/ai-clip-studio/studio-ui.js?v=20261125-wc1"></script>
-  <script src="/js/router.js?v=20261125-wc1"></script>
+  <script src="/js/router.js?v=20261125-tsg1"></script>
   <script src="/js/studio-core.js?v=20261125-cool-iosfix"></script>
   <!-- MDY Video Editor Pro Engine Modules -->
   <script src="/js/video-editor/utils/timecode.js?v=20261125-cool-iosfix"></script>
@@ -2606,7 +2614,7 @@
   <script src="/js/video-editor/engine/timeline-engine.js?v=20261125-cool-iosfix"></script>
   <script src="/js/video-editor/engine/export-engine.js?v=20261125-cool-iosfix"></script>
   <script src="/js/video-editor/components/editor-workspace.js?v=20261125-nle-fix2"></script>
-  <script src="/js/video-studio.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-studio.js?v=20261125-tsg1"></script>
   <script src="/js/audio-studio.js?v=20261125-cool-iosfix"></script>
   <script src="/js/image-studio.js?v=20261125-cool-iosfix"></script>
   <script src="/js/media-tools.js?v=20261125-cool-iosfix"></script>
@@ -2615,6 +2623,6 @@
   <script src="/js/workspace.js?v=20261125-cool-iosfix"></script>
   <script src="/js/mux-mp4.min.js?v=20261125-cool-iosfix"></script>
   <script src="/js/ios-mp4-converter.js?v=20261125-cool-iosfix"></script>
-  <script src="/app.js?v=20261125-wc1" defer></script>
+  <script src="/app.js?v=20261125-tsg1" defer></script>
 </body>
 </html>

@@ -235,4 +235,42 @@ test('MDY.web.id — Global Watercolor Redesign & AI Clip Studio Verification Su
       try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
     }
   });
+
+  await t.test('8. tiksavegram Liquid Glass x Hand-Drawn Sketch branding across all 8 surfaces (strict lowercase)', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    const brandCss = fs.readFileSync(path.join(ROOT, 'public/css/tiksavegram-brand.css'), 'utf8');
+    const brandJs = fs.readFileSync(path.join(ROOT, 'public/js/tiksavegram-brand.js'), 'utf8');
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/manifest.webmanifest'), 'utf8'));
+
+    // Zero legacy GIF/WebP logos or capitalized Tiksavegram/TikSaveGram in UI
+    assert.equal(html.includes('tiksavegram-logo.gif'), false, 'Legacy gif logo must not remain in index.html');
+    assert.equal(html.includes('tiksavegram-logo.webp'), false, 'Legacy webp logo must not remain in index.html');
+    assert.equal(html.includes('TikSaveGram'), false, 'Brand must never use capitalized TikSaveGram');
+    assert.equal(html.includes('Tiksavegram'), false, 'Brand must never use capitalized Tiksavegram');
+
+    // All 8 surfaces present in index.html
+    assert.ok(html.includes('/assets/tiksavegram-favicon.svg'), 'Browser SVG favicon must be linked');
+    assert.ok(html.includes('/assets/tiksavegram-icon-192.png'), 'Apple/PNG icon must be linked');
+    assert.ok(html.includes('/manifest.webmanifest'), 'PWA manifest must be linked');
+    assert.ok(html.includes('id="tsgBootLoader"'), 'Loading screen must exist');
+    assert.ok(html.includes('data-tsg-loader'), 'Downloader analyzing sketch-stroke loader must exist');
+    assert.ok(html.includes('tsg-downloader-badge-row'), 'Downloader workspace must show tiksavegram brand header');
+
+    const logoMounts = html.match(/data-tsg-logo/g) || [];
+    assert.ok(logoMounts.length >= 6, `Expected >= 6 reusable [data-tsg-logo] mounts (boot, navbar, mobile drawer, hero, downloader, footer), got ${logoMounts.length}`);
+
+    // CSS tokens, strict lowercase, liquid glass & sketch animations
+    for (const token of ['--tsg-glass-bg', '--tsg-glass-blur', '--tsg-glass-radius', 'text-transform: lowercase', 'tsgGlassSweep', 'tsgSketchDraw', 'tsgLiquidShimmer']) {
+      assert.ok(brandCss.includes(token), `tiksavegram-brand.css must define ${token}`);
+    }
+    assert.ok(brandJs.includes('tiksave</span><span class="tsg-word-gram">gram</span>'), 'Wordmark must split charcoal tiksave and gradient gram in strict lowercase');
+
+    // PWA manifest & SVG/PNG asset integrity
+    assert.equal(manifest.short_name, 'tiksavegram');
+    assert.equal(manifest.background_color, '#F7F5F0');
+    for (const asset of ['public/assets/tiksavegram-icon.svg', 'public/assets/tiksavegram-favicon.svg', 'public/assets/tiksavegram-icon-192.png', 'public/assets/tiksavegram-icon-512.png']) {
+      assert.ok(fs.existsSync(path.join(ROOT, asset)) && fs.statSync(path.join(ROOT, asset)).size > 200, `Asset ${asset} must exist and be non-empty`);
+    }
+  });
 });
+

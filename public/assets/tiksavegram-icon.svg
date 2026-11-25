@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="tiksavegram icon">
+  <defs>
+    <!-- Pastel Blue -> Purple -> Pink Watercolor Gradient -->
+    <linearGradient id="tsgIconGrad" x1="12%" y1="88%" x2="90%" y2="14%">
+      <stop offset="0%" stop-color="#6FA8F4"/>
+      <stop offset="44%" stop-color="#A66EE8"/>
+      <stop offset="82%" stop-color="#EA67A8"/>
+      <stop offset="100%" stop-color="#F78AB8"/>
+    </linearGradient>
+    <linearGradient id="tsgIconWash" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.62"/>
+      <stop offset="45%" stop-color="#C7B9E5" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#EBC6AD" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="tsgArrowStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#353844"/>
+      <stop offset="100%" stop-color="#5B3984"/>
+    </linearGradient>
+    <pattern id="tsgCrossHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#292B32" stroke-width="0.55" stroke-opacity="0.11"/>
+      <line x1="0" y1="4" x2="8" y2="4" stroke="#6E4E9C" stroke-width="0.4" stroke-opacity="0.08"/>
+    </pattern>
+  </defs>
+
+  <!-- Subtle watercolor bleed halo behind rounded square -->
+  <rect x="14" y="16" width="84" height="80" rx="24" fill="url(#tsgIconGrad)" opacity="0.24" transform="rotate(-3 56 56)"/>
+
+  <!-- Primary organic rounded-square with watercolor fill -->
+  <path d="M35 17 C55 14.5, 76 14.2, 87 19.5 C98 24.8, 100.5 41, 99.5 60 C98.5 79, 95 92.5, 81 95.8 C65 99.5, 42 98.5, 29 94.2 C16.5 90, 14.5 74, 15.8 55 C17 36, 19.5 19, 35 17 Z"
+        fill="url(#tsgIconGrad)"/>
+
+  <!-- Internal curved glass fold & soft specular highlight -->
+  <path d="M18 59 C25 38, 49 27, 89 31 C96 32, 98 44, 97 58 C95 77, 91 90, 77 93 C58 97, 34 95, 22 89 C16 83, 15.5 70, 18 59 Z"
+        fill="url(#tsgIconWash)"/>
+  <path d="M27 25 C44 19.5, 67 19, 82 23.5" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" opacity="0.65"/>
+
+  <!-- Subtle pencil cross-hatching texture inside icon -->
+  <path d="M35 17 C55 14.5, 76 14.2, 87 19.5 C98 24.8, 100.5 41, 99.5 60 C98.5 79, 95 92.5, 81 95.8 C65 99.5, 42 98.5, 29 94.2 C16.5 90, 14.5 74, 15.8 55 C17 36, 19.5 19, 35 17 Z"
+        fill="url(#tsgCrossHatch)"/>
+
+  <!-- Layered hand-drawn graphite sketch outlines (organic double contour) -->
+  <path d="M35.5 17.5 C55 15, 75.5 14.8, 86.5 20 C97.5 25, 100 41, 99 60 C98 78.5, 94.5 92, 80.5 95.3 C64.5 99, 42.5 98, 29.5 93.8 C17 89.5, 15 74, 16.3 55 C17.5 36.5, 20 19.5, 35.5 17.5 Z"
+        stroke="#2C2E38" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M32 21.5 C50 17.5, 73 17.5, 85 22.5 C95 26.8, 97.5 42, 96.5 59.5 C95.5 76.5, 91.5 89.5, 78 93 C62 96.5, 40 96, 27.5 91.5 C18 87.5, 17 72, 18.2 55.5"
+        stroke="#3A3D4A" stroke-width="1.05" stroke-linecap="round" opacity="0.62" fill="none"/>
+  <!-- Inner sweeping ribbon sketch line -->
+  <path d="M18.5 69 C28 45, 53 31, 96 34.5" stroke="#2E303B" stroke-width="1.35" stroke-linecap="round" opacity="0.58" fill="none"/>
+
+  <!-- White Play Triangle with hand-drawn graphite outline -->
+  <path d="M47 41.5 C47 38.8, 49.8 37.3, 52.2 38.7 L71.5 50.2 C73.8 51.6, 73.8 54.9, 71.5 56.3 L52.2 67.8 C49.8 69.2, 47 67.7, 47 65 Z"
+        fill="#FFFFFF" fill-opacity="0.96" stroke="#2D2F3A" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M49.5 42.2 L68.2 53.2" stroke="#C7B9E5" stroke-width="1.1" stroke-linecap="round" opacity="0.7"/>
+
+  <!-- Integrated Download Arrow overlapping bottom-right -->
+  <path d="M77.5 62.5 C77.5 60.6, 79 59, 81 59 L88.5 59 C90.4 59, 92 60.6, 92 62.5 L92 78 L98.5 78 C101.4 78, 102.9 81.4, 100.9 83.5 L87.4 98.2 C85.9 99.8, 83.4 99.8, 81.9 98.2 L68.4 83.5 C66.4 81.4, 67.9 78, 70.8 78 L77.5 78 Z"
+        fill="#FFFFFF" stroke="url(#tsgArrowStroke)" stroke-width="2.4" stroke-linejoin="round"/>
+  <!-- Subtle sketch accent inside arrow -->
+  <path d="M84.6 95.8 L96.8 82.4" stroke="#B99AE6" stroke-width="1.4" stroke-linecap="round" opacity="0.75"/>
+</svg>

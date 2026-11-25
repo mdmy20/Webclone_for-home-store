@@ -16,25 +16,25 @@
     '/': {
       view: 'home',
       category: 'downloader',
-      title: 'Tiksavegram - Media Downloader',
+      title: 'tiksavegram — MDY.web.id',
       description: 'Professional media processing and high-speed social downloader in your browser.'
     },
     '/downloader': {
       view: 'home',
       category: 'downloader',
-      title: 'Media Downloader — Tiksavegram',
+      title: 'Media Downloader — tiksavegram',
       description: 'Download media from TikTok, Instagram, YouTube, X, Reddit, and more.'
     },
     '/terapikpak-downloader': {
       view: 'terapikpak',
       category: 'terapikpak',
-      title: 'TerapikPak Downloader — Tiksavegram',
+      title: 'TerapikPak Downloader — tiksavegram',
       description: 'Dedicated PikPak & TeraBox cloud storage browser, folder navigator, and high-speed media downloader.'
     },
     '/fetch-media': {
       view: 'fetch',
       category: 'fetch',
-      title: 'Downloader Fetch (Media Sniffer) — Tiksavegram',
+      title: 'Fetch Media (Sniffer) — tiksavegram',
       description: 'Universal media sniffer for Peachr.tv, RedGIFs, SpankBang, Pornhub, 1024Tera, and web streams.'
     },
 

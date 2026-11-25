@@ -298,7 +298,9 @@
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', state.settings.theme === 'light' ? '#F7F5F0' : '#17181D');
     const dict = I18N[state.settings.language] || I18N.en;
-    els.heroHeadline.textContent = dict.heroHeadline;
+    if (els.heroHeadline && !els.heroHeadline.querySelector('[data-tsg-logo]')) {
+      els.heroHeadline.textContent = dict.heroHeadline;
+    }
     els.heroSubheadline.textContent = dict.heroSubheadline;
     if (!state.platform) els.urlInput.placeholder = dict.inputPlaceholder;
     els.analyzeBtnText.textContent = dict.analyze;

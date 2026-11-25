@@ -689,7 +689,7 @@ window.MDY_VIDEO_STUDIO = (function () {
   }
 
   function addTextOverlayPrompt() {
-    const text = prompt('Enter overlay text:', 'Tiksavegram');
+    const text = prompt('Enter overlay text:', 'tiksavegram');
     if (!text) return;
     editorState.textOverlays.push({
       id: `txt_${Date.now()}`,

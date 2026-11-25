@@ -1,0 +1,439 @@
+/* ==========================================================================
+   TIKSAVEGRAM — LIQUID GLASS × HAND-DRAWN SKETCH BRANDING SYSTEM
+   Apple Liquid Glass × Colored Pencil Sketch × Pastel Watercolor
+   Strict lowercase "tiksavegram" wordmark + rounded-square play/download mark
+   ========================================================================== */
+
+:root,
+html[data-theme="light"] {
+  --tsg-glass-bg: rgba(255, 255, 255, 0.56);
+  --tsg-glass-bg-hover: rgba(255, 255, 255, 0.72);
+  --tsg-glass-blur: 12px;
+  --tsg-glass-radius: 999px;
+  --tsg-glass-border: rgba(167, 152, 214, 0.42);
+  --tsg-glass-border-hover: rgba(154, 122, 224, 0.65);
+  --tsg-ink-charcoal: #2B2D36;
+  --tsg-ink-sketch: rgba(43, 45, 54, 0.48);
+  --tsg-grad-blue: #79B2F4;
+  --tsg-grad-purple: #9B5DE5;
+  --tsg-grad-pink: #ED66A5;
+  --tsg-wash-blue: rgba(133, 182, 242, 0.24);
+  --tsg-wash-purple: rgba(182, 146, 232, 0.22);
+  --tsg-wash-pink: rgba(242, 150, 194, 0.24);
+  --tsg-specular-top: rgba(255, 255, 255, 0.88);
+  --tsg-specular-soft: rgba(255, 255, 255, 0.42);
+  --tsg-shadow-outer:
+    0 8px 24px -10px rgba(84, 72, 128, 0.20),
+    0 2px 6px rgba(41, 43, 50, 0.06);
+  --tsg-shadow-hover:
+    0 12px 30px -10px rgba(126, 92, 192, 0.28),
+    0 4px 12px rgba(121, 178, 244, 0.16);
+  --tsg-shadow-inner:
+    inset 0 1.5px 1px var(--tsg-specular-top),
+    inset 0 -2px 5px rgba(138, 114, 198, 0.16),
+    inset 2px 0 6px rgba(121, 178, 244, 0.18),
+    inset -2px 0 6px rgba(237, 102, 165, 0.18);
+  --tsg-opacity-hatch: 0.14;
+}
+
+html[data-theme="dark"],
+html[data-theme="obsidian"] {
+  --tsg-glass-bg: rgba(34, 37, 48, 0.68);
+  --tsg-glass-bg-hover: rgba(44, 48, 62, 0.82);
+  --tsg-glass-border: rgba(176, 158, 224, 0.34);
+  --tsg-glass-border-hover: rgba(199, 185, 229, 0.56);
+  --tsg-ink-charcoal: #F0EEF5;
+  --tsg-ink-sketch: rgba(240, 238, 245, 0.38);
+  --tsg-wash-blue: rgba(121, 178, 244, 0.14);
+  --tsg-wash-purple: rgba(155, 93, 229, 0.16);
+  --tsg-wash-pink: rgba(237, 102, 165, 0.14);
+  --tsg-specular-top: rgba(255, 255, 255, 0.22);
+  --tsg-specular-soft: rgba(255, 255, 255, 0.08);
+  --tsg-shadow-outer:
+    0 10px 28px -10px rgba(0, 0, 0, 0.52),
+    0 2px 6px rgba(0, 0, 0, 0.32);
+  --tsg-shadow-hover:
+    0 14px 34px -10px rgba(155, 93, 229, 0.26),
+    0 4px 12px rgba(0, 0, 0, 0.42);
+  --tsg-shadow-inner:
+    inset 0 1.5px 1px var(--tsg-specular-top),
+    inset 0 -2px 6px rgba(155, 93, 229, 0.18),
+    inset 2px 0 6px rgba(121, 178, 244, 0.14),
+    inset -2px 0 6px rgba(237, 102, 165, 0.14);
+  --tsg-opacity-hatch: 0.10;
+}
+
+/* ==========================================================================
+   LIQUID GLASS PILL CONTAINER
+   ========================================================================== */
+.tsg-logo-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tsg-gap, 9px);
+  padding: var(--tsg-pad-y, 6px) var(--tsg-pad-x, 15px) var(--tsg-pad-y, 6px) var(--tsg-pad-l, 10px);
+  border-radius: var(--tsg-glass-radius);
+  background:
+    radial-gradient(120% 140% at 8% 72%, var(--tsg-wash-blue) 0%, transparent 56%),
+    radial-gradient(110% 140% at 52% 45%, var(--tsg-wash-purple) 0%, transparent 62%),
+    radial-gradient(120% 140% at 94% 38%, var(--tsg-wash-pink) 0%, transparent 58%),
+    var(--tsg-glass-bg);
+  backdrop-filter: blur(var(--tsg-glass-blur)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--tsg-glass-blur)) saturate(145%);
+  border: 1.25px solid var(--tsg-glass-border);
+  box-shadow: var(--tsg-shadow-outer), var(--tsg-shadow-inner);
+  overflow: hidden;
+  isolation: isolate;
+  text-decoration: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s ease,
+    border-color 0.24s ease,
+    background-color 0.24s ease;
+}
+
+/* Layered hand-drawn glass rim + fine diagonal pencil hatching */
+.tsg-logo-pill::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  border: 1px solid var(--tsg-specular-soft);
+  background-image:
+    repeating-linear-gradient(
+      -34deg,
+      rgba(43, 45, 54, var(--tsg-opacity-hatch)) 0px,
+      rgba(43, 45, 54, var(--tsg-opacity-hatch)) 0.6px,
+      transparent 0.6px,
+      transparent 7px
+    );
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Slow Liquid Glass Specular Reflection Sweep */
+.tsg-logo-pill::after {
+  content: "";
+  position: absolute;
+  top: -35%;
+  left: -40%;
+  width: 48%;
+  height: 170%;
+  background: linear-gradient(
+    108deg,
+    transparent 15%,
+    rgba(255, 255, 255, 0.42) 48%,
+    rgba(255, 255, 255, 0.08) 62%,
+    transparent 85%
+  );
+  transform: skewX(-20deg) translateX(-110%);
+  animation: tsgGlassSweep 9.5s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+
+html[data-theme="dark"] .tsg-logo-pill::after {
+  background: linear-gradient(
+    108deg,
+    transparent 15%,
+    rgba(255, 255, 255, 0.14) 48%,
+    rgba(199, 185, 229, 0.08) 62%,
+    transparent 85%
+  );
+}
+
+/* Glossy Top-Edge Specular Refraction Arcs */
+.tsg-glass-glint {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Interactive Hover Refraction & Click Micro-Interaction */
+.tsg-logo-pill.is-interactive {
+  cursor: pointer;
+}
+.tsg-logo-pill.is-interactive:hover {
+  background-color: var(--tsg-glass-bg-hover);
+  border-color: var(--tsg-glass-border-hover);
+  box-shadow: var(--tsg-shadow-hover), var(--tsg-shadow-inner);
+  transform: translateY(-1px);
+}
+.tsg-logo-pill.is-interactive:hover::after {
+  animation-duration: 2.6s;
+}
+.tsg-logo-pill.is-interactive:hover .tsg-icon-svg {
+  transform: rotate(-3deg) scale(1.05);
+}
+.tsg-logo-pill.is-interactive:active {
+  transform: translateY(0) scale(0.965);
+  transition-duration: 0.09s;
+}
+
+/* ==========================================================================
+   ICON MARK + STRICT LOWERCASE WORDMARK ("tiksavegram")
+   ========================================================================== */
+.tsg-icon-svg {
+  position: relative;
+  z-index: 2;
+  width: var(--tsg-icon-size, 30px);
+  height: var(--tsg-icon-size, 30px);
+  flex-shrink: 0;
+  display: block;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tsg-wordmark-wrap {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1;
+}
+
+.tsg-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: var(--tsg-font-size, 1.15rem);
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: -0.025em;
+  text-transform: lowercase !important; /* Enforce strict lowercase tiksavegram */
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.tsg-word-tiksave {
+  color: var(--tsg-ink-charcoal);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+html[data-theme="dark"] .tsg-word-tiksave {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.tsg-word-gram {
+  background: linear-gradient(95deg, var(--tsg-grad-purple) 0%, #C459C8 52%, var(--tsg-grad-pink) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  padding-right: 2px; /* prevent italic clipping on trailing 'm' */
+}
+
+/* Twin hand-drawn pastel underline swooshes */
+.tsg-swoosh-svg {
+  width: 100%;
+  height: var(--tsg-swoosh-h, 7px);
+  margin-top: 1px;
+  display: block;
+  overflow: visible;
+}
+
+/* ==========================================================================
+   RESPONSIVE SIZE VARIANTS
+   ========================================================================== */
+.tsg-size-sm {
+  --tsg-gap: 7px;
+  --tsg-pad-y: 4px;
+  --tsg-pad-x: 12px;
+  --tsg-pad-l: 8px;
+  --tsg-icon-size: 22px;
+  --tsg-font-size: 0.94rem;
+  --tsg-swoosh-h: 5px;
+}
+
+.tsg-size-md {
+  --tsg-gap: 9px;
+  --tsg-pad-y: 5px;
+  --tsg-pad-x: 15px;
+  --tsg-pad-l: 9px;
+  --tsg-icon-size: 28px;
+  --tsg-font-size: 1.12rem;
+  --tsg-swoosh-h: 6px;
+}
+
+.tsg-size-lg {
+  --tsg-gap: 14px;
+  --tsg-pad-y: 11px;
+  --tsg-pad-x: 26px;
+  --tsg-pad-l: 16px;
+  --tsg-icon-size: 52px;
+  --tsg-font-size: clamp(1.75rem, 4.2vw, 2.55rem);
+  --tsg-swoosh-h: 11px;
+  box-shadow:
+    0 16px 38px -14px rgba(114, 86, 178, 0.24),
+    0 4px 12px rgba(41, 43, 50, 0.06),
+    var(--tsg-shadow-inner);
+}
+
+.tsg-size-icon {
+  --tsg-gap: 0px;
+  --tsg-pad-y: 7px;
+  --tsg-pad-x: 7px;
+  --tsg-pad-l: 7px;
+  --tsg-icon-size: 30px;
+  border-radius: 14px;
+}
+
+/* Hero Container Alignment */
+.hero-brand-heading {
+  margin: 0 auto 10px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/* Downloader Workspace Brand Chip */
+.tsg-downloader-badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--wc-border, #E8E5DF);
+}
+
+/* ==========================================================================
+   LOADING SCREEN & ANALYZING SKETCH-STROKE LOADER
+   ========================================================================== */
+.tsg-boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--wc-bg, #F7F5F0);
+  transition: opacity 0.34s ease, visibility 0.34s ease;
+}
+.tsg-boot-loader.is-done {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.tsg-sketch-loader {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background:
+    radial-gradient(circle at 20% 80%, var(--tsg-wash-blue), transparent 60%),
+    radial-gradient(circle at 80% 20%, var(--tsg-wash-pink), transparent 60%),
+    var(--tsg-glass-bg);
+  border: 1px solid var(--tsg-glass-border);
+  box-shadow: var(--tsg-shadow-inner);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.tsg-sketch-loader svg {
+  width: 28px;
+  height: 28px;
+}
+
+.tsg-sketch-stroke-anim {
+  stroke-dasharray: 240;
+  stroke-dashoffset: 240;
+  animation: tsgSketchDraw 1.7s ease-in-out infinite;
+}
+
+.tsg-boot-bar {
+  width: 140px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(167, 152, 214, 0.22);
+  overflow: hidden;
+}
+.tsg-boot-bar-fill {
+  width: 55%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--tsg-grad-blue), var(--tsg-grad-purple), var(--tsg-grad-pink));
+  animation: tsgLiquidShimmer 1.2s ease-in-out infinite;
+}
+
+@keyframes tsgGlassSweep {
+  0%, 72% {
+    transform: skewX(-20deg) translateX(-140%);
+    opacity: 0;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  96% {
+    transform: skewX(-20deg) translateX(340%);
+    opacity: 0.9;
+  }
+  100% {
+    transform: skewX(-20deg) translateX(360%);
+    opacity: 0;
+  }
+}
+
+@keyframes tsgSketchDraw {
+  0% {
+    stroke-dashoffset: 240;
+    opacity: 0.6;
+  }
+  50% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -240;
+    opacity: 0.6;
+  }
+}
+
+@keyframes tsgLiquidShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+
+/* Responsive Adjustments */
+@media (max-width: 768px) {
+  .tsg-size-md {
+    --tsg-gap: 7px;
+    --tsg-pad-y: 4px;
+    --tsg-pad-x: 11px;
+    --tsg-pad-l: 7px;
+    --tsg-icon-size: 24px;
+    --tsg-font-size: 0.98rem;
+    --tsg-swoosh-h: 5px;
+  }
+  .tsg-size-lg {
+    --tsg-gap: 10px;
+    --tsg-pad-y: 9px;
+    --tsg-pad-x: 18px;
+    --tsg-pad-l: 12px;
+    --tsg-icon-size: 38px;
+    --tsg-swoosh-h: 8px;
+  }
+}
+
+/* Respect accessibility reduced-motion & mobile thermal savings */
+@media (prefers-reduced-motion: reduce) {
+  .tsg-logo-pill::after,
+  .tsg-sketch-stroke-anim,
+  .tsg-boot-bar-fill {
+    animation: none !important;
+  }
+}
