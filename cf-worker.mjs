@@ -126,7 +126,16 @@ function wFindFirstBox(boxes, type) {
   }
   return null;
 }
-function buildFtypBoxWorker(format) {
+function wReadU16(u8, off) {
+  return ((u8[off] << 8) | u8[off + 1]) >>> 0;
+}
+function wWriteType(u8, off, typeStr) {
+  u8[off] = typeStr.charCodeAt(0) & 0xff;
+  u8[off + 1] = typeStr.charCodeAt(1) & 0xff;
+  u8[off + 2] = typeStr.charCodeAt(2) & 0xff;
+  u8[off + 3] = typeStr.charCodeAt(3) & 0xff;
+}
+function buildFtypBoxWorker(format, opts = {}) {
   const fmt = resolveWorkerVideoFormat(format);
   const enc = (s) => Uint8Array.from([s.charCodeAt(0) & 0xff, s.charCodeAt(1) & 0xff, s.charCodeAt(2) & 0xff, s.charCodeAt(3) & 0xff]);
   if (fmt === 'mov') {
@@ -145,41 +154,224 @@ function buildFtypBoxWorker(format) {
     payload.set(enc('isom'), 16);
     return wMakeBox('ftyp', payload);
   }
-  const payload = new Uint8Array(24);
+  const brands = opts.hasHevc
+    ? ['mp42', 'mp41', 'isom', 'iso2', 'hvc1']
+    : ['mp42', 'mp41', 'isom', 'iso2', 'avc1'];
+  const payload = new Uint8Array(8 + brands.length * 4);
   payload.set(enc('mp42'), 0);
   wWriteU32(payload, 4, 0);
-  payload.set(enc('mp42'), 8);
-  payload.set(enc('mp41'), 12);
-  payload.set(enc('isom'), 16);
-  payload.set(enc('avc1'), 20);
+  for (let i = 0; i < brands.length; i++) payload.set(enc(brands[i]), 8 + i * 4);
   return wMakeBox('ftyp', payload);
 }
+function wNormalizeStsdBox(stsdRaw) {
+  const out = new Uint8Array(stsdRaw);
+  const info = { codec: '', width: 0, height: 0, nalLengthSize: 4, isAvc: false, isHevc: false };
+  if (out.byteLength < 24) return { bytes: out, info };
+  const entryCount = wReadU32(out, 12);
+  let pos = 16;
+  for (let i = 0; i < entryCount && pos + 8 <= out.byteLength; i++) {
+    const entrySize = wReadU32(out, pos);
+    if (entrySize < 8 || pos + entrySize > out.byteLength) break;
+    let codecType = wReadType(out, pos + 4);
+    const entryEnd = pos + entrySize;
+    if (codecType === 'avc1' || codecType === 'avc3' || codecType === 'hvc1' || codecType === 'hev1' || codecType === 'mp4v' || codecType === 'vp09' || codecType === 'av01') {
+      if (pos + 36 <= entryEnd) {
+        const w = wReadU16(out, pos + 32);
+        const h = wReadU16(out, pos + 34);
+        if (w > 0 && h > 0) { info.width = w; info.height = h; }
+      }
+      const childBoxes = pos + 86 <= entryEnd ? wParseBoxes(out, pos + 86, entryEnd) : [];
+      if (codecType === 'hev1' && wFindFirstBox(childBoxes, 'hvcC')) {
+        wWriteType(out, pos + 4, 'hvc1');
+        codecType = 'hvc1';
+      } else if (codecType === 'avc3' && wFindFirstBox(childBoxes, 'avcC')) {
+        wWriteType(out, pos + 4, 'avc1');
+        codecType = 'avc1';
+      }
+      if (codecType === 'avc1' || codecType === 'avc3') {
+        info.isAvc = true;
+        const avcC = wFindFirstBox(childBoxes, 'avcC');
+        if (avcC && avcC.dataStart + 4 < avcC.end) info.nalLengthSize = (out[avcC.dataStart + 4] & 0x03) + 1;
+      } else if (codecType === 'hvc1' || codecType === 'hev1') {
+        info.isHevc = true;
+        const hvcC = wFindFirstBox(childBoxes, 'hvcC');
+        if (hvcC && hvcC.dataStart + 21 < hvcC.end) info.nalLengthSize = (out[hvcC.dataStart + 21] & 0x03) + 1;
+      }
+    }
+    if (!info.codec) info.codec = codecType;
+    pos = entryEnd;
+  }
+  return { bytes: out, info };
+}
+function wSampleContainsIdrNal(buf, offset, size, nalLengthSize, isAvc, isHevc) {
+  if (!buf || size <= nalLengthSize || offset < 0 || offset + size > buf.byteLength) return false;
+  const lenBytes = nalLengthSize >= 1 && nalLengthSize <= 4 ? nalLengthSize : 4;
+  let p = offset;
+  const end = offset + size;
+  while (p + lenBytes < end) {
+    let nalLen = 0;
+    for (let b = 0; b < lenBytes; b++) nalLen = (nalLen << 8) | buf[p + b];
+    p += lenBytes;
+    if (nalLen <= 0 || p + nalLen > end) break;
+    const fb = buf[p];
+    if (isAvc && (fb & 0x1f) === 5) return true;
+    if (isHevc) {
+      const nt = (fb >>> 1) & 0x3f;
+      if (nt >= 16 && nt <= 21) return true;
+    }
+    p += nalLen;
+  }
+  return false;
+}
+function wPatchTrackHeader(tkhdRaw, durationInMvhdScale, fallbackWidth = 0, fallbackHeight = 0) {
+  const out = new Uint8Array(tkhdRaw);
+  const ver = out[8];
+  out[9] = 0; out[10] = 0; out[11] = 7;
+  if (durationInMvhdScale !== null && durationInMvhdScale !== undefined) {
+    if (ver === 1 && out.byteLength >= 44) wWriteU64(out, 36, durationInMvhdScale);
+    else if (ver === 0 && out.byteLength >= 32) wWriteU32(out, 28, durationInMvhdScale);
+  }
+  if (fallbackWidth > 0 && fallbackHeight > 0 && out.byteLength >= 92) {
+    const wOff = out.byteLength - 8;
+    const hOff = out.byteLength - 4;
+    if (wReadU32(out, wOff) === 0 || wReadU32(out, hOff) === 0) {
+      wWriteU32(out, wOff, (fallbackWidth & 0xffff) << 16);
+      wWriteU32(out, hOff, (fallbackHeight & 0xffff) << 16);
+    }
+  }
+  return out;
+}
+function wBuildStcoOrCo64(offsets, useCo64) {
+  if (useCo64) {
+    const coBuf = new Uint8Array(4 + offsets.length * 8);
+    wWriteU32(coBuf, 0, offsets.length);
+    for (let i = 0; i < offsets.length; i++) wWriteU64(coBuf, 4 + i * 8, offsets[i]);
+    return wMakeFullBox('co64', 0, 0, coBuf);
+  }
+  const coBuf = new Uint8Array(4 + offsets.length * 4);
+  wWriteU32(coBuf, 0, offsets.length);
+  for (let i = 0; i < offsets.length; i++) wWriteU32(coBuf, 4 + i * 4, offsets[i]);
+  return wMakeFullBox('stco', 0, 0, coBuf);
+}
+function wRebuildProgressiveMoov(rawU8, moovBox, offsetMapper) {
+  let hasHevc = false;
+  function rebuildStbl(stblBox, dims) {
+    const outKids = [];
+    for (const kb of wParseBoxes(rawU8, stblBox.dataStart, stblBox.end)) {
+      if (kb.type === 'stsd') {
+        const norm = wNormalizeStsdBox(rawU8.slice(kb.start, kb.end));
+        if (norm.info.isHevc) hasHevc = true;
+        if (norm.info.width > 0 && norm.info.height > 0) { dims.w = norm.info.width; dims.h = norm.info.height; }
+        outKids.push(norm.bytes);
+      } else if (kb.type === 'stco') {
+        const count = wReadU32(rawU8, kb.dataStart + 4);
+        const offsets = new Array(count);
+        let overflow = false;
+        for (let i = 0; i < count; i++) {
+          const newOff = offsetMapper ? offsetMapper(wReadU32(rawU8, kb.dataStart + 8 + i * 4)) : wReadU32(rawU8, kb.dataStart + 8 + i * 4);
+          if (newOff > 0xffffffff) overflow = true;
+          offsets[i] = newOff;
+        }
+        outKids.push(wBuildStcoOrCo64(offsets, overflow));
+      } else if (kb.type === 'co64') {
+        const count = wReadU32(rawU8, kb.dataStart + 4);
+        const offsets = new Array(count);
+        for (let i = 0; i < count; i++) {
+          const oldOff = wReadU64(rawU8, kb.dataStart + 8 + i * 8);
+          offsets[i] = offsetMapper ? offsetMapper(oldOff) : oldOff;
+        }
+        outKids.push(wBuildStcoOrCo64(offsets, true));
+      } else {
+        outKids.push(rawU8.slice(kb.start, kb.end));
+      }
+    }
+    return wMakeBox('stbl', ...outKids);
+  }
+  function rebuildMinf(minfBox, dims) {
+    const outKids = [];
+    for (const kb of wParseBoxes(rawU8, minfBox.dataStart, minfBox.end)) {
+      outKids.push(kb.type === 'stbl' ? rebuildStbl(kb, dims) : rawU8.slice(kb.start, kb.end));
+    }
+    return wMakeBox('minf', ...outKids);
+  }
+  function rebuildMdia(mdiaBox, dims) {
+    const outKids = [];
+    for (const kb of wParseBoxes(rawU8, mdiaBox.dataStart, mdiaBox.end)) {
+      outKids.push(kb.type === 'minf' ? rebuildMinf(kb, dims) : rawU8.slice(kb.start, kb.end));
+    }
+    return wMakeBox('mdia', ...outKids);
+  }
+  function rebuildTrak(trakBox) {
+    const kids = wParseBoxes(rawU8, trakBox.dataStart, trakBox.end);
+    const dims = { w: 0, h: 0 };
+    let mdiaOut = null;
+    for (const kb of kids) {
+      if (kb.type === 'mdia') mdiaOut = rebuildMdia(kb, dims);
+    }
+    const outKids = [];
+    for (const kb of kids) {
+      if (kb.type === 'tkhd') outKids.push(wPatchTrackHeader(rawU8.slice(kb.start, kb.end), null, dims.w, dims.h));
+      else if (kb.type === 'mdia') outKids.push(mdiaOut);
+      else outKids.push(rawU8.slice(kb.start, kb.end));
+    }
+    return wMakeBox('trak', ...outKids);
+  }
+  const outMoovKids = [];
+  for (const kb of wParseBoxes(rawU8, moovBox.dataStart, moovBox.end)) {
+    if (kb.type === 'trak') outMoovKids.push(rebuildTrak(kb));
+    else if (kb.type === 'mvex') continue;
+    else outMoovKids.push(rawU8.slice(kb.start, kb.end));
+  }
+  return { bytes: wMakeBox('moov', ...outMoovKids), hasHevc };
+}
 function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
-  const rawCombined = Array.isArray(parts) ? wConcatU8(parts) : (parts instanceof Uint8Array ? parts : new Uint8Array(parts));
+  const rawCombined = Array.isArray(parts)
+    ? (parts.length === 1 && parts[0] instanceof Uint8Array ? parts[0] : wConcatU8(parts))
+    : (parts instanceof Uint8Array ? parts : new Uint8Array(parts));
   const topBoxes = wParseBoxes(rawCombined, 0, rawCombined.byteLength);
   const moovBox = wFindFirstBox(topBoxes, 'moov');
   if (!moovBox) throw new Error('Missing moov');
+
+  const hasMoof = topBoxes.some(b => b.type === 'moof');
+  if (!hasMoof) {
+    const otherNonMdat = [];
+    const mdatBoxes = [];
+    for (const b of topBoxes) {
+      if (b.type === 'ftyp' || b.type === 'moov' || b.type === 'free' || b.type === 'skip' || b.type === 'wide') continue;
+      if (b.type === 'mdat') mdatBoxes.push({ oldStart: b.start, oldEnd: b.end, bytes: rawCombined.subarray(b.start, b.end) });
+      else otherNonMdat.push(rawCombined.subarray(b.start, b.end));
+    }
+    if (mdatBoxes.length === 0) return rawCombined;
+    const pass1 = wRebuildProgressiveMoov(rawCombined, moovBox, null);
+    const newFtyp = buildFtypBoxWorker(outputFormat, { hasHevc: pass1.hasHevc });
+    let otherLen = 0;
+    for (let i = 0; i < otherNonMdat.length; i++) otherLen += otherNonMdat[i].byteLength;
+    const makeMapper = (moovSize) => {
+      let cur = newFtyp.byteLength + moovSize + otherLen;
+      const ranges = mdatBoxes.map(m => {
+        const delta = cur - m.oldStart;
+        cur += m.bytes.byteLength;
+        return { oldStart: m.oldStart, oldEnd: m.oldEnd, delta };
+      });
+      const primaryDelta = ranges[0].delta;
+      return (oldOff) => {
+        for (let i = 0; i < ranges.length; i++) {
+          if (oldOff >= ranges[i].oldStart && oldOff < ranges[i].oldEnd) return oldOff + ranges[i].delta;
+        }
+        return oldOff + primaryDelta;
+      };
+    };
+    let moovRebuilt = wRebuildProgressiveMoov(rawCombined, moovBox, makeMapper(pass1.bytes.byteLength));
+    if (moovRebuilt.bytes.byteLength !== pass1.bytes.byteLength) {
+      moovRebuilt = wRebuildProgressiveMoov(rawCombined, moovBox, makeMapper(moovRebuilt.bytes.byteLength));
+    }
+    return wConcatU8([newFtyp, moovRebuilt.bytes, ...otherNonMdat, ...mdatBoxes.map(m => m.bytes)]);
+  }
 
   const moovChildren = wParseBoxes(rawCombined, moovBox.dataStart, moovBox.end);
   const mvhdBox = wFindFirstBox(moovChildren, 'mvhd');
   let nextTrackId = 3;
   if (mvhdBox) nextTrackId = wReadU32(rawCombined, mvhdBox.end - 4) || 3;
-
-  const hasMoof = topBoxes.some(b => b.type === 'moof');
-  if (!hasMoof) {
-    const newFtyp = buildFtypBoxWorker(outputFormat);
-    let moovBuf = null;
-    const otherNonMdat = [];
-    const mdatList = [];
-    for (const b of topBoxes) {
-      if (b.type === 'ftyp') continue;
-      if (b.type === 'moov') moovBuf = rawCombined.slice(b.start, b.end);
-      else if (b.type === 'mdat') mdatList.push(rawCombined.slice(b.start, b.end));
-      else if (b.type !== 'free' && b.type !== 'skip') otherNonMdat.push(rawCombined.slice(b.start, b.end));
-    }
-    if (!moovBuf || mdatList.length === 0) return rawCombined;
-    return wConcatU8([newFtyp, moovBuf, ...otherNonMdat, ...mdatList]);
-  }
 
   const mvexDefaults = new Map();
   const mvexBox = wFindFirstBox(moovChildren, 'mvex');
@@ -216,10 +408,15 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
     const handlerType = wReadType(rawCombined, hdlr.dataStart + 8);
     const minfHeaderRaw = [];
     let stsdCopy = null;
+    let stsdInfo = null;
     for (const mk of wParseBoxes(rawCombined, minf.dataStart, minf.end)) {
       if (mk.type === 'stbl') {
         const stsd = wFindFirstBox(wParseBoxes(rawCombined, mk.dataStart, mk.end), 'stsd');
-        if (stsd) stsdCopy = rawCombined.slice(stsd.start, stsd.end);
+        if (stsd) {
+          const norm = wNormalizeStsdBox(rawCombined.slice(stsd.start, stsd.end));
+          stsdCopy = norm.bytes;
+          stsdInfo = norm.info;
+        }
       } else {
         minfHeaderRaw.push(rawCombined.slice(mk.start, mk.end));
       }
@@ -234,6 +431,7 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
       hdlrCopy: rawCombined.slice(hdlr.start, hdlr.end),
       minfHeaderRaw,
       stsdCopy,
+      stsdInfo: stsdInfo || { codec: '', width: 0, height: 0, nalLengthSize: 4, isAvc: false, isHevc: false },
       defaults: mvexDefaults.get(trackId) || { defaultDescIndex: 1, defaultDuration: 0, defaultSize: 0, defaultFlags: 0 },
       samples: [],
       chunks: [],
@@ -280,9 +478,12 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
         let p = trun.dataStart + 8;
         let sampleStartOffset = runningMdatOffset;
         if (trFlags & 0x000001) {
-          const candidate = baseDataOffset + wReadI32(rawCombined, p);
+          const dataOffset = wReadI32(rawCombined, p);
           p += 4;
-          if (candidate >= pairedMdat.dataStart && candidate < pairedMdat.end) sampleStartOffset = candidate;
+          const candidateBase = baseDataOffset + dataOffset;
+          const candidateMoof = box.start + dataOffset;
+          if (candidateBase >= pairedMdat.dataStart && candidateBase < pairedMdat.end) sampleStartOffset = candidateBase;
+          else if (candidateMoof >= pairedMdat.dataStart && candidateMoof < pairedMdat.end) sampleStartOffset = candidateMoof;
         }
         let firstSampleFlags = defFlags;
         if (trFlags & 0x000004) { firstSampleFlags = wReadU32(rawCombined, p); p += 4; }
@@ -291,17 +492,20 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
         const hasFlags = Boolean(trFlags & 0x000400);
         const hasCto = Boolean(trFlags & 0x000800);
         let chunkBytesTotal = 0;
+        const trunSamples = [];
         for (let si = 0; si < sampleCount; si++) {
           const dur = hasDur ? wReadU32(rawCombined, p) : defDuration; if (hasDur) p += 4;
           const size = hasSize ? wReadU32(rawCombined, p) : defSize; if (hasSize) p += 4;
           const flags = hasFlags ? wReadU32(rawCombined, p) : (si === 0 ? firstSampleFlags : defFlags); if (hasFlags) p += 4;
           let cto = 0;
           if (hasCto) { cto = trVer === 0 ? wReadU32(rawCombined, p) : wReadI32(rawCombined, p); p += 4; }
-          const isSync = track.handlerType === 'vide' ? !(flags & 0x00010000) : true;
-          track.samples.push({ duration: dur || (track.handlerType === 'vide' ? 3000 : 1024), size, cto, isSync });
+          const dependsOn = (flags >>> 24) & 0x3;
+          const isSync = track.handlerType === 'vide' ? !((flags & 0x00010000) || dependsOn === 1) : true;
+          trunSamples.push({ duration: dur || (track.handlerType === 'vide' ? 3000 : 1024), size, cto, isSync, rawOffset: sampleStartOffset + chunkBytesTotal });
           chunkBytesTotal += size;
         }
         if (sampleCount > 0 && chunkBytesTotal > 0 && sampleStartOffset + chunkBytesTotal <= pairedMdat.end) {
+          for (let si = 0; si < trunSamples.length; si++) track.samples.push(trunSamples[si]);
           const entry = { trackId, bytes: rawCombined.subarray(sampleStartOffset, sampleStartOffset + chunkBytesTotal), sampleCount, fileOffset: 0 };
           mdatPayloadChunks.push(entry);
           track.chunks.push(entry);
@@ -312,8 +516,26 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
   }
 
   const activeTracks = [];
+  let hasHevc = false;
   for (const track of tracks.values()) {
-    if (track.samples.length > 0 && track.chunks.length > 0) activeTracks.push(track);
+    if (track.samples.length > 0 && track.chunks.length > 0) {
+      if (track.stsdInfo && track.stsdInfo.isHevc) hasHevc = true;
+      if (track.handlerType === 'vide' && track.stsdInfo && (track.stsdInfo.isAvc || track.stsdInfo.isHevc)) {
+        let syncCount = 0;
+        for (let i = 0; i < track.samples.length; i++) if (track.samples[i].isSync) syncCount++;
+        if (syncCount === 0 || syncCount === track.samples.length) {
+          let foundIdr = false;
+          for (let i = 0; i < track.samples.length; i++) {
+            const s = track.samples[i];
+            const isIdr = wSampleContainsIdrNal(rawCombined, s.rawOffset, s.size, track.stsdInfo.nalLengthSize, track.stsdInfo.isAvc, track.stsdInfo.isHevc);
+            s.isSync = isIdr;
+            if (isIdr) foundIdr = true;
+          }
+          if (!foundIdr && track.samples.length > 0) track.samples[0].isSync = true;
+        }
+      }
+      activeTracks.push(track);
+    }
   }
   if (activeTracks.length === 0) throw new Error('No samples');
 
@@ -330,7 +552,7 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
   let totalMdatPayload = 0;
   for (let i = 0; i < mdatPayloadChunks.length; i++) totalMdatPayload += mdatPayloadChunks[i].bytes.byteLength;
   const needCo64 = totalMdatPayload > 0xE0000000;
-  const ftypBox = buildFtypBoxWorker(outputFormat);
+  const ftypBox = buildFtypBoxWorker(outputFormat, { hasHevc });
   const mvhdCopy = mvhdBox ? rawCombined.slice(mvhdBox.start, mvhdBox.end) : null;
 
   function assembleMoov(baseMdatDataOffset) {
@@ -341,12 +563,15 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
     }
     const trakBoxes = [];
     for (const track of activeTracks) {
-      const tkhd = new Uint8Array(track.tkhdCopy);
-      tkhd[9] = 0; tkhd[10] = 0; tkhd[11] = 7;
-      if (tkhd[8] === 1) wWriteU64(tkhd, 28, track.durMvhd);
-      else wWriteU32(tkhd, 28, track.durMvhd);
+      const tkhd = wPatchTrackHeader(
+        track.tkhdCopy,
+        track.durMvhd,
+        track.handlerType === 'vide' ? (track.stsdInfo?.width || 0) : 0,
+        track.handlerType === 'vide' ? (track.stsdInfo?.height || 0) : 0
+      );
 
-      const firstCto = track.samples[0]?.cto > 0 ? track.samples[0].cto : 0;
+      const rawFirstCto = track.samples[0]?.cto || 0;
+      const firstCto = rawFirstCto > 0 && rawFirstCto < track.mdTimescale * 10 ? rawFirstCto : 0;
       const elstBuf = new Uint8Array(16);
       wWriteU32(elstBuf, 0, 1);
       wWriteU32(elstBuf, 4, track.durMvhd >>> 0);
@@ -355,8 +580,8 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
       const edts = wMakeBox('edts', wMakeFullBox('elst', 0, 0, elstBuf));
 
       const mdhd = new Uint8Array(track.mdhdCopy);
-      if (mdhd[8] === 1) wWriteU64(mdhd, 28, track.totalMdDur);
-      else wWriteU32(mdhd, 24, track.totalMdDur);
+      if (mdhd[8] === 1 && mdhd.byteLength >= 40) wWriteU64(mdhd, 32, track.totalMdDur);
+      else if (mdhd[8] === 0 && mdhd.byteLength >= 28) wWriteU32(mdhd, 24, track.totalMdDur);
 
       const sttsRuns = [];
       for (const s of track.samples) {
@@ -422,18 +647,7 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
       for (let i = 0; i < track.samples.length; i++) wWriteU32(stszBuf, 8 + i * 4, track.samples[i].size);
       const stsz = wMakeFullBox('stsz', 0, 0, stszBuf);
 
-      let stco;
-      if (needCo64) {
-        const coBuf = new Uint8Array(4 + track.chunks.length * 8);
-        wWriteU32(coBuf, 0, track.chunks.length);
-        for (let i = 0; i < track.chunks.length; i++) wWriteU64(coBuf, 4 + i * 8, track.chunks[i].fileOffset);
-        stco = wMakeFullBox('co64', 0, 0, coBuf);
-      } else {
-        const coBuf = new Uint8Array(4 + track.chunks.length * 4);
-        wWriteU32(coBuf, 0, track.chunks.length);
-        for (let i = 0; i < track.chunks.length; i++) wWriteU32(coBuf, 4 + i * 4, track.chunks[i].fileOffset);
-        stco = wMakeFullBox('stco', 0, 0, coBuf);
-      }
+      const stco = wBuildStcoOrCo64(track.chunks.map(c => c.fileOffset), needCo64);
 
       const stblParts = [track.stsdCopy, stts];
       if (ctts) stblParts.push(ctts);
@@ -444,12 +658,23 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
       trakBoxes.push(wMakeBox('trak', tkhd, edts, mdia));
     }
 
-    let mvhdOut = new Uint8Array(0);
-    if (mvhdCopy) {
+    let mvhdOut;
+    if (mvhdCopy && mvhdCopy.byteLength >= 108) {
       mvhdOut = new Uint8Array(mvhdCopy);
-      if (mvhdOut[8] === 1) { wWriteU32(mvhdOut, 28, mvhdTimescale); wWriteU64(mvhdOut, 32, maxDurMvhd); }
+      if (mvhdOut[8] === 1 && mvhdOut.byteLength >= 40) { wWriteU32(mvhdOut, 28, mvhdTimescale); wWriteU64(mvhdOut, 32, maxDurMvhd); }
       else { wWriteU32(mvhdOut, 20, mvhdTimescale); wWriteU32(mvhdOut, 24, maxDurMvhd); }
       wWriteU32(mvhdOut, mvhdOut.byteLength - 4, nextTrackId);
+    } else {
+      const p = new Uint8Array(96);
+      wWriteU32(p, 8, mvhdTimescale);
+      wWriteU32(p, 12, maxDurMvhd);
+      wWriteU32(p, 16, 0x00010000);
+      p[20] = 0x01;
+      wWriteU32(p, 32, 0x00010000);
+      wWriteU32(p, 48, 0x00010000);
+      wWriteU32(p, 64, 0x40000000);
+      wWriteU32(p, 92, nextTrackId);
+      mvhdOut = wMakeFullBox('mvhd', 0, 0, p);
     }
     return wMakeBox('moov', mvhdOut, ...trakBoxes);
   }
@@ -461,11 +686,11 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
   const mdatHeader = new Uint8Array(mdatHeaderLen);
   if (mdatHeaderLen === 16) {
     wWriteU32(mdatHeader, 0, 1);
-    mdatHeader[4] = 0x6d; mdatHeader[5] = 0x64; mdatHeader[6] = 0x61; mdatHeader[7] = 0x74;
+    wWriteType(mdatHeader, 4, 'mdat');
     wWriteU64(mdatHeader, 8, totalMdatPayload + 16);
   } else {
     wWriteU32(mdatHeader, 0, totalMdatPayload + 8);
-    mdatHeader[4] = 0x6d; mdatHeader[5] = 0x64; mdatHeader[6] = 0x61; mdatHeader[7] = 0x74;
+    wWriteType(mdatHeader, 4, 'mdat');
   }
 
   const output = new Uint8Array(exactMdatDataStart + totalMdatPayload);
@@ -478,6 +703,40 @@ function defragmentFmp4ToProgressiveIsoBmffWorker(parts, outputFormat = 'mp4') {
     wp += mdatPayloadChunks[i].bytes.byteLength;
   }
   return output;
+}
+function convertRawVideoToIosProgressiveWorker(rawU8, outputFormat = 'mp4') {
+  if (!rawU8 || rawU8.byteLength < 16) return rawU8;
+  const tag = wReadType(rawU8, 4);
+  const isIso = tag === 'ftyp' || tag === 'styp' || tag === 'moof' || tag === 'moov' || tag === 'mdat' || tag === 'free' || tag === 'wide';
+  if (isIso) {
+    return defragmentFmp4ToProgressiveIsoBmffWorker(rawU8, outputFormat);
+  }
+  // Check if raw MPEG-TS stream disguised as .mp4 (e.g. filehosters)
+  const tsOff = findTsSyncOffsetWorker(rawU8);
+  if (tsOff > 0 || (rawU8[0] === 0x47 && rawU8.byteLength >= 377 && rawU8[188] === 0x47)) {
+    const cleanTs = tsOff > 0 ? rawU8.subarray(tsOff) : rawU8;
+    const transmuxer = new muxjs.mp4.Transmuxer({ remux: true, keepOriginalTimestamps: false });
+    const fmp4Parts = [];
+    let initSent = false;
+    transmuxer.on('data', (seg) => {
+      if (seg.initSegment && !initSent) {
+        initSent = true;
+        fmp4Parts.push(new Uint8Array(seg.initSegment));
+      }
+      if (seg.data && seg.data.byteLength > 0) {
+        fmp4Parts.push(new Uint8Array(seg.data));
+      }
+    });
+    const CHUNK = 2 * 1024 * 1024;
+    for (let pos = 0; pos < cleanTs.byteLength; pos += CHUNK) {
+      transmuxer.push(cleanTs.subarray(pos, Math.min(cleanTs.byteLength, pos + CHUNK)));
+    }
+    transmuxer.flush();
+    if (initSent && fmp4Parts.length > 1) {
+      return defragmentFmp4ToProgressiveIsoBmffWorker(fmp4Parts, outputFormat);
+    }
+  }
+  return rawU8;
 }
 
 /**
@@ -11700,24 +11959,27 @@ export default {
         const safeFilename = clampWorkerFilename(fParam, forceVideoExt || (fParam.includes('.') ? '' : defaultExt)).replace(/"/g, '');
         const asciiFilename = safeFilename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
 
-        // If requesting progressive mp4/mov/m4v for a direct MP4/fMP4 <= 36MB and not a Range request, normalize container cleanly
+        // If requesting progressive mp4/mov/m4v for a direct MP4/fMP4/MPEG-TS <= 36MB and not a Range request, normalize container cleanly
         const cLen = Number(upstream.headers.get('content-length') || 0);
-        if (!rangeHdr && !isImage && forceVideoExt && (ct.includes('mp4') || ct.includes('quicktime') || ct.includes('m4v') || ct.includes('octet-stream')) && cLen > 0 && cLen <= 36 * 1024 * 1024) {
+        const normFmt = forceVideoExt || (!isImage && ['mp4', 'mov', 'm4v'].includes(defaultExt) ? defaultExt : '');
+        const isConvertibleCt = ct.includes('mp4') || ct.includes('quicktime') || ct.includes('m4v') || ct.includes('mp2t') || ct.includes('octet-stream') || ct.includes('video/');
+        if (!rangeHdr && !isImage && normFmt && isConvertibleCt && cLen > 0 && cLen <= 36 * 1024 * 1024) {
+          const rawU8 = new Uint8Array(await upstream.arrayBuffer());
+          let outU8 = rawU8;
           try {
-            const rawU8 = new Uint8Array(await upstream.arrayBuffer());
-            const convertedU8 = defragmentFmp4ToProgressiveIsoBmffWorker([rawU8], forceVideoExt);
-            const hdrs = new Headers();
-            hdrs.set('Content-Type', resolveWorkerVideoMime(forceVideoExt));
-            hdrs.set('Content-Length', String(convertedU8.byteLength));
-            hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
-            hdrs.set('X-Display-Filename', asciiFilename);
-            hdrs.set('Cache-Control', 'private, no-store');
-            hdrs.set('Accept-Ranges', 'bytes');
-            hdrs.set('Access-Control-Allow-Origin', '*');
-            return new Response(convertedU8, { status: 200, headers: hdrs });
+            outU8 = convertRawVideoToIosProgressiveWorker(rawU8, normFmt);
           } catch (_) {
-            // Fall through if unable to parse as ISO BMFF
+            outU8 = rawU8;
           }
+          const hdrs = new Headers();
+          hdrs.set('Content-Type', resolveWorkerVideoMime(normFmt));
+          hdrs.set('Content-Length', String(outU8.byteLength));
+          hdrs.set('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
+          hdrs.set('X-Display-Filename', asciiFilename);
+          hdrs.set('Cache-Control', 'private, no-store');
+          hdrs.set('Accept-Ranges', 'bytes');
+          hdrs.set('Access-Control-Allow-Origin', '*');
+          return new Response(outU8, { status: 200, headers: hdrs });
         }
 
         const hdrs = new Headers();
@@ -12098,21 +12360,26 @@ export default {
 
         const forceVideoExt = isDownload && ['mov', 'm4v', 'mp4'].includes(explicitFmt) && !/\.(jpg|jpeg|png|webp|gif|pdf|zip)$/i.test(targetFilename || '') ? explicitFmt : '';
         const cLen = Number(upstream.headers.get('content-length') || 0);
-        if (isDownload && !rangeHdr && forceVideoExt && (ct.includes('mp4') || ct.includes('quicktime') || ct.includes('m4v') || ct.includes('octet-stream')) && cLen > 0 && cLen <= 36 * 1024 * 1024) {
+        const tpNormFmt = forceVideoExt || (isDownload && /\.(mp4|mov|m4v|ts)$/i.test(targetFilename || '') ? resolveWorkerVideoFormat(explicitFmt, targetFilename) : '');
+        const isTpConvertibleCt = ct.includes('mp4') || ct.includes('quicktime') || ct.includes('m4v') || ct.includes('mp2t') || ct.includes('octet-stream') || ct.includes('video/');
+        if (isDownload && !rangeHdr && tpNormFmt && isTpConvertibleCt && cLen > 0 && cLen <= 36 * 1024 * 1024) {
+          const rawU8 = new Uint8Array(await upstream.arrayBuffer());
+          let outU8 = rawU8;
           try {
-            const rawU8 = new Uint8Array(await upstream.arrayBuffer());
-            const convertedU8 = defragmentFmp4ToProgressiveIsoBmffWorker([rawU8], forceVideoExt);
-            const safeName = clampWorkerFilename(targetFilename || `download.${forceVideoExt}`, forceVideoExt).replace(/"/g, '');
-            const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
-            const hdrs = new Headers();
-            hdrs.set('Content-Type', resolveWorkerVideoMime(forceVideoExt));
-            hdrs.set('Content-Length', String(convertedU8.byteLength));
-            hdrs.set('Access-Control-Allow-Origin', '*');
-            hdrs.set('Accept-Ranges', 'bytes');
-            hdrs.set('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
-            hdrs.set('X-Display-Filename', asciiName);
-            return new Response(convertedU8, { status: 200, headers: hdrs });
-          } catch (_) {}
+            outU8 = convertRawVideoToIosProgressiveWorker(rawU8, tpNormFmt);
+          } catch (_) {
+            outU8 = rawU8;
+          }
+          const safeName = clampWorkerFilename(targetFilename || `download.${tpNormFmt}`, tpNormFmt).replace(/"/g, '');
+          const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+          const hdrs = new Headers();
+          hdrs.set('Content-Type', resolveWorkerVideoMime(tpNormFmt));
+          hdrs.set('Content-Length', String(outU8.byteLength));
+          hdrs.set('Access-Control-Allow-Origin', '*');
+          hdrs.set('Accept-Ranges', 'bytes');
+          hdrs.set('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+          hdrs.set('X-Display-Filename', asciiName);
+          return new Response(outU8, { status: 200, headers: hdrs });
         }
 
         const hdrs = new Headers();

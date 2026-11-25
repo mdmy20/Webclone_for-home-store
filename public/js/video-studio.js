@@ -82,7 +82,10 @@ window.MDY_VIDEO_STUDIO = (function () {
     const btnCompress = document.getElementById('vcompBtnStart');
     if (!dropZone || !fileInput || !btnCompress) return;
 
-    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('click', (e) => {
+      if (e.target === fileInput) return;
+      fileInput.click();
+    });
     dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag-active'); });
     dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-active'));
     dropZone.addEventListener('drop', (e) => {
@@ -109,7 +112,12 @@ window.MDY_VIDEO_STUDIO = (function () {
     if (sizeEl) sizeEl.textContent = core.formatBytes(file.size);
 
     if (videoPreview) {
-      videoPreview.src = URL.createObjectURL(file);
+      if (videoPreview.dataset.blobUrl) {
+        try { URL.revokeObjectURL(videoPreview.dataset.blobUrl); } catch (_) {}
+      }
+      const bUrl = URL.createObjectURL(file);
+      videoPreview.dataset.blobUrl = bUrl;
+      videoPreview.src = bUrl;
       videoPreview.classList.remove('hidden');
     }
   }
@@ -129,19 +137,25 @@ window.MDY_VIDEO_STUDIO = (function () {
     const progressBox = document.getElementById('vcompProgressBox');
     const progressBar = document.getElementById('vcompProgressBar');
     const progressLabel = document.getElementById('vcompProgressLabel');
+    const progressPct = document.getElementById('vcompProgressPercent');
     const resultCard = document.getElementById('vcompResultCard');
 
     if (progressBox) progressBox.classList.remove('hidden');
     if (resultCard) resultCard.classList.add('hidden');
+    const setCompProg = (pct, label) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      if (progressBar) progressBar.style.width = `${clamped}%`;
+      if (progressPct) progressPct.textContent = `${clamped}%`;
+      if (progressLabel && label) progressLabel.textContent = label;
+    };
 
     try {
-      progressLabel.textContent = 'Uploading video...';
+      setCompProg(5, 'Uploading video...');
       const uploaded = await core.uploadFile(compUploadedFile, (pct) => {
-        if (progressBar) progressBar.style.width = `${pct * 0.3}%`;
-        progressLabel.textContent = `Uploading: ${pct}%`;
+        setCompProg(pct * 0.3, `Uploading: ${pct}%`);
       });
 
-      progressLabel.textContent = 'Starting compression...';
+      setCompProg(32, 'Starting compression...');
       const jobResp = await core.startJob({
         category: 'video',
         tool: 'video_compress',
@@ -152,21 +166,20 @@ window.MDY_VIDEO_STUDIO = (function () {
       core.pollJob(jobResp.jobId, {
         onProgress: (p, detail) => {
           const totalPct = Math.min(99, 30 + Math.round(p * 0.69));
-          if (progressBar) progressBar.style.width = `${totalPct}%`;
-          progressLabel.textContent = `${detail || 'Compressing'}: ${totalPct}%`;
+          setCompProg(totalPct, `${detail || 'Compressing'}: ${totalPct}%`);
         },
         onComplete: (job) => {
-          if (progressBar) progressBar.style.width = '100%';
-          progressLabel.textContent = 'Compression complete!';
+          setCompProg(100, 'Compression complete!');
           showCompressorResult(job);
         },
         onError: (err) => {
           core.showToast(`Compression failed: ${err.message}`, 'error');
-          progressLabel.textContent = 'Compression failed.';
+          if (progressLabel) progressLabel.textContent = 'Compression failed.';
         },
       });
     } catch (err) {
       core.showToast(err.message, 'error');
+      if (progressLabel) progressLabel.textContent = `Compression failed: ${err.message}`;
     }
   }
 
@@ -199,18 +212,26 @@ window.MDY_VIDEO_STUDIO = (function () {
 
   /**
    * ==========================================
-   * 2. VIDEO CONVERTER
+   * 2. VIDEO CONVERTER (Server FFmpeg + Browser iOS Photos Engine)
    * ==========================================
    */
   let convUploadedFile = null;
+  let convLastBlobUrl = null;
+  let convLastBlob = null;
+  let convLastFilename = '';
+  let convLastMime = 'video/mp4';
 
   function setupConverter() {
     const dropZone = document.getElementById('vconvDropZone');
     const fileInput = document.getElementById('vconvFileInput');
     const btnConvert = document.getElementById('vconvBtnStart');
+    const savePhotosBtn = document.getElementById('vconvSavePhotosBtn');
     if (!dropZone || !fileInput || !btnConvert) return;
 
-    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('click', (e) => {
+      if (e.target === fileInput) return;
+      fileInput.click();
+    });
     dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag-active'); });
     dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-active'));
     dropZone.addEventListener('drop', (e) => {
@@ -222,6 +243,24 @@ window.MDY_VIDEO_STUDIO = (function () {
       if (fileInput.files.length > 0) loadConverterFile(fileInput.files[0]);
     });
 
+    if (savePhotosBtn) {
+      savePhotosBtn.addEventListener('click', async () => {
+        if (!convLastBlob) return;
+        try {
+          const shareFile = new File([convLastBlob], convLastFilename || 'converted.mp4', { type: convLastMime });
+          if (navigator.canShare && navigator.canShare({ files: [shareFile] })) {
+            await navigator.share({ files: [shareFile], title: convLastFilename });
+            core.showToast('Saved / shared to Photos!', 'success');
+            return;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+        const dlBtn = document.getElementById('vconvDownloadBtn');
+        if (dlBtn) dlBtn.click();
+      });
+    }
+
     btnConvert.addEventListener('click', runConversion);
   }
 
@@ -230,9 +269,85 @@ window.MDY_VIDEO_STUDIO = (function () {
     const nameEl = document.getElementById('vconvFileName');
     const sizeEl = document.getElementById('vconvFileSize');
     const infoPanel = document.getElementById('vconvFileInfo');
+    const resultCard = document.getElementById('vconvResultCard');
     if (infoPanel) infoPanel.classList.remove('hidden');
+    if (resultCard) resultCard.classList.add('hidden');
     if (nameEl) nameEl.textContent = file.name;
     if (sizeEl) sizeEl.textContent = core.formatBytes(file.size);
+  }
+
+  function presentConverterResult({ url, blob = null, filename, mime = 'video/mp4', badgeText = 'iOS Photos Ready', noteText = '' }) {
+    const resultCard = document.getElementById('vconvResultCard');
+    const dlBtn = document.getElementById('vconvDownloadBtn');
+    const savePhotosBtn = document.getElementById('vconvSavePhotosBtn');
+    const outPreview = document.getElementById('vconvOutPreview');
+    const badgeEl = document.getElementById('vconvCompatBadge');
+    const noteEl = document.getElementById('vconvCompatNote');
+
+    convLastBlob = blob;
+    convLastFilename = filename;
+    convLastMime = mime;
+
+    if (dlBtn) {
+      dlBtn.href = url;
+      dlBtn.download = filename;
+    }
+    if (badgeEl) badgeEl.textContent = badgeText;
+    if (noteEl) {
+      noteEl.textContent = noteText;
+      noteEl.classList.toggle('hidden', !noteText);
+    }
+    if (outPreview) {
+      outPreview.src = url;
+      outPreview.classList.remove('hidden');
+    }
+    if (savePhotosBtn) {
+      savePhotosBtn.classList.toggle('hidden', !blob);
+    }
+    if (resultCard) resultCard.classList.remove('hidden');
+  }
+
+  async function runLocalIosConversion(file, format, setProgress) {
+    const conv = window.MDYMediaConverter;
+    if (!conv || typeof conv.convertBufferToIosProgressiveMedia !== 'function') {
+      throw new Error('Browser MP4/MOV converter engine is not loaded.');
+    }
+    const targetFmt = ['mp4', 'mov', 'm4v'].includes(format) ? format : 'mp4';
+    setProgress(25, `Reading ${file.name}...`);
+    const rawBuf = await file.arrayBuffer();
+    setProgress(62, `Rebuilding progressive ${targetFmt.toUpperCase()} for iOS Photos...`);
+    const result = conv.convertBufferToIosProgressiveMedia(new Uint8Array(rawBuf), targetFmt);
+    if (result.needsHls) {
+      throw new Error('File ini adalah playlist HLS (.m3u8), bukan file video utuh. Tempelkan link aslinya di menu Fetch Media.');
+    }
+
+    const baseName = (file.name || 'video').replace(/\.[^.]+$/, '') || 'video';
+    const outFilename = `${baseName}_ios.${targetFmt}`;
+    const mime = result.mime || conv.resolveContainerMime(targetFmt);
+    const outBlob = result.blob || new Blob([result.bytes], { type: mime });
+    if (convLastBlobUrl) {
+      try { URL.revokeObjectURL(convLastBlobUrl); } catch (_) {}
+    }
+    convLastBlobUrl = URL.createObjectURL(outBlob);
+
+    let noteText = 'Progressive faststart ISO BMFF + stco/co64 + Apple codec tag verified for iOS Photos & QuickTime.';
+    let badgeText = `${targetFmt.toUpperCase()} • iOS Photos Ready`;
+    if (result.needsTranscode) {
+      const codecInfo = result.inspection && result.inspection.videoCodec ? ` (${result.inspection.videoCodec})` : '';
+      noteText = `Container diperbaiki ke ${targetFmt.toUpperCase()}, namun codec sumber${codecInfo} memerlukan server FFmpeg untuk transcode penuh ke H.264/AAC.`;
+      badgeText = `${targetFmt.toUpperCase()} • Container Fixed`;
+    }
+
+    setProgress(100, 'Conversion complete!');
+    presentConverterResult({
+      url: convLastBlobUrl,
+      blob: outBlob,
+      filename: outFilename,
+      mime,
+      badgeText,
+      noteText,
+    });
+    core.showToast('Video converted & optimized for iOS Photos!', 'success');
   }
 
   async function runConversion() {
@@ -241,7 +356,7 @@ window.MDY_VIDEO_STUDIO = (function () {
       return;
     }
 
-    const format = document.getElementById('vconvFormat')?.value || 'mp4';
+    const format = (document.getElementById('vconvFormat')?.value || 'mp4').toLowerCase();
     const vcodec = document.getElementById('vconvVCodec')?.value || 'h264';
     const acodec = document.getElementById('vconvACodec')?.value || 'aac';
     const resolution = document.getElementById('vconvResolution')?.value || 'original';
@@ -250,17 +365,28 @@ window.MDY_VIDEO_STUDIO = (function () {
     const progressBox = document.getElementById('vconvProgressBox');
     const progressBar = document.getElementById('vconvProgressBar');
     const progressLabel = document.getElementById('vconvProgressLabel');
+    const progressPct = document.getElementById('vconvProgressPercent');
     const resultCard = document.getElementById('vconvResultCard');
+    const btnConvert = document.getElementById('vconvBtnStart');
 
     if (progressBox) progressBox.classList.remove('hidden');
     if (resultCard) resultCard.classList.add('hidden');
+    if (btnConvert) btnConvert.disabled = true;
+
+    const setProgress = (pct, label) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      if (progressBar) progressBar.style.width = `${clamped}%`;
+      if (progressPct) progressPct.textContent = `${clamped}%`;
+      if (progressLabel && label) progressLabel.textContent = label;
+    };
 
     try {
-      progressLabel.textContent = 'Uploading...';
+      setProgress(5, 'Uploading video to FFmpeg converter...');
       const uploaded = await core.uploadFile(convUploadedFile, (p) => {
-        if (progressBar) progressBar.style.width = `${p * 0.3}%`;
+        setProgress(p * 0.3, `Uploading: ${p}%`);
       });
 
+      setProgress(32, 'Transcoding for iOS Photos compatibility...');
       const jobResp = await core.startJob({
         category: 'video',
         tool: 'video_convert',
@@ -268,29 +394,52 @@ window.MDY_VIDEO_STUDIO = (function () {
         options: { format, vcodec, acodec, resolution, quality },
       });
 
-      core.pollJob(jobResp.jobId, {
-        onProgress: (p, detail) => {
-          const totalPct = Math.min(99, 30 + Math.round(p * 0.69));
-          if (progressBar) progressBar.style.width = `${totalPct}%`;
-          progressLabel.textContent = `${detail || 'Converting'}: ${totalPct}%`;
-        },
-        onComplete: (job) => {
-          if (progressBar) progressBar.style.width = '100%';
-          progressLabel.textContent = 'Conversion complete!';
-          const dlBtn = document.getElementById('vconvDownloadBtn');
-          if (dlBtn) {
-            dlBtn.href = job.downloadUrl;
-            dlBtn.download = job.outputFilename;
-          }
-          if (resultCard) resultCard.classList.remove('hidden');
-          core.showToast('Video conversion complete!', 'success');
-        },
-        onError: (err) => {
-          core.showToast(`Conversion failed: ${err.message}`, 'error');
-        },
+      await new Promise((resolve, reject) => {
+        core.pollJob(jobResp.jobId, {
+          onProgress: (p, detail) => {
+            const totalPct = Math.min(99, 30 + Math.round(p * 0.69));
+            setProgress(totalPct, `${detail || 'Converting'}: ${totalPct}%`);
+          },
+          onComplete: async (job) => {
+            setProgress(100, 'Conversion complete!');
+            let outBlob = null;
+            try {
+              const r = await fetch(job.downloadUrl);
+              if (r.ok) outBlob = await r.blob();
+            } catch (_) {}
+            presentConverterResult({
+              url: job.downloadUrl,
+              blob: outBlob,
+              filename: job.outputFilename || `converted.${format}`,
+              mime: job.outputMime || (format === 'mov' ? 'video/quicktime' : format === 'm4v' ? 'video/x-m4v' : 'video/mp4'),
+              badgeText: `${format.toUpperCase()} • iOS Photos Ready`,
+              noteText: 'Transcoded to 8-bit H.264/HEVC (hvc1) + AAC LC stereo with faststart for iOS Photos & QuickTime.',
+            });
+            core.showToast('Video conversion complete!', 'success');
+            resolve();
+          },
+          onError: (err) => reject(err),
+        });
       });
     } catch (err) {
-      core.showToast(err.message, 'error');
+      // Seamless local browser fallback when hosted on stateless Edge Workers (/api/studio/* 404/501) or when FFmpeg is unavailable
+      const isServerUnavailable =
+        err &&
+        /404|501|503|TOOLING_UNAVAILABLE|FFmpeg|Network error/i.test(String(err.message || ''));
+      if (isServerUnavailable && ['mp4', 'mov', 'm4v'].includes(format) && window.MDYMediaConverter) {
+        try {
+          await runLocalIosConversion(convUploadedFile, format, setProgress);
+          return;
+        } catch (localErr) {
+          setProgress(0, `Conversion failed: ${localErr.message}`);
+          core.showToast(`Conversion failed: ${localErr.message}`, 'error');
+          return;
+        }
+      }
+      setProgress(0, `Conversion failed: ${err.message}`);
+      core.showToast(`Conversion failed: ${err.message}`, 'error');
+    } finally {
+      if (btnConvert) btnConvert.disabled = false;
     }
   }
 
@@ -300,8 +449,9 @@ window.MDY_VIDEO_STUDIO = (function () {
    * ==========================================
    */
   function setupEditor() {
+    // MDY_VIDEO_EDITOR_PRO is lazily initialized by studio-core.js ONLY when /video/videostudio opens
+    // so we never burn mobile CPU/GPU or spin up rAF loops on Downloader/Home pages.
     if (window.MDY_VIDEO_EDITOR_PRO && typeof window.MDY_VIDEO_EDITOR_PRO.init === 'function') {
-      window.MDY_VIDEO_EDITOR_PRO.init();
       return;
     }
 

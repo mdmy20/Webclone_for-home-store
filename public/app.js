@@ -1775,12 +1775,34 @@
     const rawBuf = await res.arrayBuffer();
     let finalBytes = new Uint8Array(rawBuf);
 
-    // If MDYMediaConverter is loaded, ensure any fragmented MP4 (moof+mdat) is defragmented and ftyp matches .mp4/.mov/.m4v
-    if (window.MDYMediaConverter && typeof window.MDYMediaConverter.defragmentFmp4ToProgressiveIsoBmff === 'function' && finalBytes.byteLength > 32) {
-      try {
-        report(88, `Optimizing ${fmt.toUpperCase()} for Photos...`);
-        finalBytes = window.MDYMediaConverter.defragmentFmp4ToProgressiveIsoBmff([finalBytes], fmt);
-      } catch (_) {}
+    // Inspect & convert raw bytes (handles disguised HLS, HTML errors, MPEG-TS, fMP4, non-faststart MP4, hev1->hvc1)
+    if (window.MDYMediaConverter && finalBytes.byteLength > 16) {
+      if (typeof window.MDYMediaConverter.convertBufferToIosProgressiveMedia === 'function') {
+        report(86, `Optimizing ${fmt.toUpperCase()} for iOS Photos...`);
+        const convRes = window.MDYMediaConverter.convertBufferToIosProgressiveMedia(finalBytes, fmt);
+        if (convRes && convRes.needsHls && typeof window.MDYMediaConverter.convertHlsToProgressiveMedia === 'function') {
+          const hlsConverted = await window.MDYMediaConverter.convertHlsToProgressiveMedia(
+            rawMediaUrl || finalDlUrl,
+            refererUrl || '',
+            fmt,
+            report
+          );
+          return {
+            blob: hlsConverted.blob || new Blob([hlsConverted.bytes], { type: mime }),
+            filename: cleanName,
+            mime: hlsConverted.mime || mime,
+            format: fmt,
+          };
+        }
+        if (convRes && convRes.bytes && convRes.bytes.byteLength > 32) {
+          finalBytes = convRes.bytes;
+        }
+      } else if (typeof window.MDYMediaConverter.defragmentFmp4ToProgressiveIsoBmff === 'function' && finalBytes.byteLength > 32) {
+        try {
+          report(88, `Optimizing ${fmt.toUpperCase()} for Photos...`);
+          finalBytes = window.MDYMediaConverter.defragmentFmp4ToProgressiveIsoBmff([finalBytes], fmt);
+        } catch (_) {}
+      }
     }
 
     report(100, 'Ready!');
@@ -4881,7 +4903,7 @@
                 targetFormat: fmt,
                 isHls: isHlsVariant,
                 onProgress: (p) => {
-                  const pct = p && typeof p.percent === 'number' ? p.percent : 0;
+                  const pct = typeof p === 'number' ? p : (p && typeof p.percent === 'number' ? p.percent : 0);
                   dlBtn.innerHTML = `<svg width="14" height="14" class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10" stroke-opacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/></svg> ${pct > 0 ? pct + '%' : 'Muxing'} (.${fmt.toUpperCase()})`;
                 },
               });
@@ -5549,7 +5571,7 @@
           isHls: isHlsSource,
           onProgress: (p) => {
             if (btn) {
-              const pct = p && typeof p.percent === 'number' ? p.percent : 0;
+              const pct = typeof p === 'number' ? p : (p && typeof p.percent === 'number' ? p.percent : 0);
               btn.textContent = pct > 0 ? `${pct}% (.${fmt.toUpperCase()})` : `Muxing .${fmt.toUpperCase()}...`;
             }
           },
@@ -5631,14 +5653,14 @@
         isHls: isHlsMediaUrl(sourceUrl),
         onProgress: (p) => {
           if (btn) {
-            const pct = p && typeof p.percent === 'number' ? p.percent : 0;
+            const pct = typeof p === 'number' ? p : (p && typeof p.percent === 'number' ? p.percent : 0);
             btn.textContent = pct > 0 ? `Converting ${pct}%...` : `Preparing .${fmt.toUpperCase()}...`;
           }
         },
       });
 
       const shareFile = new File([prepared.blob], prepared.filename, {
-        type: prepared.mimeType || getContainerMime(fmt),
+        type: prepared.mime || prepared.mimeType || getContainerMime(fmt),
         lastModified: Date.now(),
       });
 
@@ -5890,10 +5912,11 @@
     });
   }
 
-  // iOS 27 Spatial 3D Liquid Glass pointer tilt & caustic light tracking (Desktop + Mobile Touch)
+  // Spatial 3D Liquid Glass pointer tilt (Desktop fine-pointer only; disabled on mobile touch to keep phones cool)
   (function initSpatial3DGlass() {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (window.matchMedia && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
 
     const TILT_SELECTOR = '.glass-main-card, .home-cat-card, .studio-tool-card, .home-popular-item, .tp-browser-panel, .fetch-result-card';
     let activeCard = null;
@@ -5901,7 +5924,6 @@
 
     function resetCard(card) {
       if (!card) return;
-      card.classList.remove('touch-active');
       card.style.setProperty('--tilt-x', '0deg');
       card.style.setProperty('--tilt-y', '0deg');
       card.style.setProperty('--lift-z', '0px');
@@ -5909,48 +5931,24 @@
       card.style.removeProperty('--my');
     }
 
-    function applyCardTilt(card, clientX, clientY, isTouch) {
+    function applyCardTilt(card, clientX, clientY) {
       const rect = card.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const px = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       const py = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
       const isLargePanel = card.classList.contains('glass-main-card') || card.classList.contains('tp-browser-panel') || card.classList.contains('fetch-result-card');
-      const maxDeg = isLargePanel ? (isTouch ? 1.8 : 2.2) : (isTouch ? 4.2 : 5.5);
+      const maxDeg = isLargePanel ? 2.0 : 4.5;
       const rx = ((0.5 - py) * 2 * maxDeg).toFixed(2);
       const ry = ((px - 0.5) * 2 * maxDeg).toFixed(2);
       card.style.setProperty('--tilt-x', `${rx}deg`);
       card.style.setProperty('--tilt-y', `${ry}deg`);
-      card.style.setProperty('--lift-z', isLargePanel ? '6px' : '12px');
+      card.style.setProperty('--lift-z', isLargePanel ? '6px' : '10px');
       card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
       card.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
     }
 
-    document.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'touch') return;
-      const target = e.target && e.target.closest ? e.target.closest(TILT_SELECTOR) : null;
-      if (activeCard && activeCard !== target) resetCard(activeCard);
-      if (!target) return;
-      activeCard = target;
-      activeCard.classList.add('touch-active');
-      applyCardTilt(activeCard, e.clientX, e.clientY, true);
-    }, { passive: true });
-
-    document.addEventListener('pointerup', () => {
-      if (activeCard) {
-        resetCard(activeCard);
-        activeCard = null;
-      }
-    }, { passive: true });
-
-    document.addEventListener('pointercancel', () => {
-      if (activeCard) {
-        resetCard(activeCard);
-        activeCard = null;
-      }
-    }, { passive: true });
-
     document.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'touch') return;
+      if (e.pointerType !== 'mouse') return;
       const target = e.target && e.target.closest ? e.target.closest(TILT_SELECTOR) : null;
       if (activeCard && activeCard !== target) {
         resetCard(activeCard);
@@ -5961,7 +5959,7 @@
       if (rafId) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         if (!activeCard) return;
-        applyCardTilt(activeCard, e.clientX, e.clientY, false);
+        applyCardTilt(activeCard, e.clientX, e.clientY);
       });
     }, { passive: true });
 

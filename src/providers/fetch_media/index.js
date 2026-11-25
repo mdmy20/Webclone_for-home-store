@@ -378,6 +378,49 @@ class FetchMediaService {
     return `${safeBase}.${targetExt.replace(/^\./, '')}`;
   }
 
+  inspectMp4ContainerLayout(filePath) {
+    try {
+      const fd = fs.openSync(filePath, 'r');
+      const stat = fs.fstatSync(fd);
+      const totalSize = stat.size;
+      const hdr = Buffer.alloc(16);
+      let pos = 0;
+      let moovPos = -1;
+      let mdatPos = -1;
+      let hasMoof = false;
+      let boxCount = 0;
+      try {
+        while (pos + 8 <= totalSize && boxCount < 256) {
+          const read = fs.readSync(fd, hdr, 0, 16, pos);
+          if (read < 8) break;
+          let size = hdr.readUInt32BE(0);
+          const tag = hdr.subarray(4, 8).toString('ascii');
+          if (size === 1) {
+            if (read < 16) break;
+            size = Number(hdr.readBigUInt64BE(8));
+          } else if (size === 0) {
+            size = totalSize - pos;
+          }
+          if (size < 8 || pos + size > totalSize) break;
+          if (tag === 'moov' && moovPos === -1) moovPos = pos;
+          else if (tag === 'mdat' && mdatPos === -1) mdatPos = pos;
+          else if (tag === 'moof') hasMoof = true;
+          pos += size;
+          boxCount++;
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+      return {
+        hasMoov: moovPos >= 0,
+        hasMoof,
+        moovAfterMdat: moovPos >= 0 && mdatPos >= 0 && moovPos > mdatPos,
+      };
+    } catch (_) {
+      return { hasMoov: false, hasMoof: false, moovAfterMdat: false };
+    }
+  }
+
   async probeMediaFile(filePath, tools = null) {
     if (!tools) tools = detectToolchain();
     if (!tools.ffmpeg) return null;
@@ -388,27 +431,56 @@ class FetchMediaService {
     try {
       const probeRes = await runProcess(ffprobeCmd, [
         '-v', 'error',
-        '-show_entries', 'format=format_name,start_time,duration:stream=codec_type,codec_name,profile,pix_fmt,level',
+        '-show_entries', 'format=format_name,start_time,duration:stream=codec_type,codec_name,codec_tag_string,profile,pix_fmt,level,width,height,channels,sample_rate',
         '-of', 'json',
         filePath,
       ], { timeoutMs: 15_000 });
       if (probeRes.code === 0 && probeRes.stdout) {
         const parsed = JSON.parse(probeRes.stdout);
         const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
-        const vStream = streams.find(s => s.codec_type === 'video');
+        const vStream = streams.find(s => s.codec_type === 'video' && String(s.codec_name || '').toLowerCase() !== 'mjpeg');
         const aStream = streams.find(s => s.codec_type === 'audio');
         const fmtName = String(parsed.format?.format_name || '').toLowerCase();
-        const isH264 = !vStream || (vStream.codec_name === 'h264' && String(vStream.pix_fmt || 'yuv420p') === 'yuv420p');
-        const isAac = !aStream || aStream.codec_name === 'aac';
+        const vProfile = String(vStream?.profile || '').toLowerCase();
+        const isSafeH264Profile =
+          !vProfile ||
+          vProfile.includes('baseline') ||
+          vProfile.includes('main') ||
+          (vProfile.includes('high') && !vProfile.includes('10') && !vProfile.includes('4:2:2') && !vProfile.includes('4:4:4'));
+        const vWidth = Number(vStream?.width || 0);
+        const vHeight = Number(vStream?.height || 0);
+        const hasEvenDims = !vStream || (vWidth > 0 && vHeight > 0 && vWidth % 2 === 0 && vHeight % 2 === 0);
+        const vLevel = Number(vStream?.level || 0);
+        const isSafeLevel = !vLevel || vLevel <= 52;
+        const isH264 =
+          !vStream ||
+          (vStream.codec_name === 'h264' &&
+            String(vStream.pix_fmt || 'yuv420p') === 'yuv420p' &&
+            isSafeH264Profile &&
+            hasEvenDims &&
+            isSafeLevel);
+        const aChannels = Number(aStream?.channels || 2);
+        const aSampleRate = Number(aStream?.sample_rate || 44100);
+        const isAac = !aStream || (aStream.codec_name === 'aac' && aChannels <= 2 && aSampleRate <= 48000);
         const isMp4Container = fmtName.includes('mp4') || fmtName.includes('mov') || fmtName.includes('m4a') || fmtName.includes('m4v');
+        const layout = isMp4Container ? this.inspectMp4ContainerLayout(filePath) : { hasMoov: false, hasMoof: false, moovAfterMdat: false };
+        const needsRemux = Boolean(layout.hasMoof || layout.moovAfterMdat);
+        const isCodecIosCompatible = Boolean(isH264 && isAac);
         return {
           hasVideo: Boolean(vStream),
           hasAudio: Boolean(aStream),
           videoCodec: vStream?.codec_name || null,
+          videoTag: vStream?.codec_tag_string || null,
+          videoProfile: vStream?.profile || null,
+          width: vWidth,
+          height: vHeight,
           audioCodec: aStream?.codec_name || null,
           pixFmt: vStream?.pix_fmt || null,
           formatName: fmtName,
-          isIosCompatible: Boolean(isH264 && isAac && isMp4Container),
+          isFragmented: layout.hasMoof,
+          moovAfterMdat: layout.moovAfterMdat,
+          isCodecIosCompatible,
+          isIosCompatible: Boolean(isCodecIosCompatible && isMp4Container && !needsRemux),
         };
       }
     } catch (_) {}
@@ -426,14 +498,18 @@ class FetchMediaService {
       ? ['-f', 'mov']
       : fmt === 'm4v'
       ? ['-f', 'mp4', '-brand', 'M4V ']
-      : ['-f', 'mp4'];
+      : ['-f', 'mp4', '-brand', 'mp42'];
 
     const probe = await this.probeMediaFile(inputPath, tools);
-    if (probe && probe.isIosCompatible) {
-      // Lossless remux to ensure moov atom at front (+faststart), zeroed timestamps, and matching brand (mp4/mov/m4v)
+    if (probe && probe.isCodecIosCompatible) {
+      // Lossless remux to ensure moov atom at front (+faststart), zeroed timestamps, clean streams, and matching brand (mp4/mov/m4v)
       const copyArgs = [
         '-fflags', '+genpts+igndts',
         '-i', inputPath,
+        '-map', '0:v:0?',
+        '-map', '0:a:0?',
+        '-sn',
+        '-dn',
         '-c', 'copy',
         ...muxFormatFlags,
         '-movflags', '+faststart',
@@ -451,6 +527,11 @@ class FetchMediaService {
     const transcodeArgs = [
       '-fflags', '+genpts+igndts',
       '-i', inputPath,
+      '-map', '0:v:0?',
+      '-map', '0:a:0?',
+      '-sn',
+      '-dn',
+      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
       '-c:v', 'libx264',
       '-profile:v', 'high',
       '-level:v', '4.1',
@@ -458,6 +539,7 @@ class FetchMediaService {
       '-preset', 'veryfast',
       '-crf', '22',
       '-c:a', 'aac',
+      '-profile:a', 'aac_low',
       '-b:a', '128k',
       '-ac', '2',
       '-ar', '44100',

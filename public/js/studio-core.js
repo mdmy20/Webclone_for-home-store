@@ -88,7 +88,7 @@ window.MDY_STUDIO = (function () {
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
             const res = JSON.parse(xhr.responseText);
-            if (res.ok) resolve(res.file);
+            if (res.ok) resolve({ ...res.file, file: res.file });
             else reject(new Error(res.error?.message || 'Upload failed'));
           } catch (e) {
             reject(new Error('Invalid response from server'));
@@ -119,10 +119,29 @@ window.MDY_STUDIO = (function () {
     return await resp.json();
   }
 
+  async function processJob({ category, tool, action, fileId, inputPath, options, params }) {
+    const resolvedTool = tool || action;
+    const resolvedCategory = category || (String(resolvedTool || '').startsWith('pdf') ? 'pdf' : 'video');
+    const resp = await startJob({
+      category: resolvedCategory,
+      tool: resolvedTool,
+      fileId,
+      inputPath,
+      options: options || params || {},
+    });
+    return { ...resp, job: { id: resp.jobId, status: resp.status } };
+  }
+
   /**
    * Polls a job until completion, failure, or cancellation.
+   * Supports both ({ onProgress, onComplete, onError }) and legacy (callbackFn) signatures.
    */
-  function pollJob(jobId, { onProgress, onComplete, onError, intervalMs = 1000 }) {
+  function pollJob(jobId, optsOrCallback = {}) {
+    const isFn = typeof optsOrCallback === 'function';
+    const onProgress = isFn ? null : optsOrCallback.onProgress;
+    const onComplete = isFn ? null : optsOrCallback.onComplete;
+    const onError = isFn ? null : optsOrCallback.onError;
+    const intervalMs = (!isFn && optsOrCallback.intervalMs) || 1000;
     let timer = null;
     let stopped = false;
 
@@ -134,7 +153,9 @@ window.MDY_STUDIO = (function () {
         const data = await resp.json();
         const job = data.job;
 
-        if (onProgress) {
+        if (isFn) {
+          optsOrCallback(job);
+        } else if (onProgress) {
           onProgress(job.progress, job.stageDetail, job);
         }
 
@@ -196,6 +217,9 @@ window.MDY_STUDIO = (function () {
     state.currentCategory = catName;
     state.currentTool = null;
     document.body.classList.remove('ve-studio-active');
+    if (window.MDY_VIDEO_EDITOR_PRO && typeof window.MDY_VIDEO_EDITOR_PRO.suspend === 'function') {
+      try { window.MDY_VIDEO_EDITOR_PRO.suspend(); } catch (_) {}
+    }
 
     // Update navigation active pill / button
     const navButtons = document.querySelectorAll('.topnav .nav-link, .category-tab-btn');
@@ -259,6 +283,9 @@ window.MDY_STUDIO = (function () {
    */
   function closeTool(category) {
     document.body.classList.remove('ve-studio-active');
+    if (window.MDY_VIDEO_EDITOR_PRO && typeof window.MDY_VIDEO_EDITOR_PRO.suspend === 'function') {
+      try { window.MDY_VIDEO_EDITOR_PRO.suspend(); } catch (_) {}
+    }
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     }
@@ -294,6 +321,7 @@ window.MDY_STUDIO = (function () {
     formatTime,
     uploadFile,
     startJob,
+    processJob,
     pollJob,
     sendToStudio,
     switchCategory,

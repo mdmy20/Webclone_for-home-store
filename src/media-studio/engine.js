@@ -49,7 +49,7 @@ async function videoCompress({ inputPath, outputPath, preset = 'recommended', re
   const ffmpeg = getFfmpegCmd();
   const probe = await probeMediaFile(inputPath);
 
-  const args = ['-hide_banner', '-y', '-i', inputPath];
+  const args = ['-hide_banner', '-y', '-i', inputPath, '-map', '0:v:0?', '-map', '0:a:0?', '-sn', '-dn'];
 
   // Codec
   let vcodec = 'libx264';
@@ -58,45 +58,58 @@ async function videoCompress({ inputPath, outputPath, preset = 'recommended', re
   else if (codec === 'av1') vcodec = 'libsvtav1';
   args.push('-c:v', vcodec);
 
-  // Bitrate and preset tuning
+  // Bitrate and preset tuning (support both API and UI preset values)
   let crf = 23;
-  if (preset === 'light') crf = 20;
+  if (preset === 'light' || preset === 'minimal') crf = 20;
   else if (preset === 'recommended') crf = 26;
-  else if (preset === 'strong') crf = 32;
+  else if (preset === 'strong' || preset === 'extreme') crf = 32;
 
-  if (vcodec === 'libx264' || vcodec === 'libx265') {
-    args.push('-crf', String(crf), '-preset', 'fast');
+  if (vcodec === 'libx264') {
+    args.push('-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p', '-crf', String(crf), '-preset', 'fast');
+    if (bitrate) args.push('-b:v', String(bitrate));
+  } else if (vcodec === 'libx265') {
+    args.push('-tag:v', 'hvc1', '-pix_fmt', 'yuv420p', '-crf', String(crf), '-preset', 'fast');
     if (bitrate) args.push('-b:v', String(bitrate));
   } else if (vcodec === 'libvpx-vp9') {
-    args.push('-crf', String(crf + 6), '-b:v', bitrate ? String(bitrate) : '0');
+    args.push('-pix_fmt', 'yuv420p', '-crf', String(crf + 6), '-b:v', bitrate ? String(bitrate) : '0');
+  } else {
+    args.push('-pix_fmt', 'yuv420p');
   }
 
-  // Resolution scaling
+  // Resolution scaling (support both '1080p' and '1080' from UI) + guarantee even dimensions for yuv420p/iOS
   const scaleFilters = [];
   if (resolution && resolution !== 'original') {
+    const resKey = String(resolution).toLowerCase().replace(/p$/, '') + 'p';
     const resMap = {
-      '4k': '3840:2160',
+      '4kp': '3840:2160',
+      '2160p': '3840:2160',
       '1080p': '1920:1080',
       '720p': '1280:720',
       '480p': '854:480',
       '360p': '640:360',
     };
-    const targetScale = resMap[resolution];
+    const targetScale = resMap[resKey] || resMap[String(resolution).toLowerCase()];
     if (targetScale) {
-      scaleFilters.push(`scale=${targetScale}:force_original_aspect_ratio=decrease,pad=${targetScale}:(ow-iw)/2:(oh-ih)/2`);
+      scaleFilters.push(`scale=${targetScale}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`);
     }
+  }
+  if (scaleFilters.length === 0) {
+    scaleFilters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
   }
 
   if (fps && Number(fps) > 0) {
     args.push('-r', String(fps));
   }
 
-  if (scaleFilters.length > 0) {
-    args.push('-vf', scaleFilters.join(','));
-  }
+  args.push('-vf', scaleFilters.join(','));
 
-  // Audio configuration
-  args.push('-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outputPath);
+  // Audio configuration (iOS Photos friendly AAC LC 44.1kHz stereo)
+  const outExt = path.extname(outputPath).toLowerCase().replace(/^\./, '');
+  if (outExt === 'webm' || vcodec === 'libvpx-vp9') {
+    args.push('-c:a', 'libopus', '-b:a', '128k', outputPath);
+  } else {
+    args.push('-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '128k', '-ac', '2', '-ar', '44100', '-movflags', '+faststart', '-avoid_negative_ts', 'make_zero', outputPath);
+  }
 
   const res = await runProcess(ffmpeg, args, {
     timeoutMs: 180_000,
@@ -132,51 +145,85 @@ async function videoCompress({ inputPath, outputPath, preset = 'recommended', re
 async function videoConvert({ inputPath, outputPath, format = 'mp4', vcodec = 'h264', acodec = 'aac', resolution, fps, quality = 'high', onProgress }) {
   const ffmpeg = getFfmpegCmd();
   const probe = await probeMediaFile(inputPath);
-  const args = ['-hide_banner', '-y', '-i', inputPath];
+  const fmt = String(format || 'mp4').toLowerCase().replace(/^\./, '');
+  const isAppleContainer = fmt === 'mp4' || fmt === 'mov' || fmt === 'm4v';
 
-  // Map video codec
+  const args = ['-hide_banner', '-y', '-fflags', '+genpts+igndts', '-i', inputPath, '-map', '0:v:0?', '-map', '0:a:0?', '-sn', '-dn'];
+
+  // Map video codec (prevent incompatible codecs inside MP4/MOV/M4V for iOS Photos)
   let vc = 'libx264';
-  if (vcodec === 'h265' || vcodec === 'hevc') vc = 'libx265';
-  else if (vcodec === 'vp9') vc = 'libvpx-vp9';
-  else if (vcodec === 'copy') vc = 'copy';
+  if (vcodec === 'h265' || vcodec === 'hevc' || vcodec === 'libx265') vc = 'libx265';
+  else if ((vcodec === 'vp9' || vcodec === 'libvpx-vp9') && !isAppleContainer) vc = 'libvpx-vp9';
+  else if (vcodec === 'copy') {
+    const canSafeCopy = !isAppleContainer || (probe.videoCodec === 'h264');
+    vc = canSafeCopy ? 'copy' : 'libx264';
+  }
+  if (fmt === 'webm' && vc === 'libx264') {
+    vc = 'libvpx-vp9';
+  }
   args.push('-c:v', vc);
 
   if (vc !== 'copy') {
     const crf = quality === 'low' ? 30 : quality === 'medium' ? 24 : 20;
-    args.push('-crf', String(crf), '-preset', 'fast');
-  }
-
-  // Resolution
-  if (resolution && resolution !== 'original') {
-    const resMap = {
-      '4k': '3840:2160',
-      '1080p': '1920:1080',
-      '720p': '1280:720',
-      '480p': '854:480',
-      '360p': '640:360',
-    };
-    if (resMap[resolution]) {
-      args.push('-vf', `scale=${resMap[resolution]}:force_original_aspect_ratio=decrease`);
+    if (vc === 'libx264') {
+      args.push('-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p', '-crf', String(crf), '-preset', 'fast');
+    } else if (vc === 'libx265') {
+      args.push('-tag:v', 'hvc1', '-pix_fmt', 'yuv420p', '-crf', String(crf), '-preset', 'fast');
+    } else if (vc === 'libvpx-vp9') {
+      args.push('-pix_fmt', 'yuv420p', '-crf', String(crf + 6), '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '4');
+    } else {
+      args.push('-pix_fmt', 'yuv420p', '-crf', String(crf), '-preset', 'fast');
     }
+
+    // Resolution + even-dimension rounding for yuv420p / iOS Photos
+    const vfParts = [];
+    if (resolution && resolution !== 'original') {
+      const resKey = String(resolution).toLowerCase().replace(/p$/, '') + 'p';
+      const resMap = {
+        '4kp': '3840:2160',
+        '2160p': '3840:2160',
+        '1080p': '1920:1080',
+        '720p': '1280:720',
+        '480p': '854:480',
+        '360p': '640:360',
+      };
+      const targetScale = resMap[resKey] || resMap[String(resolution).toLowerCase()];
+      if (targetScale) {
+        vfParts.push(`scale=${targetScale}:force_original_aspect_ratio=decrease`);
+      }
+    }
+    vfParts.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
+    args.push('-vf', vfParts.join(','));
   }
 
   if (fps && Number(fps) > 0) {
     args.push('-r', String(fps));
   }
 
-  // Audio Codec
-  let ac = 'aac';
-  if (acodec === 'mp3') ac = 'libmp3lame';
-  else if (acodec === 'opus') ac = 'libopus';
-  else if (acodec === 'flac') ac = 'flac';
-  else if (acodec === 'copy') ac = 'copy';
+  // Audio Codec (enforce AAC LC 44.1kHz stereo on MP4/MOV/M4V for iOS Photos)
+  let ac = fmt === 'webm' ? 'libopus' : 'aac';
+  if (acodec === 'mp3' && !isAppleContainer) ac = 'libmp3lame';
+  else if (acodec === 'opus' && !isAppleContainer) ac = 'libopus';
+  else if (acodec === 'flac' && !isAppleContainer) ac = 'flac';
+  else if (acodec === 'copy') {
+    ac = (!isAppleContainer || probe.audioCodec === 'aac') ? 'copy' : 'aac';
+  }
   args.push('-c:a', ac);
-
-  if (format === 'mp4') {
-    args.push('-movflags', '+faststart');
+  if (ac === 'aac') {
+    args.push('-profile:a', 'aac_low', '-b:a', '128k', '-ac', '2', '-ar', '44100');
+  } else if (ac === 'libopus') {
+    args.push('-b:a', '128k');
   }
 
-  args.push(outputPath);
+  if (fmt === 'mov') {
+    args.push('-f', 'mov', '-movflags', '+faststart', '-avoid_negative_ts', 'make_zero');
+  } else if (fmt === 'm4v') {
+    args.push('-f', 'mp4', '-brand', 'M4V ', '-movflags', '+faststart', '-avoid_negative_ts', 'make_zero');
+  } else if (fmt === 'mp4') {
+    args.push('-f', 'mp4', '-brand', 'mp42', '-movflags', '+faststart', '-avoid_negative_ts', 'make_zero');
+  }
+
+  args.push('-max_muxing_queue_size', '1024', outputPath);
 
   const res = await runProcess(ffmpeg, args, {
     timeoutMs: 180_000,
@@ -204,16 +251,22 @@ async function videoTrim({ inputPath, outputPath, startTime = 0, endTime = null,
   if (endTime && Number(endTime) > Number(startTime)) {
     args.push('-to', String(Number(endTime) - Number(startTime)));
   }
-  args.push('-c', 'copy', outputPath);
+  args.push('-c', 'copy', '-movflags', '+faststart', '-avoid_negative_ts', 'make_zero', outputPath);
 
   let res = await runProcess(ffmpeg, args, { timeoutMs: 60_000 });
   if (res.code !== 0 || !fs.existsSync(outputPath)) {
     // Fallback re-encode if stream copy fails on keyframes
     const fallbackArgs = ['-hide_banner', '-y', '-ss', String(startTime), '-i', inputPath];
     if (endTime && Number(endTime) > Number(startTime)) {
-      args.push('-to', String(Number(endTime) - Number(startTime)));
+      fallbackArgs.push('-to', String(Number(endTime) - Number(startTime)));
     }
-    fallbackArgs.push('-c:v', 'libx264', '-crf', '22', '-preset', 'fast', '-c:a', 'aac', outputPath);
+    fallbackArgs.push(
+      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+      '-c:v', 'libx264', '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p', '-crf', '22', '-preset', 'fast',
+      '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100',
+      '-movflags', '+faststart', '-avoid_negative_ts', 'make_zero',
+      outputPath
+    );
     res = await runProcess(ffmpeg, fallbackArgs, { timeoutMs: 120_000 });
   }
 
@@ -230,34 +283,33 @@ async function videoMerge({ inputPaths, outputPath, onProgress }) {
   }
 
   // Create temporary concat file list
-  const listFile = path.join(STORAGE_ROOT, 'tmp', `concat_${crypto.randomUUID()}.txt`);
+  const tmpDir = path.join(STORAGE_ROOT, 'tmp');
+  ensureDir(tmpDir);
+  const listFile = path.join(tmpDir, `concat_${crypto.randomUUID()}.txt`);
   const lines = inputPaths.map((p) => `file '${p.replace(/\\/g, '/')}'`);
   fs.writeFileSync(listFile, lines.join('\n'), 'utf8');
 
   try {
-    const args = ['-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', outputPath];
+    const args = ['-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-movflags', '+faststart', outputPath];
     let res = await runProcess(ffmpeg, args, { timeoutMs: 120_000 });
 
     if (res.code !== 0 || !fs.existsSync(outputPath)) {
       // Re-encode merge fallback if codecs differ
-      const filterInputs = inputPaths.map((_, i) => `[${i}:v][${i}:a]`).join('');
+      const probes = await Promise.all(inputPaths.map((p) => probeMediaFile(p).catch(() => ({ hasAudio: false }))));
+      const allHaveAudio = probes.every((p) => p && p.hasAudio);
+      const filterInputs = inputPaths.map((_, i) => (allHaveAudio ? `[${i}:v][${i}:a]` : `[${i}:v]`)).join('');
       const reArgs = ['-hide_banner', '-y'];
       for (const inp of inputPaths) reArgs.push('-i', inp);
       reArgs.push(
         '-filter_complex',
-        `${filterInputs}concat=n=${inputPaths.length}:v=1:a=1[v][a]`,
-        '-map',
-        '[v]',
-        '-map',
-        '[a]',
-        '-c:v',
-        'libx264',
-        '-crf',
-        '22',
-        '-preset',
-        'fast',
-        '-c:a',
-        'aac',
+        allHaveAudio
+          ? `${filterInputs}concat=n=${inputPaths.length}:v=1:a=1[v][a]`
+          : `${filterInputs}concat=n=${inputPaths.length}:v=1:a=0[v]`,
+        '-map', '[v]',
+        ...(allHaveAudio ? ['-map', '[a]'] : []),
+        '-c:v', 'libx264', '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p', '-crf', '22', '-preset', 'fast',
+        ...(allHaveAudio ? ['-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100'] : []),
+        '-movflags', '+faststart',
         outputPath
       );
       res = await runProcess(ffmpeg, reArgs, { timeoutMs: 180_000 });
@@ -276,8 +328,8 @@ async function videoMerge({ inputPaths, outputPath, onProgress }) {
 async function videoCrop({ inputPath, outputPath, cropX = 0, cropY = 0, cropWidth, cropHeight }) {
   const ffmpeg = getFfmpegCmd();
   const probe = await probeMediaFile(inputPath);
-  const w = cropWidth || probe.width || 640;
-  const h = cropHeight || probe.height || 360;
+  const w = Math.max(2, Math.floor((cropWidth || probe.width || 640) / 2) * 2);
+  const h = Math.max(2, Math.floor((cropHeight || probe.height || 360) / 2) * 2);
 
   const args = [
     '-hide_banner',
@@ -286,8 +338,8 @@ async function videoCrop({ inputPath, outputPath, cropX = 0, cropY = 0, cropWidt
     inputPath,
     '-filter:v',
     `crop=${w}:${h}:${cropX}:${cropY}`,
-    '-c:a',
-    'copy',
+    '-c:v', 'libx264', '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p', '-crf', '22', '-preset', 'fast',
+    '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100',
     '-movflags',
     '+faststart',
     outputPath,
@@ -310,12 +362,15 @@ async function videoRotate({ inputPath, outputPath, rotation = 90, flipH = false
 
   if (flipH) filters.push('hflip');
   if (flipV) filters.push('vflip');
+  filters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
 
-  const args = ['-hide_banner', '-y', '-i', inputPath];
-  if (filters.length > 0) {
-    args.push('-vf', filters.join(','));
-  }
-  args.push('-c:a', 'copy', outputPath);
+  const args = ['-hide_banner', '-y', '-i', inputPath, '-vf', filters.join(',')];
+  args.push(
+    '-c:v', 'libx264', '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p', '-crf', '22', '-preset', 'fast',
+    '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100',
+    '-movflags', '+faststart',
+    outputPath
+  );
 
   const res = await runProcess(ffmpeg, args, { timeoutMs: 90_000 });
   if (res.code !== 0 || !fs.existsSync(outputPath)) {
@@ -326,6 +381,7 @@ async function videoRotate({ inputPath, outputPath, rotation = 90, flipH = false
 
 async function videoSpeed({ inputPath, outputPath, speed = 1.0 }) {
   const ffmpeg = getFfmpegCmd();
+  const probe = await probeMediaFile(inputPath).catch(() => ({ hasAudio: true }));
   const spd = Math.max(0.25, Math.min(4.0, Number(speed) || 1.0));
   const pts = (1.0 / spd).toFixed(4);
 
@@ -336,27 +392,26 @@ async function videoSpeed({ inputPath, outputPath, speed = 1.0 }) {
     atempoFilter = `atempo=0.5,atempo=${(spd / 0.5).toFixed(2)}`;
   }
 
-  const args = [
-    '-hide_banner',
-    '-y',
-    '-i',
-    inputPath,
-    '-filter_complex',
-    `[0:v]setpts=${pts}*PTS[v];[0:a]${atempoFilter}[a]`,
-    '-map',
-    '[v]',
-    '-map',
-    '[a]',
-    '-c:v',
-    'libx264',
-    '-crf',
-    '22',
-    '-preset',
-    'fast',
-    '-c:a',
-    'aac',
-    outputPath,
-  ];
+  const args = ['-hide_banner', '-y', '-i', inputPath];
+  if (probe && probe.hasAudio) {
+    args.push(
+      '-filter_complex', `[0:v]setpts=${pts}*PTS,scale=trunc(iw/2)*2:trunc(ih/2)*2[v];[0:a]${atempoFilter}[a]`,
+      '-map', '[v]',
+      '-map', '[a]',
+      '-c:v', 'libx264', '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p', '-crf', '22', '-preset', 'fast',
+      '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100',
+      '-movflags', '+faststart',
+      outputPath
+    );
+  } else {
+    args.push(
+      '-vf', `setpts=${pts}*PTS,scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+      '-an',
+      '-c:v', 'libx264', '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p', '-crf', '22', '-preset', 'fast',
+      '-movflags', '+faststart',
+      outputPath
+    );
+  }
 
   const res = await runProcess(ffmpeg, args, { timeoutMs: 120_000 });
   if (res.code !== 0 || !fs.existsSync(outputPath)) {

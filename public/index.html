@@ -11,14 +11,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" as="image" href="/assets/tiksavegram-logo.webp" type="image/webp" fetchpriority="high" />
-  <link rel="stylesheet" href="/styles.css?v=20261115-chrome-glass" />
-  <link rel="stylesheet" href="/css/video-editor.css?v=20261115-nle-v1" />
+  <link rel="stylesheet" href="/styles.css?v=20261125-cool-iosfix" />
+  <link rel="stylesheet" href="/css/video-editor.css?v=20261125-cool-iosfix" />
   <!-- Google AdSense Policy-Compliant Script -->
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4173955114890278"
      crossorigin="anonymous"></script>
 </head>
 <body>
-  <!-- Chrome-inspired Warm Gradient Ambient Background -->
+  <!-- Chrome-inspired Warm Gradient Ambient Background (Static GPU-friendly) -->
   <div class="liquid-bg-container" aria-hidden="true">
     <div class="liquid-mesh-base"></div>
     <div class="liquid-glow-orb orb-indigo"></div>
@@ -53,17 +53,6 @@
       </svg>
     </div>
   </div>
-
-  <!-- Subtle optical refraction filter for glass surfaces -->
-  <svg class="sr-only-svg" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;">
-    <defs>
-      <filter id="liquid-refraction" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7" result="noise" />
-        <feGaussianBlur in="noise" stdDeviation="1.5" result="softNoise" />
-        <feDisplacementMap in="SourceGraphic" in2="softNoise" scale="3" xChannelSelector="R" yChannelSelector="G" />
-      </filter>
-    </defs>
-  </svg>
   <div class="app-shell">
         <header class="topbar" role="banner">
       <div class="topbar-inner">
@@ -1581,7 +1570,7 @@
           </div>
 
           <!-- Fetch Result Card -->
-          <div class="fetch-result-card hidden" id="fetchResultCard" style="margin-top: 24px; text-align: left; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 22px; backdrop-filter: blur(20px);">
+          <div class="fetch-result-card hidden" id="fetchResultCard" style="margin-top: 24px; text-align: left; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 22px;">
             <!-- Embedded Video Player Preview -->
             <div id="fetchVideoWrapper" style="margin-bottom: 20px; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 4px 24px rgba(0,0,0,0.6); position: relative; min-height: 200px;">
               <video id="fetchVideoPlayer" controls playsinline webkit-playsinline="true" preload="metadata" style="width: 100%; max-height: 440px; min-height: 200px; display: block; margin: 0 auto; background: #000; border-radius: 12px;"></video>
@@ -1800,7 +1789,7 @@
             <span class="studio-tag studio-tag-blue">VIDEO COMPRESSOR</span>
           </div>
           
-          <div class="studio-dropzone" id="vcompDropZone" onclick="document.getElementById('vcompFileInput').click()">
+          <div class="studio-dropzone" id="vcompDropZone">
             <input type="file" id="vcompFileInput" accept="video/*" class="hidden" />
             <div class="dropzone-icon"><svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg></div>
             <h4 class="font-bold text-white mb-1">Click or Drop Video File Here</h4>
@@ -1812,7 +1801,7 @@
               <span id="vcompFileName" class="text-white font-bold block text-sm truncate max-w-[280px]">video.mp4</span>
               <span id="vcompFileSize" class="text-xs text-white/50">0 MB</span>
             </div>
-            <video id="vcompSourcePreview" controls class="max-h-24 rounded border border-white/10"></video>
+            <video id="vcompSourcePreview" controls playsinline preload="metadata" class="max-h-24 rounded border border-white/10"></video>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
@@ -1828,16 +1817,16 @@
               <label class="selector-label">Target Resolution</label>
               <select id="vcompResolution" class="setting-select w-full mt-1">
                 <option value="original" selected>Keep Original</option>
-                <option value="1080">1080P Full HD</option>
-                <option value="720">720P HD</option>
-                <option value="480">480P SD</option>
+                <option value="1080p">1080P Full HD</option>
+                <option value="720p">720P HD</option>
+                <option value="480p">480P SD</option>
               </select>
             </div>
             <div class="selector-block">
               <label class="selector-label">Video Codec</label>
               <select id="vcompCodec" class="setting-select w-full mt-1">
-                <option value="h264" selected>H.264 / AVC (Universally compatible)</option>
-                <option value="hevc">H.265 / HEVC (Best size reduction)</option>
+                <option value="h264" selected>H.264 / AVC (iOS Photos Ready)</option>
+                <option value="hevc">H.265 / HEVC (hvc1 iOS Ready)</option>
                 <option value="vp9">VP9 (WebM streaming)</option>
               </select>
             </div>
@@ -1864,10 +1853,10 @@
               <div><span class="text-white/40 block">Original</span><span id="vcompResOrigSize" class="text-white font-medium">0 MB</span></div>
               <div><span class="text-white/40 block">Compressed</span><span id="vcompResNewSize" class="text-emerald-400 font-bold">0 MB</span></div>
             </div>
-            <video id="vcompOutPreview" controls class="w-full max-h-56 rounded-lg bg-black"></video>
+            <video id="vcompOutPreview" controls playsinline preload="metadata" class="w-full max-h-56 rounded-lg bg-black"></video>
             <div class="flex gap-2 pt-2">
               <a id="vcompDownloadBtn" href="#" class="action-btn action-btn-primary flex-1" download>Download Video</a>
-              <button class="action-btn action-btn-secondary" onclick="window.MDY_STUDIO.switchCategory('workspace')">View in Workspace</button>
+              <button type="button" class="action-btn action-btn-secondary" onclick="window.MDY_STUDIO.switchCategory('workspace')">View in Workspace</button>
             </div>
           </div>
         </div>
@@ -1876,18 +1865,18 @@
         <div class="studio-tool-workspace hidden surface-card" data-category="video" data-tool="convert" id="tool_video_convert">
           <div class="studio-workspace-header">
             <button type="button" class="studio-back-btn" onclick="window.MDY_STUDIO.closeTool('video')">← Back to Video Studio</button>
-            <span class="studio-tag studio-tag-blue">VIDEO CONVERTER</span>
+            <span class="studio-tag studio-tag-blue">VIDEO CONVERTER • iOS PHOTOS READY</span>
           </div>
 
-          <div class="studio-dropzone" id="vconvDropZone" onclick="document.getElementById('vconvFileInput').click()">
-            <input type="file" id="vconvFileInput" accept="video/*" class="hidden" />
+          <div class="studio-dropzone" id="vconvDropZone">
+            <input type="file" id="vconvFileInput" accept="video/*,.ts,.m2ts,.mkv,.flv,.avi,.m4v,.mov,.mp4,.webm" class="hidden" />
             <div class="dropzone-icon"><svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg></div>
-            <h4 class="font-bold text-white mb-1">Select Video to Convert</h4>
-            <p class="text-xs text-white/50">MP4, WebM, MOV, MKV, AVI, TS</p>
+            <h4 class="font-bold text-white mb-1">Select Video to Convert / Fix for iOS Photos</h4>
+            <p class="text-xs text-white/50">MP4, MOV, M4V, TS, MKV, WebM, AVI — fixes filehoster &amp; VLC-only videos</p>
           </div>
 
           <div id="vconvFileInfo" class="hidden p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between">
-            <span id="vconvFileName" class="text-white font-bold text-sm truncate max-w-[280px]">video.mov</span>
+            <span id="vconvFileName" class="text-white font-bold text-sm truncate max-w-[280px]">video.mp4</span>
             <span id="vconvFileSize" class="text-xs text-white/50">0 MB</span>
           </div>
 
@@ -1895,23 +1884,45 @@
             <div class="selector-block">
               <label class="selector-label">Target Format</label>
               <select id="vconvFormat" class="setting-select w-full mt-1">
-                <option value="mp4" selected>MP4 (MPEG-4)</option>
+                <option value="mp4" selected>MP4 (iOS Photos / Universal)</option>
+                <option value="mov">MOV (Apple QuickTime / iOS Photos)</option>
+                <option value="m4v">M4V (iTunes / iOS Photos)</option>
                 <option value="webm">WebM (VP9 / Opus)</option>
-                <option value="mov">MOV (QuickTime)</option>
                 <option value="mkv">MKV (Matroska)</option>
               </select>
             </div>
             <div class="selector-block">
               <label class="selector-label">Video Encoder</label>
               <select id="vconvVCodec" class="setting-select w-full mt-1">
-                <option value="h264" selected>libx264 (Standard)</option>
-                <option value="hevc">libx265 (High Efficiency)</option>
-                <option value="vp9">libvpx-vp9</option>
+                <option value="h264" selected>H.264 / AVC (iOS Photos Universal)</option>
+                <option value="hevc">H.265 / HEVC (hvc1 Apple Compatible)</option>
+                <option value="vp9">VP9 (WebM)</option>
               </select>
             </div>
           </div>
 
-          <button type="button" class="action-btn action-btn-primary w-full py-3" id="vconvBtnStart">Convert Format</button>
+          <button type="button" class="action-btn action-btn-primary w-full py-3" id="vconvBtnStart">Convert &amp; Optimize for iOS Photos</button>
+
+          <div id="vconvProgressBox" class="hidden space-y-2 p-4 rounded-xl bg-sky-950/40 border border-sky-500/20">
+            <div class="flex justify-between text-xs text-sky-400 font-bold">
+              <span id="vconvProgressLabel">Converting...</span>
+              <span id="vconvProgressPercent">0%</span>
+            </div>
+            <div class="progress-track"><div id="vconvProgressBar" class="progress-fill" style="width: 0%"></div></div>
+          </div>
+
+          <div id="vconvResultCard" class="hidden p-4 rounded-xl bg-emerald-950/30 border border-emerald-500/30 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-emerald-400 font-bold text-sm">✓ Conversion Complete!</span>
+              <span id="vconvCompatBadge" class="studio-tag studio-tag-green">iOS Photos Ready</span>
+            </div>
+            <p id="vconvCompatNote" class="text-xs text-white/70 hidden"></p>
+            <video id="vconvOutPreview" controls playsinline webkit-playsinline="true" preload="metadata" class="w-full max-h-56 rounded-lg bg-black hidden"></video>
+            <div class="flex gap-2 pt-2 flex-wrap">
+              <a id="vconvDownloadBtn" href="#" class="action-btn action-btn-primary flex-1" download>Download Video</a>
+              <button type="button" id="vconvSavePhotosBtn" class="action-btn action-btn-secondary hidden">Save to Photos (iOS)</button>
+            </div>
+          </div>
         </div>
 
         <!-- Video Tool 3: Timeline Video Editor -->
@@ -2497,34 +2508,34 @@
     </aside>
   </div>
 
-  <script src="/js/router.js?v=20261115-nle-v1"></script>
-  <script src="/js/studio-core.js?v=20261115-nle-v1"></script>
+  <script src="/js/router.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/studio-core.js?v=20261125-cool-iosfix"></script>
   <!-- MDY Video Editor Pro Engine Modules -->
-  <script src="/js/video-editor/utils/timecode.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/storage/project-storage.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/storage/mdes-format.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/storage/cloud-connections.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/keyframe-engine.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/color-grading-engine.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/color-match-engine.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/mask-engine.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/motion-tracker.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/stabilization-engine.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/audio-engine.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/render-compositor.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/playback-engine.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/timeline-engine.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/engine/export-engine.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-editor/components/editor-workspace.js?v=20261115-nle-v1"></script>
-  <script src="/js/video-studio.js?v=20261105-v9"></script>
-  <script src="/js/audio-studio.js?v=20261105-v9"></script>
-  <script src="/js/image-studio.js?v=20261105-v9"></script>
-  <script src="/js/media-tools.js?v=20261105-v9"></script>
-  <script src="/js/pdf-documents.js?v=20261105-v9"></script>
-  <script src="/js/file-tools.js?v=20261105-v9"></script>
-  <script src="/js/workspace.js?v=20261105-v9"></script>
-  <script src="/js/mux-mp4.min.js?v=20261114-ios27v2"></script>
-  <script src="/js/ios-mp4-converter.js?v=20261114-ios27v2"></script>
-  <script src="/app.js?v=20261115-chrome-glass" defer></script>
+  <script src="/js/video-editor/utils/timecode.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/storage/project-storage.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/storage/mdes-format.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/storage/cloud-connections.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/keyframe-engine.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/color-grading-engine.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/color-match-engine.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/mask-engine.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/motion-tracker.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/stabilization-engine.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/audio-engine.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/render-compositor.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/playback-engine.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/timeline-engine.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/engine/export-engine.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-editor/components/editor-workspace.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/video-studio.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/audio-studio.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/image-studio.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/media-tools.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/pdf-documents.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/file-tools.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/workspace.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/mux-mp4.min.js?v=20261125-cool-iosfix"></script>
+  <script src="/js/ios-mp4-converter.js?v=20261125-cool-iosfix"></script>
+  <script src="/app.js?v=20261125-cool-iosfix" defer></script>
 </body>
 </html>

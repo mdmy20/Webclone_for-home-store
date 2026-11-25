@@ -340,9 +340,12 @@ async function probeMediaFile(filePath) {
   let width = null;
   let height = null;
   let videoCodec = null;
+  let pixFmt = null;
   const videoLineMatch = infoText.match(/Stream\s+#\d+:\d+[^\r\n]*Video:\s*([a-zA-Z0-9_]+)[^\r\n]*/);
   if (videoLineMatch) {
     videoCodec = videoLineMatch[1].toLowerCase();
+    const pixMatch = videoLineMatch[0].match(/,\s*(yuv[a-z0-9_]+|rgb[a-z0-9_]+|gbrp[a-z0-9_]*|nv12|gray[a-z0-9_]*)(?:[\s,(]|$)/i);
+    if (pixMatch) pixFmt = pixMatch[1].toLowerCase();
     const dimMatch = videoLineMatch[0].match(/,\s*(\d{2,5})x(\d{2,5})(?:[\s,[]|$)/);
     if (dimMatch) {
       width = Number.parseInt(dimMatch[1], 10);
@@ -361,6 +364,8 @@ async function probeMediaFile(filePath) {
   const container = (magic && magic.container) || ext || 'mp4';
   const mimeMap = {
     mp4: 'video/mp4',
+    mov: 'video/quicktime',
+    m4v: 'video/x-m4v',
     webm: 'video/webm',
     mp3: 'audio/mpeg',
   };
@@ -371,6 +376,7 @@ async function probeMediaFile(filePath) {
     width,
     height,
     videoCodec,
+    pixFmt,
     audioCodec,
     hasVideo: Boolean(videoCodec),
     hasAudio: Boolean(audioCodec),

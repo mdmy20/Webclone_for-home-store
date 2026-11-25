@@ -207,14 +207,23 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     setupShortcutsModal();
     updateStorageIndicator();
     refreshMissingMediaBanner();
-    startVuMeterLoop();
 
     timeline.on('change', onProjectChanged);
     timeline.on('select', onClipSelected);
     playback.on('timeupdate', onPlaybackTimeUpdate);
     playback.on('framerender', onFrameRendered);
-    playback.on('play', syncPlayPauseButton);
-    playback.on('pause', syncPlayPauseButton);
+    playback.on('play', () => {
+      syncPlayPauseButton();
+      startVuMeterLoop();
+    });
+    playback.on('pause', () => {
+      syncPlayPauseButton();
+      stopVuMeterLoop();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) suspend();
+    });
 
     setWorkspaceMode(workspaceMode);
     renderTimelineUI();
@@ -3822,21 +3831,49 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
     updatePlayheadUI(playback.getCurrentTime());
   }
 
+  function stopVuMeterLoop() {
+    if (vuRafId) {
+      cancelAnimationFrame(vuRafId);
+      vuRafId = null;
+    }
+    const barL = document.getElementById('veVuBarL');
+    const barR = document.getElementById('veVuBarR');
+    const peakEl = document.getElementById('veVuPeakLabel');
+    if (barL) barL.style.height = '0%';
+    if (barR) barR.style.height = '0%';
+    if (peakEl) peakEl.textContent = '-inf';
+  }
+
+  function suspend() {
+    if (playback && playback.getIsPlaying && playback.getIsPlaying()) {
+      try { playback.pause(); } catch (_) {}
+    }
+    stopVuMeterLoop();
+  }
+
   function startVuMeterLoop() {
     if (vuRafId) cancelAnimationFrame(vuRafId);
-    const tick = () => {
-      const barL = document.getElementById('veVuBarL');
-      const barR = document.getElementById('veVuBarR');
-      const peakEl = document.getElementById('veVuPeakLabel');
-      if (barL && barR && audio?.getMasterLevels) {
-        const lvl = audio.getMasterLevels();
-        const normL = Math.max(0, Math.min(1, lvl.normL || 0));
-        const normR = Math.max(0, Math.min(1, lvl.normR || 0));
-        barL.style.height = `${(normL * 100).toFixed(1)}%`;
-        barR.style.height = `${(normR * 100).toFixed(1)}%`;
-        if (peakEl) {
-          const maxDb = Math.max(lvl.leftDb ?? -60, lvl.rightDb ?? -60);
-          peakEl.textContent = maxDb <= -58 ? '-inf' : `${Math.round(maxDb)}dB`;
+    let lastTick = 0;
+    const tick = (now) => {
+      if (document.hidden || !playback.getIsPlaying() || !document.body.classList.contains('ve-studio-active')) {
+        stopVuMeterLoop();
+        return;
+      }
+      if (now - lastTick >= 50) {
+        lastTick = now;
+        const barL = document.getElementById('veVuBarL');
+        const barR = document.getElementById('veVuBarR');
+        const peakEl = document.getElementById('veVuPeakLabel');
+        if (barL && barR && audio?.getMasterLevels) {
+          const lvl = audio.getMasterLevels();
+          const normL = Math.max(0, Math.min(1, lvl.normL || 0));
+          const normR = Math.max(0, Math.min(1, lvl.normR || 0));
+          barL.style.height = `${(normL * 100).toFixed(1)}%`;
+          barR.style.height = `${(normR * 100).toFixed(1)}%`;
+          if (peakEl) {
+            const maxDb = Math.max(lvl.leftDb ?? -60, lvl.rightDb ?? -60);
+            peakEl.textContent = maxDb <= -58 ? '-inf' : `${Math.round(maxDb)}dB`;
+          }
         }
       }
       vuRafId = requestAnimationFrame(tick);
@@ -4009,6 +4046,7 @@ window.MDY_VIDEO_EDITOR_PRO = (function () {
 
   return {
     init,
+    suspend,
     importMediaFile,
     getTimeline: () => timeline,
     getPlayback: () => playback,

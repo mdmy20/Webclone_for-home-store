@@ -360,15 +360,29 @@ _eeScope.MDY_EXPORT_ENGINE = (function () {
       };
 
       const completionPromise = new Promise((resolve, reject) => {
-        recorder.onstop = () => {
+        recorder.onstop = async () => {
           if (shouldCancel) {
             reject(new Error('Export cancelled by user.'));
           } else {
-            const blob = new Blob(recordedChunks, { type: formatInfo.mimeType });
+            let blob = new Blob(recordedChunks, { type: formatInfo.mimeType });
+            if (
+              (formatInfo.ext === 'mp4' || formatInfo.ext === 'mov') &&
+              typeof window !== 'undefined' &&
+              window.MDYMediaConverter &&
+              typeof window.MDYMediaConverter.convertBufferToIosProgressiveMedia === 'function'
+            ) {
+              try {
+                const rawBuf = new Uint8Array(await blob.arrayBuffer());
+                const fixed = window.MDYMediaConverter.convertBufferToIosProgressiveMedia(rawBuf, formatInfo.ext);
+                if (fixed && fixed.blob && fixed.bytes && fixed.bytes.byteLength > 256) {
+                  blob = fixed.blob;
+                }
+              } catch (_) {}
+            }
             resolve({
               blob,
               ext: formatInfo.ext,
-              mimeType: formatInfo.mimeType,
+              mimeType: formatInfo.ext === 'mov' ? 'video/quicktime' : (formatInfo.ext === 'mp4' ? 'video/mp4' : formatInfo.mimeType),
               width,
               height,
               duration: totalDuration,

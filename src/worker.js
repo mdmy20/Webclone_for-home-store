@@ -575,19 +575,26 @@ class MediaWorker {
     }
 
     if (job.container === 'mp4') {
+      const isIosSafeVideo =
+        inputInfo.videoCodec === 'h264' &&
+        (!inputInfo.pixFmt || inputInfo.pixFmt === 'yuv420p') &&
+        (!inputInfo.width || inputInfo.width % 2 === 0) &&
+        (!inputInfo.height || inputInfo.height % 2 === 0);
+      const isIosSafeAudio = !inputInfo.hasAudio || inputInfo.audioCodec === 'aac';
       const canStreamCopy =
         !shouldDownscale &&
         inputInfo.container === 'mp4' &&
-        ['h264', 'hevc', 'av1', 'mpeg4'].includes(inputInfo.videoCodec || '');
+        isIosSafeVideo &&
+        isIosSafeAudio;
 
       this.updateJobStage(job.id, canStreamCopy ? 'MERGING' : 'PROCESSING', {
-        stageDetail: canStreamCopy ? 'Remuxing MP4 container...' : 'Formatting MP4 video...',
+        stageDetail: canStreamCopy ? 'Remuxing MP4 container...' : 'Formatting MP4 video for iOS/Web...',
         progress: 90,
       });
 
       const vfArgs = shouldDownscale
-        ? ['-vf', `scale=-2:${Number(selector.targetHeight)}`]
-        : [];
+        ? ['-vf', `scale=-2:${Number(selector.targetHeight)},scale=trunc(iw/2)*2:trunc(ih/2)*2`]
+        : ['-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2'];
 
       const args = canStreamCopy
         ? [
@@ -595,10 +602,16 @@ class MediaWorker {
             '-hide_banner',
             '-i',
             rawMediaPath,
+            '-map', '0:v:0?',
+            '-map', '0:a:0?',
+            '-sn',
+            '-dn',
             '-c',
             'copy',
             '-movflags',
             '+faststart',
+            '-avoid_negative_ts',
+            'make_zero',
             finalOutputPath,
           ]
         : [
@@ -606,19 +619,37 @@ class MediaWorker {
             '-hide_banner',
             '-i',
             rawMediaPath,
+            '-map', '0:v:0?',
+            '-map', '0:a:0?',
+            '-sn',
+            '-dn',
             ...vfArgs,
             '-c:v',
             'libx264',
+            '-profile:v',
+            'high',
+            '-level:v',
+            '4.1',
+            '-pix_fmt',
+            'yuv420p',
             '-preset',
             'veryfast',
             '-crf',
             '22',
             '-c:a',
             'aac',
+            '-profile:a',
+            'aac_low',
             '-b:a',
             '192k',
+            '-ac',
+            '2',
+            '-ar',
+            '44100',
             '-movflags',
             '+faststart',
+            '-avoid_negative_ts',
+            'make_zero',
             finalOutputPath,
           ];
 

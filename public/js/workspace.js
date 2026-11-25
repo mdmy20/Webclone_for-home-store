@@ -19,15 +19,37 @@
     selectedFileIds: new Set(),
     activePreviewFile: null,
 
+    pollTimer: null,
+
     init() {
       this.bindEvents();
-      this.refresh();
-      // Auto-poll active jobs if any
-      setInterval(() => {
-        if (this.jobs.some(j => j.status === 'processing' || j.status === 'queued')) {
-          this.refresh();
-        }
-      }, 3000);
+      if (window.MDY_STUDIO && typeof window.MDY_STUDIO.addListener === 'function') {
+        window.MDY_STUDIO.addListener((st) => {
+          if (st && st.currentCategory === 'workspace') {
+            this.refresh();
+          } else if (this.pollTimer) {
+            clearTimeout(this.pollTimer);
+            this.pollTimer = null;
+          }
+        });
+      }
+      const wsView = document.getElementById('viewWorkspace');
+      if (wsView && !wsView.classList.contains('hidden')) {
+        this.refresh();
+      }
+    },
+
+    scheduleNextPoll() {
+      if (this.pollTimer) {
+        clearTimeout(this.pollTimer);
+        this.pollTimer = null;
+      }
+      if (document.hidden) return;
+      const wsView = document.getElementById('viewWorkspace');
+      if (wsView && wsView.classList.contains('hidden')) return;
+      if (this.jobs.some(j => j.status === 'processing' || j.status === 'queued')) {
+        this.pollTimer = setTimeout(() => this.refresh(), 3000);
+      }
     },
 
     bindEvents() {
@@ -71,9 +93,8 @@
         this.files = data.files || [];
         this.jobs = data.jobs || [];
         this.render();
-      } catch (e) {
-        console.error('Failed to refresh workspace:', e);
-      }
+        this.scheduleNextPoll();
+      } catch (_) {}
     },
 
     setTab(tab) {

@@ -2743,47 +2743,40 @@ body, button, input, select, textarea, .hero-title, .hero-subtitle, .brand-name,
 .liquid-glow-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(85px);
-  will-change: transform;
-  mix-blend-mode: screen;
   pointer-events: none;
-  opacity: 0.75;
+  opacity: 0.72;
 }
 
 .orb-indigo {
-  width: 660px;
-  height: 660px;
-  left: -10%;
-  top: -16%;
-  background: radial-gradient(circle, rgba(255, 114, 72, 0.42) 0%, rgba(255, 90, 38, 0.16) 62%, transparent 100%);
-  animation: liquidOrbFloat 24s ease-in-out infinite alternate;
+  width: 680px;
+  height: 680px;
+  left: -12%;
+  top: -18%;
+  background: radial-gradient(circle, rgba(255, 114, 72, 0.34) 0%, rgba(255, 90, 38, 0.14) 42%, transparent 72%);
 }
 
 .orb-magenta {
   width: 780px;
   height: 780px;
-  right: -12%;
-  top: 2%;
-  background: radial-gradient(circle, rgba(216, 49, 120, 0.48) 0%, rgba(255, 107, 157, 0.28) 46%, rgba(71, 17, 39, 0.12) 76%, transparent 100%);
-  animation: liquidOrbFloat 20s ease-in-out infinite alternate-reverse;
+  right: -14%;
+  top: 0%;
+  background: radial-gradient(circle, rgba(216, 49, 120, 0.38) 0%, rgba(255, 107, 157, 0.18) 40%, transparent 72%);
 }
 
 .orb-periwinkle {
-  width: 620px;
-  height: 620px;
-  left: 8%;
-  bottom: -14%;
-  background: radial-gradient(circle, rgba(255, 90, 38, 0.28) 0%, rgba(255, 114, 72, 0.16) 52%, transparent 100%);
-  animation: liquidOrbFloat 28s ease-in-out infinite alternate;
+  width: 640px;
+  height: 640px;
+  left: 6%;
+  bottom: -16%;
+  background: radial-gradient(circle, rgba(255, 90, 38, 0.24) 0%, rgba(255, 114, 72, 0.11) 42%, transparent 72%);
 }
 
 .orb-violet {
-  width: 680px;
-  height: 680px;
-  right: 12%;
-  bottom: -10%;
-  background: radial-gradient(circle, rgba(255, 107, 157, 0.34) 0%, rgba(71, 17, 39, 0.2) 65%, transparent 100%);
-  animation: liquidOrbFloat 22s ease-in-out infinite alternate-reverse;
+  width: 700px;
+  height: 700px;
+  right: 10%;
+  bottom: -12%;
+  background: radial-gradient(circle, rgba(255, 107, 157, 0.28) 0%, rgba(71, 17, 39, 0.14) 45%, transparent 72%);
 }
 
 .liquid-silk-waves {
@@ -2791,28 +2784,14 @@ body, button, input, select, textarea, .hero-title, .hero-subtitle, .brand-name,
   inset: 0;
   width: 100%;
   height: 100%;
-  filter: blur(26px);
-  opacity: 0.42;
-  mix-blend-mode: screen;
-  animation: liquidSilkFlow 26s ease-in-out infinite alternate;
+  opacity: 0.24;
+  pointer-events: none;
 }
 
 .silk-wave-svg {
   width: 100%;
   height: 100%;
   display: block;
-}
-
-@keyframes liquidOrbFloat {
-  0% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(32px, -24px) scale(1.06); }
-  100% { transform: translate(-24px, 30px) scale(0.96); }
-}
-
-@keyframes liquidSilkFlow {
-  0% { transform: scale(1) translate(0, 0); }
-  50% { transform: scale(1.03) translate(-1.5%, 1.5%); }
-  100% { transform: scale(1.01) translate(1%, -1%); }
 }
 
 /* ==========================================================================
@@ -2830,8 +2809,8 @@ body, button, input, select, textarea, .hero-title, .hero-subtitle, .brand-name,
     rgba(255, 245, 240, 0.045) 52%,
     rgba(255, 245, 240, 0.085) 100%
   );
-  backdrop-filter: blur(28px) saturate(165%);
-  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
   border: 1px solid rgba(255, 242, 236, 0.22);
   box-shadow:
     0 24px 56px -14px rgba(12, 4, 8, 0.54),
@@ -3727,18 +3706,11 @@ html[data-theme="light"] .glass-main-card .platform-btn.active {
   margin-left: 6px;
   vertical-align: middle;
   box-shadow: 0 2px 10px rgba(255, 90, 38, 0.42);
-  animation: holographicGradient 5s linear infinite;
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .badge-new-pill:hover {
   transform: scale(1.1);
-}
-
-@keyframes holographicGradient {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
 }
 
 /* ==========================================================================
@@ -3747,18 +3719,17 @@ html[data-theme="light"] .glass-main-card .platform-btn.active {
 
 /* 1. Global View Section Staggered Entrance */
 .view-section:not(.hidden) {
-  animation: awwwardsViewIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
-  will-change: transform, opacity;
+  animation: awwwardsViewIn 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes awwwardsViewIn {
   0% {
     opacity: 0;
-    transform: translateY(18px) scale(0.985);
+    transform: translateY(14px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -3782,38 +3753,27 @@ html[data-theme="light"] .glass-main-card .platform-btn.active {
 
 /* 3. Hero Titles Kinetic Entrance */
 .view-section:not(.hidden) .hero-title {
-  animation: heroTitleFloat 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.04s both;
+  animation: heroTitleFloat 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.04s both;
 }
 
 @keyframes heroTitleFloat {
-  0% { opacity: 0; transform: translateY(12px); }
-  100% { opacity: 1; transform: translateY(0); }
-}
-
-.view-section:not(.hidden) .hero-subtitle {
-  animation: heroSubtitleFloat 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
-}
-
-@keyframes heroSubtitleFloat {
   0% { opacity: 0; transform: translateY(10px); }
   100% { opacity: 1; transform: translateY(0); }
 }
 
-/* 4. Brand Mark Pulse */
-.brand-mark {
-  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s ease;
-  animation: brandOrbPulse 5s ease-in-out infinite;
+.view-section:not(.hidden) .hero-subtitle {
+  animation: heroSubtitleFloat 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
 }
 
-@keyframes brandOrbPulse {
-  0%, 100% {
-    box-shadow: 0 0 14px rgba(255, 114, 72, 0.5), 0 0 26px rgba(216, 49, 120, 0.28);
-    transform: scale(1);
-  }
-  50% {
-    box-shadow: 0 0 20px rgba(255, 107, 157, 0.62), 0 0 36px rgba(255, 90, 38, 0.35);
-    transform: scale(1.06);
-  }
+@keyframes heroSubtitleFloat {
+  0% { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* 4. Brand Mark Glow (Static for zero idle GPU drain) */
+.brand-mark {
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s ease;
+  box-shadow: 0 0 14px rgba(255, 114, 72, 0.48), 0 0 24px rgba(216, 49, 120, 0.26);
 }
 
 /* 5. Navigation Bar & Tabs Hover Physics */
@@ -3853,8 +3813,7 @@ html[data-theme="light"] .glass-main-card .platform-btn.active {
 .btn-primary {
   position: relative;
   overflow: hidden;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform, box-shadow;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, background 0.25s ease;
 }
 
 .btn-primary::after {
@@ -3887,17 +3846,17 @@ html[data-theme="light"] .glass-main-card .platform-btn.active {
 
 /* 8. Fetch Result Card & Video Backlight Aura */
 .fetch-result-card:not(.hidden) {
-  animation: resultCardPopIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: resultCardPopIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes resultCardPopIn {
   0% {
     opacity: 0;
-    transform: translateY(20px) scale(0.97);
+    transform: translateY(16px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -3921,9 +3880,8 @@ html[data-theme="light"] .glass-main-card .platform-btn.active {
   border-radius: 14px;
   background: rgba(255, 245, 240, 0.05);
   border: 1px solid rgba(255, 240, 234, 0.12);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  animation: variantDriftIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
-  will-change: transform, opacity;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.22s ease, background 0.22s ease;
+  animation: variantDriftIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .variant-card-item:nth-child(1) { animation-delay: 0.04s; }
@@ -5238,22 +5196,19 @@ html[data-theme="light"] {
   animation: 0.4s var(--ios27-spring) both ios27VtIn;
 }
 
-/* 3D Spatial Section Materialization */
+/* Clean Lightweight Section Entrance (No full-page 3D GPU layer pinning) */
 .view-section:not(.hidden) {
-  animation: ios27SpatialEnter 0.52s var(--ios27-spring) both;
-  transform-style: preserve-3d;
-  backface-visibility: hidden;
-  will-change: transform, opacity;
+  animation: ios27SpatialEnter 0.34s var(--ios27-ease) both;
 }
 
 @keyframes ios27SpatialEnter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 20px, -45px) rotateX(3.5deg) scale(0.982);
+    transform: translateY(14px);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) rotateX(0deg) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -5265,8 +5220,8 @@ html[data-theme="light"] {
   margin: 0 auto;
   border-radius: 999px;
   background: var(--ios27-float-bg);
-  backdrop-filter: blur(28px) saturate(185%);
-  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
   border: 1px solid var(--ios27-float-border);
   box-shadow:
     0 16px 36px -12px rgba(14, 5, 9, 0.52),
@@ -5757,23 +5712,107 @@ html[data-theme="light"] .lightbox-close-btn {
   color: #1f171a;
 }
 
-/* Mobile Responsive & Blur Budget Optimization */
-@media (max-width: 640px) {
+/* Mobile & Touch Thermal / GPU Optimization (prevents phone overheating) */
+@media (max-width: 768px), (hover: none) and (pointer: coarse) {
+  .liquid-glow-orb,
+  .liquid-silk-waves {
+    display: none !important;
+  }
+
   .topbar,
   .dock-pill,
+  .dock-glass-body,
+  .nav-dropdown-menu,
   .glass-main-card,
+  .surface-card,
   .url-input-group,
   .tp-search-bar,
   .tp-input-group,
+  .tp-browser-panel,
+  .fetch-result-card,
   .ios27-format-selector,
   .mobile-cat-pill,
   .modal-content,
+  .photo-lightbox-content,
   .lightbox-container,
   .studio-toast {
-    backdrop-filter: blur(16px) saturate(160%) !important;
-    -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
+  .topbar,
+  .dock-pill,
+  .dock-glass-body,
+  .nav-dropdown-menu,
+  .modal-content,
+  .lightbox-container,
+  .studio-toast {
+    background: rgba(30, 14, 22, 0.94) !important;
+  }
+
+  .glass-main-card,
+  .tp-browser-panel,
+  .fetch-result-card,
+  .ios27-format-selector,
+  .url-input-group,
+  .tp-search-bar,
+  .tp-input-group,
+  .mobile-cat-pill {
+    background: rgba(38, 17, 27, 0.88) !important;
+  }
+
+  html[data-theme="light"] .topbar,
+  html[data-theme="light"] .dock-pill,
+  html[data-theme="light"] .dock-glass-body,
+  html[data-theme="light"] .nav-dropdown-menu,
+  html[data-theme="light"] .modal-content,
+  html[data-theme="light"] .lightbox-container,
+  html[data-theme="light"] .studio-toast,
+  html[data-theme="light"] .glass-main-card,
+  html[data-theme="light"] .tp-browser-panel,
+  html[data-theme="light"] .fetch-result-card,
+  html[data-theme="light"] .ios27-format-selector,
+  html[data-theme="light"] .url-input-group,
+  html[data-theme="light"] .tp-search-bar,
+  html[data-theme="light"] .tp-input-group,
+  html[data-theme="light"] .mobile-cat-pill {
+    background: rgba(255, 252, 250, 0.95) !important;
+  }
+
+  .glass-main-card,
+  .tp-browser-panel,
+  .fetch-result-card,
+  .tiktok-workspace,
+  .media-workspace,
+  .download-ready-section,
+  .analyzing-panel,
+  .pack-summary-card,
+  .home-features-banner,
+  .home-cat-card,
+  .studio-tool-card,
+  .home-popular-item,
+  .topnav .nav-link,
+  .btn-glass,
+  .btn-primary,
+  .btn-hero-primary,
+  .btn-secondary,
+  .btn-hero-secondary,
+  .tp-tab-btn,
+  .platform-btn {
+    transform-style: flat !important;
+    transform: none;
+  }
+
+  .glass-main-card::after,
+  .home-cat-card::after,
+  .studio-tool-card::after,
+  .tp-browser-panel::after,
+  .fetch-result-card::after {
+    display: none !important;
+  }
+}
+
+@media (max-width: 640px) {
   .account-pack-controls {
     grid-template-columns: 1fr;
   }
